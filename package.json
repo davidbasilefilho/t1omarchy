@@ -1,0 +1,32 @@
+{
+  "name": "t1omarchy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Omarchy for headless coding agents: the best of t3os on top of the stock Omarchy ISO",
+  "license": "Apache-2.0",
+  "bin": {
+    "t1omarchy": "./src/cli.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "lint": "oxlint",
+    "start": "bun src/cli.ts",
+    "test": "bun test",
+    "typecheck": "tsrs --noEmit",
+    "verify": "bun run --parallel fmt:check lint typecheck test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.0.0",
+    "eslint-plugin-jsdoc": "^65.0.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.0.0",
+    "oxlint-tsgolint": "^7.0.0",
+    "tsrs": "^7.0.0",
+    "typescript": "^7.0.0"
+  },
+  "engines": {
+    "bun": ">=1.5.0"
+  }
+}
