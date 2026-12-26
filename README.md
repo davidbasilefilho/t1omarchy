@@ -1,6 +1,6 @@
 # t1omarchy
 
-Omarchy for a machine that only coding agents use.
+Omarchy ready for coding agents, on a machine that only they use or on the computer that you use too.
 
 It takes what [t3os](https://github.com/pingdotgg/t3os) gets right for agents and puts it on top of the stock [Omarchy](https://omarchy.org) ISO. t3os does this on Ubuntu; t1omarchy does it on Omarchy, so you keep its installer, snapshots, updates and agent tools.
 
@@ -16,7 +16,7 @@ cd t1omarchy
 bun src/cli.ts check
 ```
 
-It lists what is missing before agents can work there with nobody in front of the machine. It only reads and changes nothing. Add `--json` for agents and scripts.
+It lists what is missing before agents can work there with nobody in front of the machine. On your own computer some of these should stay as they are, such as the `sudo` password. It only reads and changes nothing. Add `--json` for agents and scripts.
 
 ## Work on it
 

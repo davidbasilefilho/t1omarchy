@@ -62,7 +62,7 @@ const runsAfterLogout = async (system: System): Promise<Status> => {
   return readyWhen(result.stdout === "yes")
 }
 
-/** What the headless profile promises, in the order a machine needs it. */
+/** What the headless mode promises, in the order a machine needs it. */
 export const headless: readonly Requirement[] = [
   {
     id: "omarchy",

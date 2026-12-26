@@ -6,7 +6,10 @@ Researched on 2026-12-26 with t3os 0.0.6 (`808d723`), Omarchy 4.6.3 (branch `qua
 
 One command prepares a USB stick, the stick installs the stock Omarchy, and the machine ends up ready for coding agents with nobody in front of it. The same command also sets up an Omarchy that is already installed.
 
-**Headless** is the point of the project: a machine that only agents use, and that does for them on Omarchy what t3os does on Ubuntu. A second profile, **default**, comes later for an Omarchy that a person uses too, and asks what to turn on.
+There are two modes, and both start in the same release because they share most of their steps:
+
+- **Headless** is for a machine that only agents use. It does for them on Omarchy what t3os does on Ubuntu, and asks nothing.
+- **Interactive** is for a computer that a person uses while agents work on it too. It shows what it would change and lets the person choose.
 
 ## What makes t3os t3os
 
@@ -20,6 +23,25 @@ t3os is an ordinary Ubuntu changed so that agents find what they need and nothin
 - **Many agents fit.** Temporary files are on the disk, the limits for watched and open files are high, and copies of a project share their space.
 
 What Omarchy adds is what t3os does not have: snapshots to undo a bad change, disk encryption and an NVIDIA driver.
+
+## What each mode does
+
+The difference is what the machine holds. A headless machine has nothing private, so the border is around the machine. A person's computer has their files and accounts, so it keeps its protections.
+
+| Step                                               | Headless | Interactive                                      |
+| -------------------------------------------------- | -------- | ------------------------------------------------ |
+| Snapshot before any change                         | Yes      | Yes                                              |
+| Temporary files on the disk                        | Yes      | Yes                                              |
+| Development tools and notes for agents             | Yes      | Yes                                              |
+| Automatic updates of the agents                    | Yes      | Offered                                          |
+| A private screen for each agent                    | Yes      | Yes, beside the person's own                     |
+| A memory limit for each agent screen               | Yes      | Yes, and lower, so that the desktop stays usable |
+| No sleep                                           | Always   | Only while agents work                           |
+| Reaching the machine over SSH                      | Yes      | Offered                                          |
+| `sudo` without a password, agents with full access | Yes      | No                                               |
+| Disk that unlocks by itself                        | Yes      | No                                               |
+
+A person with both kinds of machine runs the setup of the headless one from their own computer. The headless one gets its own logins, because t3os warns that a copied ChatGPT login breaks the machine it came from.
 
 ## Why Omarchy
 
@@ -48,7 +70,7 @@ One point against: in October Theo said that his agents were [not as good with A
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
 | Install, disk encryption, snapshots and rollback, system updates         | Omarchy, unchanged                                                              |
 | Installation without a keyboard, SSH keys, Tailscale                     | Omarchy's [unattended install](https://omarchy.org/manual/unattended-installs/) |
-| Unlocking the disk at boot, `sudo` without a password                    | Omarchy's own commands, turned on by the headless profile                       |
+| Unlocking the disk at boot, `sudo` without a password                    | Omarchy's own commands, turned on by the headless mode                          |
 | Installing Claude Code, Codex and T3 Code, and updating them             | Omarchy packages, with an automatic update added                                |
 | Never sleeping, restarting after a crash or a hang, running after logout | t3os settings, ported                                                           |
 | Temporary files on the disk, limits for watched and open files           | t3os settings, ported                                                           |
@@ -59,13 +81,13 @@ One point against: in October Theo said that his agents were [not as good with A
 | Notes that tell agents how the machine works                             | Both, rewritten for this one                                                    |
 | A check that says what is missing                                        | t3os idea; the first version is in this repository                              |
 
-One cost of the headless profile: a machine that unlocks its disk by itself no longer protects its files from someone who takes it.
+One cost of the headless mode: a machine that unlocks its disk by itself no longer protects its files from someone who takes it.
 
 ## How it is built
 
 **A layer on the stock ISO, not a fork of either project.** t3os is mostly Ubuntu: its installer, packages, kernel and storage do not carry over, so a GitHub fork would keep little and conflict with every update. Omarchy made four releases in December alone, and its own [server plan](https://github.com/omacom/omarchy/blob/quattro/plans/server.md) rejects a fork for the same reason. Parts of t3os that are copied keep its MIT notice.
 
-**Same tools as HolyAgent:** Bun 1.5, and OpenTUI with Solid for the interactive screens. `bunx t1omarchy` runs it. The headless profile never asks a question.
+**Same tools as HolyAgent:** Bun 1.5, and OpenTUI with Solid for the interactive screens. `bunx t1omarchy` runs it. The headless mode never asks a question.
 
 **Every change can be undone.** A snapshot comes first, and running it twice changes nothing the second time.
 
@@ -89,11 +111,10 @@ Going by their descriptions, they cover the base and not the agents: none mentio
 Each step is a release that is useful by itself.
 
 1. **0.1.0, check.** Say what a machine is missing. Done in this repository.
-2. **0.2.0, headless setup.** Fix what the check finds, with a snapshot first and a way back. It also adds the tools, the notes for agents, the logins and the choice of full access.
-3. **0.3.0, agent screens.** A private screen for each agent, and a way to watch it.
+2. **0.2.0, setup in both modes.** Fix what the check finds, with a snapshot first and a way back. The check learns the two modes, so that it does not ask a person's computer for `sudo` without a password. It also adds the tools, the notes for agents, the logins and, in the headless mode, the choice of full access.
+3. **0.3.0, agent screens.** A private screen for each agent with a memory limit, and a way to watch it. In the interactive mode it opens beside the person's own screen.
 4. **0.4.0, install stick.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick.
 5. **0.5.0, proof.** The same agent tasks on t1omarchy, stock Omarchy and t3os, published with the numbers.
-6. **0.6.0, default profile.** The interactive setup for a machine that a person uses too.
 
 An ISO of our own comes only if typing the password once turns out to be a real problem.
 
