@@ -6,9 +6,26 @@ Researched on 2026-12-26 with t3os 0.0.6 (`808d723`), Omarchy 4.6.3 (branch `qua
 
 One command prepares a USB stick, the stick installs the stock Omarchy, and the machine ends up ready for coding agents with nobody in front of it. The same command also sets up an Omarchy that is already installed.
 
-There are two profiles. **Headless** is for a machine that only agents use. **Default** is for an Omarchy that a person uses too, and asks what to turn on.
+**Headless** is the point of the project: a machine that only agents use, and that does for them on Omarchy what t3os does on Ubuntu. A second profile, **default**, comes later for an Omarchy that a person uses too, and asks what to turn on.
+
+## What makes t3os t3os
+
+t3os is an ordinary Ubuntu changed so that agents find what they need and nothing waits for a person. [Its own explanation](https://github.com/pingdotgg/t3os/blob/main/docs/why.md) lists the failures that it removes. Headless t1omarchy has to remove the same ones:
+
+- **Nothing asks for permission.** The border is around the machine, not around each command, so `sudo` has no password and agents can run with full access. In t3os the user still picks that for each thread of T3 Code. This is safe only on a machine without private things.
+- **Every agent has its own screen,** with its own mouse and keyboard, and tools to look, click and type. A person can watch and take over.
+- **The tools are already there,** and a note tells the agents to install what is missing instead of working around it. Every shell is Bash and finds the same tools, over SSH too.
+- **It keeps running.** It never sleeps, and it restarts after a crash or a hang and goes back to work without a login.
+- **It arrives ready.** The setup gives the machine its own logins for Claude Code, Codex and GitHub, its Tailscale and its SSH keys. An agent on your computer can do the setup for you.
+- **Many agents fit.** Temporary files are on the disk, the limits for watched and open files are high, and copies of a project share their space.
+
+What Omarchy adds is what t3os does not have: snapshots to undo a bad change, disk encryption and an NVIDIA driver.
 
 ## Why Omarchy
+
+On 2026-11-07 Theo wrote that Omarchy "has almost all the agent capabilities" he was building into t3os ([post](https://x.com/theo/status/2119159746393731109)), and that its makers would ["immediately match t3os in agent capability the day it drops"](https://x.com/theo/status/2119160134035493156). The same day he said that Omarchy is still [not optimized for headless use](https://x.com/theo/status/2119173453907693819). That gap is what t1omarchy fills.
+
+t3os came out on 2026-12-25. Theo [says](https://x.com/theo/status/2136532744041607632) that it has over 70% fewer tool call errors than macOS. He gives no such number against Omarchy.
 
 Theo compared his t3os and Omarchy machines and showed the result on screen in [My New Favorite Skill Is Effortless](https://www.youtube.com/watch?v=oOSVfJ3PUIs&t=238s) (2026-12-17):
 
@@ -23,23 +40,26 @@ Theo compared his t3os and Omarchy machines and showed the result on screen in [
 
 The same screen says that the configuration seems to matter more than the distribution, and suggests two changes to Omarchy: temporary files on the disk and automatic updates of the agents. It also warns that the machines and the work were different, so this is not a controlled test. The display problem of t3os may be fixed by now.
 
-One point against: in October Theo said that his agents were [not as good with Arch](https://www.youtube.com/watch?v=3OshsLm3_OQ&t=1702s) as with Ubuntu. That is why the last step below measures t1omarchy instead of assuming that it is better.
+One point against: in October Theo said that his agents were [not as good with Arch](https://www.youtube.com/watch?v=3OshsLm3_OQ&t=1702s) as with Ubuntu. That is why a step below measures t1omarchy instead of assuming that it is better.
 
 ## What comes from each
 
-| Need                                                             | Where it comes from                                                             |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Install, disk encryption, snapshots and rollback, system updates | Omarchy, unchanged                                                              |
-| Installation without a keyboard, SSH keys, Tailscale             | Omarchy's [unattended install](https://omarchy.org/manual/unattended-installs/) |
-| Unlocking the disk at boot, `sudo` without a password            | Omarchy's own commands, turned on by the headless profile                       |
-| Installing Claude Code, Codex and T3 Code, and updating them     | Omarchy packages, with an automatic update added                                |
-| Never sleeping, restarting after a crash, running after logout   | t3os settings, ported                                                           |
-| Temporary files on the disk                                      | t3os setting, ported                                                            |
-| A private screen for each agent, that a person can watch         | t3os, ported from Ubuntu to Arch packages                                       |
-| Notes that tell agents how the machine works                     | Both, rewritten for this one                                                    |
-| A check that says what is missing                                | t3os idea; the first version is in this repository                              |
+| Need                                                                     | Where it comes from                                                             |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Install, disk encryption, snapshots and rollback, system updates         | Omarchy, unchanged                                                              |
+| Installation without a keyboard, SSH keys, Tailscale                     | Omarchy's [unattended install](https://omarchy.org/manual/unattended-installs/) |
+| Unlocking the disk at boot, `sudo` without a password                    | Omarchy's own commands, turned on by the headless profile                       |
+| Installing Claude Code, Codex and T3 Code, and updating them             | Omarchy packages, with an automatic update added                                |
+| Never sleeping, restarting after a crash or a hang, running after logout | t3os settings, ported                                                           |
+| Temporary files on the disk, limits for watched and open files           | t3os settings, ported                                                           |
+| The same Bash and tools everywhere                                       | t3os, ported                                                                    |
+| Development tools installed from the start                               | t3os's list, with Arch and Omarchy packages                                     |
+| The machine's own logins for Claude Code, Codex and GitHub               | t3os's setup steps, ported                                                      |
+| A private screen for each agent, that a person can watch                 | t3os, ported from Ubuntu to Arch packages                                       |
+| Notes that tell agents how the machine works                             | Both, rewritten for this one                                                    |
+| A check that says what is missing                                        | t3os idea; the first version is in this repository                              |
 
-t3os has no snapshots, no disk encryption and no NVIDIA driver, and its guide lists the first as unsolved. Omarchy has all three. One cost: a machine that unlocks its disk by itself no longer protects its files from someone who takes it.
+One cost of the headless profile: a machine that unlocks its disk by itself no longer protects its files from someone who takes it.
 
 ## How it is built
 
@@ -69,11 +89,11 @@ Going by their descriptions, they cover the base and not the agents: none mentio
 Each step is a release that is useful by itself.
 
 1. **0.1.0, check.** Say what a machine is missing. Done in this repository.
-2. **0.2.0, headless setup.** Fix what the check finds, with a snapshot first and a way back.
+2. **0.2.0, headless setup.** Fix what the check finds, with a snapshot first and a way back. It also adds the tools, the notes for agents, the logins and the choice of full access.
 3. **0.3.0, agent screens.** A private screen for each agent, and a way to watch it.
 4. **0.4.0, install stick.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick.
-5. **0.5.0, default profile.** The interactive setup for a machine that a person uses too.
-6. **0.6.0, proof.** The same agent tasks on t1omarchy, stock Omarchy and t3os, published with the numbers.
+5. **0.5.0, proof.** The same agent tasks on t1omarchy, stock Omarchy and t3os, published with the numbers.
+6. **0.6.0, default profile.** The interactive setup for a machine that a person uses too.
 
 An ISO of our own comes only if typing the password once turns out to be a real problem.
 
@@ -88,4 +108,4 @@ The transcripts of Theo's last 100 videos and of the last 29 Nerd Snipe episodes
 - [2026-12-20, 49:42](https://www.youtube.com/watch?v=8m89zd891xo&t=2982s): recommends an old computer with Ubuntu, Omarchy or, soon, t3os.
 - [2026-12-23, Nerd Snipe, 22:12](https://www.youtube.com/watch?v=EQF75BPLQkA&t=1332s): in his computer use test, Omarchy and t3os are the only systems with good scores. In [October](https://x.com/theo/status/2116420857107218595) both passed 100% and macOS 27%.
 
-Not found: Theo saying that Omarchy would soon reach or pass t3os for headless agents.
+The posts on X about Omarchy matching t3os are under [Why Omarchy](#why-omarchy). The same claim was not found in a video.
