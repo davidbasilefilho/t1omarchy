@@ -121,7 +121,7 @@ The plan is to start one Hyprland for each agent, as Omarchy starts its single o
 - **A copy of the app's profile for the agent's screen.** For a browser it brings the sign-ins and the password manager. Copies share their space on Omarchy's disk, but some sites may sign one of the two out, and the copy needs the same key ring to read the sign-ins.
 - **A new window of the open app on a hidden workspace of the person's screen.** Nothing is copied, but the mouse there is the person's, so only what has a name can be pressed. Omarchy refuses this today for an app that already runs.
 
-Browsers based on Chromium publish their pages to these commands only if accessibility was on when they started. Omarchy turns it on in the agents' desktop before any app opens; on the person's screen the browser needs a start option. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
+Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. In the trial below, turning accessibility on before the browser opened was not enough. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
 
 An agent in these apps acts as the person. That is why it is offered and never turned on by itself.
 
@@ -130,7 +130,7 @@ An agent in these apps acts as the person. That is why it is offered and never t
 - **Interactive:** a screen runs inside the person's desktop, hidden until they open it.
 - **Headless:** nobody is logged in, so a desktop without a monitor starts with the machine, and the screens run on it. Omarchy Cloud, [described below](#omarchy-is-building-a-server-edition), brings that desktop. The person watches from their own computer, over Tailscale or SSH. There are no apps of a person there, because the machine has its own logins.
 
-**It has to stay light.** A screen starts only when its agent first needs one, and stops after a while without use, but never while a person is watching it. It has no bar, wallpaper or animations. A workspace is only a group of windows, so the apps are expected to weigh much more than the screens. This was not measured. The first trial measures memory, processor and graphics card with one, two and four screens, idle and with a browser, and the design changes if the screens themselves are heavy.
+**It has to stay light.** A screen starts only when its agent first needs one, and stops after a while without use, but never while a person is watching it. It has no bar, wallpaper or animations. A workspace is only a group of windows, and the apps weigh much more than the screens, as the trial below shows.
 
 **Drivers, screen sharing and sound:**
 
@@ -138,7 +138,20 @@ An agent in these apps acts as the person. That is why it is offered and never t
 - Agents take pictures straight from their own Hyprland. That does not go through PipeWire, so nobody is asked which screen to share. An app that shares its screen in a call would still ask, on the agent's screen.
 - Sound is not separate in Omarchy's agent desktop, so an app there can probably be heard on the person's speakers. Each screen gets a silent output of its own.
 
-None of this was tried yet. The first trial is two agents at once, each on its own Hyprland with two workspaces, driven by Omarchy's commands, and then a signed-in browser on one of them.
+**First trial, on 2026-12-27.** Up to four screens ran at once, hidden, on an Omarchy 4.6.0 computer that a person was using, with an AMD graphics card:
+
+| Measured                                         | Result                                                     |
+| ------------------------------------------------ | ---------------------------------------------------------- |
+| Start of a screen                                | 1.5 seconds                                                |
+| Memory of an empty screen                        | About 100 MB, and about 95 MB on the graphics card         |
+| Processor and graphics card, idle                | No measurable difference with four screens                 |
+| Memory with a browser and a terminal open        | About 480 MB, so the apps are most of it                   |
+| Two agents' screens at once, two workspaces each | Both filled in a page and pressed its button, with accents |
+| Focus of the person                              | Never moved                                                |
+
+The commands were Omarchy's own, and the browser was one that Omarchy's agent browser does not support, with an empty profile. Each screen was in a systemd scope with a memory limit.
+
+Not tried yet: the person's sign-ins, an app that is already open, watching without control, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
 
 ## Why Omarchy
 
