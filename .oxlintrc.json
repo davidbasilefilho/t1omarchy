@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise"],
+  "jsPlugins": [{ "name": "jsdoc-js", "specifier": "eslint-plugin-jsdoc" }],
+  "options": { "typeAware": true, "typeCheck": true, "maxWarnings": 0 },
+  "categories": { "correctness": "error" },
+  "rules": {
+    "typescript/consistent-type-imports": "error",
+    "jsdoc-js/require-jsdoc": ["error", { "publicOnly": true, "enableFixer": false }]
+  }
+}
