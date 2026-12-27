@@ -57,18 +57,19 @@ mise is installed, but Omarchy declares no tools in it. Languages come only when
 
 **Missing in Omarchy, and what t1omarchy adds:**
 
-| Need                                                                   | How                                                                                   |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| A private screen for each agent, without a monitor                     | t3os's screens, ported. Omarchy has one agent desktop, inside the session of a person |
-| T3 Code without a desktop                                              | T3 Code's own service. `omarchy install ai t3-code` installs the desktop app          |
-| Work that goes on after logout                                         | `loginctl enable-linger`                                                              |
-| A restart after a kernel crash or a hang                               | t3os settings                                                                         |
-| A machine that never sleeps, lid and keys included                     | t3os settings, headless mode only                                                     |
-| Temporary files on the disk                                            | Turning off the `/tmp` that lives in memory                                           |
-| Agents updated without a person                                        | A timer. Omarchy updates them only when somebody runs its update                      |
-| A few tools: GitHub CLI, git-lfs, wget, dig, bc, xvfb, hyperfine, pnpm | Arch packages or mise                                                                 |
-| Notes for agents on this machine                                       | A short text: no screen by default, install what is missing                           |
-| The machine's own logins for Claude Code, Codex and GitHub             | t3os's setup steps, ported                                                            |
+| Need                                                                   | How                                                                          |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A private screen for each agent, with workspaces, without a monitor    | A Hyprland for each agent. Omarchy has one, shared by all agents of a person |
+| Any app of the person on that screen, with its sign-ins                | See [below](#a-screen-for-each-agent)                                        |
+| T3 Code without a desktop                                              | T3 Code's own service. `omarchy install ai t3-code` installs the desktop app |
+| Work that goes on after logout                                         | `loginctl enable-linger`                                                     |
+| A restart after a kernel crash or a hang                               | t3os settings                                                                |
+| A machine that never sleeps, lid and keys included                     | t3os settings, headless mode only                                            |
+| Temporary files on the disk                                            | Turning off the `/tmp` that lives in memory                                  |
+| Agents updated without a person                                        | A timer. Omarchy updates them only when somebody runs its update             |
+| A few tools: GitHub CLI, git-lfs, wget, dig, bc, xvfb, hyperfine, pnpm | Arch packages or mise                                                        |
+| Notes for agents on this machine                                       | A short text: no screen by default, install what is missing                  |
+| The machine's own logins for Claude Code, Codex and GitHub             | t3os's setup steps, ported                                                   |
 
 **Sharing the machine.** Agents that agree among themselves who runs heavy work, and when, belong to the agents and not to t1omarchy. t1omarchy only adds a limit for the case where one of them does not follow the agreement. How to set that limit still has to be tried.
 
@@ -83,6 +84,8 @@ The difference is what the machine holds. A headless machine has nothing private
 | Missing tools and notes for agents                   | Yes       | Offered                                                    |
 | Automatic updates of the agents                      | Yes       | Offered                                                    |
 | A private screen for each agent, with a memory limit | Yes       | Offered, beside the person's own                           |
+| Watching an agent screen, or taking it over          | Yes       | Yes                                                        |
+| The person's apps and sign-ins on an agent screen    | No        | Offered                                                    |
 | No sleep                                             | Always    | T3 Code already keeps the computer awake while agents work |
 | Restart after a kernel crash or a hang               | Yes       | No                                                         |
 | Work that goes on after logout                       | Yes       | Offered                                                    |
@@ -94,6 +97,35 @@ The difference is what the machine holds. A headless machine has nothing private
 A person with both kinds of machine runs the setup of the headless one from their own computer. The headless one gets its own logins, because t3os warns that a copied ChatGPT login breaks the machine it came from.
 
 One cost of the headless mode: a machine that unlocks its disk by itself no longer protects its files from someone who takes it.
+
+## A screen for each agent
+
+Each agent gets a virtual screen of its own, with its own mouse and keyboard and as many workspaces as it needs, and can use any app there without disturbing the person or another agent. The person can open any of these screens at any time to watch without touching anything, also when the agent is idle, and take one over to sign in or to do what the agent asks.
+
+It has to work with every app and every agent, so it is built on Omarchy's own commands and not on a browser extension or on one agent's tool.
+
+Neither project has all of it:
+
+|                                      | Omarchy                            | t3os                            |
+| ------------------------------------ | ---------------------------------- | ------------------------------- |
+| Screens                              | One, shared by all agents          | One for each agent session      |
+| Reads and presses controls by name   | Yes                                | No, by pictures and coordinates |
+| Sign-ins in the browser              | Kept, in a profile only for agents | None, the profile is always new |
+| Watching without control             | No, opening it gives control       | Yes, and F8 takes it over       |
+| Works without a monitor or a desktop | No, it runs in a person's session  | Yes                             |
+
+The plan is to start one Hyprland for each agent, as Omarchy starts its single one, and to point `omarchy agent computer` at the screen of the agent that calls it. t3os gives the rest: a screen that belongs to a session, a memory limit, and a viewer that only watches until the person takes over.
+
+**The apps of the person.** On a computer that a person uses, agents should also be able to use the person's own apps, already signed in. An app that is closed can start on an agent's screen with the same files and sign-ins. An app that is already open is the hard case: a browser, for example, sends a second start to the window that is open. There are two ways, and both have to be tried:
+
+- **A copy of the app's profile for the agent's screen.** For a browser it brings the sign-ins and the password manager. Copies share their space on Omarchy's disk, but some sites may sign one of the two out, and the copy needs the same key ring to read the sign-ins.
+- **A new window of the open app on a hidden workspace of the person's screen.** Nothing is copied, but the mouse there is the person's, so only what has a name can be pressed. Omarchy refuses this today for an app that already runs.
+
+Browsers based on Chromium also need a start option before these commands can read their pages. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
+
+An agent in these apps acts as the person. That is why it is offered and never turned on by itself.
+
+None of this was tried yet. The first trial is two agents at once, each on its own Hyprland with two workspaces, driven by Omarchy's commands, and then a signed-in browser on one of them.
 
 ## Why Omarchy
 
@@ -145,7 +177,7 @@ Each step is a release that is useful by itself.
 
 1. **0.1.0, check.** Say what a machine is missing. Done in this repository.
 2. **0.2.0, setup in both modes.** Fix what the check finds, with a snapshot first and a way back. The check learns the two modes, so that it does not ask a person's computer for `sudo` without a password. It runs Omarchy's commands where they exist and adds only what is [missing](#what-omarchy-already-does).
-3. **0.3.0, agent screens.** A private screen for each agent with a memory limit, and a way to watch it. In the interactive mode it opens beside the person's own screen.
+3. **0.3.0, agent screens.** [A screen for each agent](#a-screen-for-each-agent) with its own workspaces, any app and a memory limit, which a person can watch or take over. In the interactive mode it opens beside the person's own screen, and can use the person's apps.
 4. **0.4.0, install stick.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick.
 5. **0.5.0, proof.** The same agent tasks on t1omarchy, stock Omarchy and t3os, published with the numbers.
 
