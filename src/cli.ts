@@ -1,48 +1,68 @@
 #!/usr/bin/env bun
 import { version } from "../package.json"
-import { headless, type Requirement, type Status } from "./headless.ts"
+import { type Mode, type Requirement, requirements, type Status } from "./requirements.ts"
 import { localSystem } from "./system.ts"
 
-const usage = `Usage: t1omarchy check [--json]
+const usage = `Usage: t1omarchy check <headless|interactive> [--json]
 
-Checks whether this machine is ready for coding agents with nobody in front of it.
-It only reads and changes nothing.
+Checks whether this machine is ready for coding agents. It only reads and changes nothing.
+
+  headless       A machine that only agents use, with nobody in front of it
+  interactive    A computer that you use too. It keeps its passwords and its sleep, and
+                 what is only useful to have is listed as optional
 
   --json         Print the result as JSON
   -h, --help     Show this help
   -v, --version  Show the version
 
-Exit code: 0 when everything is ready, 1 when something is missing or could not be
-checked, 2 when the command is wrong.`
+Exit code: 0 when everything needed is ready, 1 when something needed is missing or could
+not be checked, 2 when the command is wrong.`
 
-const labels: Record<Status, string> = { ready: "ready", missing: "MISSING", unknown: "UNKNOWN" }
-
-const describe = ({ title, why }: Requirement, status: Status): string => {
-  const line = `${labels[status].padEnd(8)} ${title}`
-  return status === "missing" ? `${line}\n${" ".repeat(9)}Without it: ${why}.` : line
+interface Result {
+  readonly requirement: Requirement
+  readonly optional: boolean
+  readonly status: Status
 }
 
-const check = async (json: boolean): Promise<number> => {
+const label = ({ optional, status }: Result): string => {
+  if (status === "ready") return "ready"
+  if (status === "unknown") return "UNKNOWN"
+  return optional ? "optional" : "MISSING"
+}
+
+const describe = (result: Result): string => {
+  const { title, why } = result.requirement
+  const line = `${label(result).padEnd(8)} ${title}`
+  return result.status === "missing" ? `${line}\n${" ".repeat(9)}Without it: ${why}.` : line
+}
+
+const check = async (mode: Mode, json: boolean): Promise<number> => {
   const results = await Promise.all(
-    headless.map(async (requirement) => ({
-      requirement,
-      status: await requirement.check(localSystem),
-    })),
+    requirements
+      .filter(({ interactive }) => mode === "headless" || interactive !== "untouched")
+      .map(async (requirement): Promise<Result> => ({
+        requirement,
+        optional: mode === "interactive" && requirement.interactive === "optional",
+        status: await requirement.check(localSystem),
+      })),
   )
-  const ready = results.filter(({ status }) => status === "ready").length
+  const needed = results.filter(({ optional }) => !optional)
+  const readyCount = needed.filter(({ status }) => status === "ready").length
+  const ready = readyCount === needed.length
   if (json) {
-    const requirements = results.map(({ requirement: { id, title, why }, status }) => ({
+    const listed = results.map(({ requirement: { id, title, why }, optional, status }) => ({
       id,
       title,
       why,
+      optional,
       status,
     }))
-    console.log(JSON.stringify({ version, ready: ready === results.length, requirements }, null, 2))
+    console.log(JSON.stringify({ version, mode, ready, requirements: listed }, null, 2))
   } else {
-    for (const { requirement, status } of results) console.log(describe(requirement, status))
-    console.log(`\n${ready} of ${results.length} ready.`)
+    for (const result of results) console.log(describe(result))
+    console.log(`\n${readyCount} of ${needed.length} needed are ready.`)
   }
-  return ready === results.length ? 0 : 1
+  return ready ? 0 : 1
 }
 
 const main = async (args: readonly string[]): Promise<number> => {
@@ -55,8 +75,13 @@ const main = async (args: readonly string[]): Promise<number> => {
     console.log(version)
     return 0
   }
-  if (command === "check" && rest.every((argument) => argument === "--json")) {
-    return check(rest.length > 0)
+  const [mode, ...options] = rest
+  if (
+    command === "check" &&
+    (mode === "headless" || mode === "interactive") &&
+    options.every((option) => option === "--json")
+  ) {
+    return check(mode, options.length > 0)
   }
   console.error(usage)
   return 2
