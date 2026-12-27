@@ -84,6 +84,8 @@ The difference is what the machine holds. A headless machine has nothing private
 | Automatic updates of the agents                      | Yes       | Offered                                                    |
 | A private screen for each agent, with a memory limit | Yes       | Offered, beside the person's own                           |
 | No sleep                                             | Always    | T3 Code already keeps the computer awake while agents work |
+| Restart after a kernel crash or a hang               | Yes       | No                                                         |
+| Work that goes on after logout                       | Yes       | Offered                                                    |
 | Reaching the machine over SSH                        | Yes       | Offered                                                    |
 | `sudo` without a password                            | Yes       | No                                                         |
 | Agents with full access                              | If chosen | As the person already has it                               |

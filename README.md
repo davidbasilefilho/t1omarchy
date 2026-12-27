@@ -13,10 +13,10 @@ You need Omarchy and Bun 1.5.
 ```sh
 git clone https://github.com/davidbasilefilho/t1omarchy
 cd t1omarchy
-bun src/cli.ts check
+bun src/cli.ts check headless
 ```
 
-It lists what is missing before agents can work there with nobody in front of the machine. On your own computer some of these should stay as they are, such as the `sudo` password. It only reads and changes nothing. Add `--json` for agents and scripts.
+It lists what is missing before agents can work there with nobody in front of the machine. For a computer that you use too, run `bun src/cli.ts check interactive`: it leaves out what should stay as it is, such as the `sudo` password, and lists the rest of what helps agents as optional. It only reads and changes nothing. Add `--json` for agents and scripts.
 
 ## Work on it
 

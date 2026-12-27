@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { headless } from "../src/headless.ts"
+import { requirements } from "../src/requirements.ts"
 import type { CommandResult, System } from "../src/system.ts"
 
 const ok = (stdout = ""): CommandResult => ({ exitCode: 0, stdout })
@@ -15,7 +15,7 @@ const machine = (
 })
 
 const statusOf = (id: string, system: System) => {
-  const requirement = headless.find((candidate) => candidate.id === id)
+  const requirement = requirements.find((candidate) => candidate.id === id)
   if (requirement === undefined) throw new Error(`No requirement called ${id}`)
   return requirement.check(system)
 }
@@ -47,4 +47,24 @@ test("a kernel setting is compared as a number, and one that cannot be read is u
   expect(await statusOf("file-watchers", machine({}, { [path]: "1048576" }))).toBe("ready")
   expect(await statusOf("file-watchers", machine({}, { [path]: "65536" }))).toBe("missing")
   expect(await statusOf("file-watchers", machine({}))).toBe("unknown")
+})
+
+test("the check asks for a mode, and a person's computer keeps its protections", async () => {
+  const run = async (...args: string[]) => {
+    const child = Bun.spawn(["bun", "src/cli.ts", "check", ...args], { stderr: "ignore" })
+    return { text: await new Response(child.stdout).text(), exitCode: await child.exited }
+  }
+  expect((await run()).exitCode).toBe(2)
+
+  const { text, exitCode } = await run("interactive", "--json")
+  const result: {
+    ready: boolean
+    requirements: { id: string; optional: boolean; status: string }[]
+  } = JSON.parse(text)
+  const ids = result.requirements.map(({ id }) => id)
+  for (const id of ["sudo", "disk-unlock", "awake"]) expect(ids).not.toContain(id)
+  // What is optional never makes the computer count as not ready.
+  const needed = result.requirements.filter(({ optional }) => !optional)
+  expect(result.ready).toBe(needed.every(({ status }) => status === "ready"))
+  expect(exitCode).toBe(result.ready ? 0 : 1)
 })
