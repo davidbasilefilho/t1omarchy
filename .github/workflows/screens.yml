@@ -27,12 +27,18 @@ jobs:
         background: true
         run: |
           sudo apt-get update -q
-          sudo NEEDRESTART_SUSPEND=1 apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-modules-opengl qemu-utils
+          sudo NEEDRESTART_SUSPEND=1 apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-modules-opengl qemu-system-gui qemu-utils xvfb libgl1-mesa-dri libegl-mesa0 libgles2
           sudo chmod 666 /dev/kvm
       - name: Wait
         wait-all:
       - name: Trial
-        run: tests/omarchy/boot.sh run /dev/shm/omarchy /bin/true tests/screens/trial.sh
+        run: |
+          # A graphics card with 3D, drawn by the processor of the runner: a screen inside another needs one.
+          sed -i 's/-device virtio-vga /-device virtio-vga-gl /; s/-display none/-display sdl,gl=on/' /dev/shm/omarchy/vm-boot
+          Xvfb :9 -screen 0 1280x1024x24 +extension GLX >/dev/null 2>&1 &
+          export DISPLAY=:9 LIBGL_ALWAYS_SOFTWARE=1
+          sleep 1
+          tests/omarchy/boot.sh run /dev/shm/omarchy /bin/true tests/screens/trial.sh
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
