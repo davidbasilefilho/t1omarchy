@@ -1,0 +1,86 @@
+name: Validation
+
+# Checks every pull request and every push to dev and main, and then releases the push: a pre-release
+# from dev, and the version itself from main. Merging into main is the decision to publish.
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+# A push waits for a running one instead of stopping a half-done release.
+concurrency:
+  group: validation-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Everything in one job, because Omarchy downloads while the program is checked and built. The two
+  # Omarchys do not share a job: that took twice as long.
+  verify:
+    name: verify (Omarchy ${{ matrix.omarchy }})
+    strategy:
+      matrix:
+        # Its latest release, and its development branch as it was built today.
+        omarchy: [stable, edge]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The image is about 5 GB. It is not cached: that would not be faster than this download. It
+      # stays in memory, because the disk is what the other steps wait for.
+      - name: Get Omarchy
+        background: true
+        run: tests/omarchy/boot.sh fetch ${{ matrix.omarchy }} /dev/shm/omarchy
+      - name: Install QEMU
+        background: true
+        run: |
+          sudo apt-get update -q
+          sudo NEEDRESTART_SUSPEND=1 apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-modules-opengl qemu-utils
+          sudo chmod 666 /dev/kvm
+      - name: Install the tools
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          # They install in two seconds, and saving them takes five.
+          cache: "false"
+      - name: Verify and pack
+        run: mise run verify && mise run pack
+      - name: Wait for Omarchy and QEMU
+        wait-all:
+      - name: Test on Omarchy
+        run: tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/check.sh
+      # What is released is the file that was checked.
+      - name: Keep the files
+        if: github.event_name == 'push' && matrix.omarchy == 'stable'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: t1omarchy
+          path: dist/release/
+          if-no-files-found: error
+
+  # A job of its own, so that nothing above runs with a token that can write.
+  release:
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Get the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: t1omarchy
+          path: dist
+      - name: Tag and release
+        uses: davidbasilefilho/worker-app/release@b5b581d481a813c2d3037e9bac5df3eef88271b0 # v0.4.1
+        with:
+          prerelease: ${{ github.ref_name != 'main' }}
+          files: |
+            dist/t1omarchy-linux-x86_64.tar.gz
+            dist/SHA256SUMS

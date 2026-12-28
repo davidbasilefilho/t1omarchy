@@ -165,7 +165,11 @@ priv fn unlocks_its_disk() -> Status needs { std.sys.Process } {
     let .Some(layers) = run(["lsblk", "-nsro", "FSTYPE", root.stdout.clone()]) else { return .Unknown }
     if !layers.ok { return .Unknown }
     if !layers.stdout.lines().contains("crypto_LUKS") { return .Ready }
-    succeeds(["omarchy-security-passwordless-login", "--active"])
+    // The stable Omarchy 4.6 has it by the second name.
+    match succeeds(["omarchy-security-passwordless-login", "--active"]) {
+        .Unknown => succeeds(["omarchy-setup-security-passwordless-login", "--active"]),
+        status => status,
+    }
 }
 
 priv fn stays_awake() -> Status needs { std.sys.Process } {
