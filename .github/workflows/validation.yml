@@ -53,7 +53,7 @@ jobs:
       - name: Wait for Omarchy and QEMU
         wait-all:
       - name: Test on Omarchy
-        run: tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/check.sh
+        run: tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/setup.sh
       # What is released is the file that was checked.
       - name: Keep the files
         if: github.event_name == 'push' && matrix.omarchy == 'stable'

@@ -23,6 +23,17 @@ pub enum Check {
     RunsAfterLogout,
 }
 
+/// How a machine gets something, as Bash scripts that run in the terminal of the person. They ask
+/// `sudo` for what needs it, may run again after they were done or cut short, and use the command of
+/// Omarchy wherever it has one.
+pub struct Setup {
+    pub run: str,
+    /// Takes away what `run` did.
+    pub undo: str,
+    /// It counts only after the next restart.
+    pub restart: bool = false,
+}
+
 /// One thing that helps agents work on a machine.
 pub struct Requirement {
     pub id: str,
@@ -31,6 +42,8 @@ pub struct Requirement {
     pub why: str,
     pub interactive: Interactive,
     pub check: Check,
+    /// `.None` when Omarchy brings it, or when t1omarchy cannot set it up yet.
+    pub setup: Option<Setup> = .None,
 }
 
 /// What t1omarchy promises, in the order a machine needs it.
@@ -44,11 +57,29 @@ pub fn all() -> Vec<Requirement> {
             check: .Succeeds(["omarchy", "version"])
         },
         Requirement {
+            id: "sudo"
+            title: "sudo asks for no password"
+            why: "the agent gives up at the prompt"
+            interactive: .Untouched
+            // -k ignores a password typed a moment ago, which would hide the prompt.
+            check: .Succeeds(["sudo", "-k", "-n", "true"])
+            // The command asks for a key press, which a machine without a person cannot give, so this is
+            // the step it runs after that. The stable Omarchy 4.6 also wants to know for how long.
+            setup: .Some(Setup {
+                run: r#"p=/usr/bin/omarchy-sudo-passwordless; if grep -q permanent "$p"; then sudo "$p" __enable "$(id -u)" permanent; else sudo "$p" __enable "$(id -u)"; fi"#
+                undo: r"/usr/bin/omarchy-sudo-passwordless --disable"
+            })
+        },
+        Requirement {
             id: "disk-unlock"
             title: "The disk unlocks by itself at boot"
             why: "after a restart the machine waits for a password that nobody types"
             interactive: .Untouched
             check: .UnlocksItsDisk
+            setup: .Some(Setup {
+                run: passwordless_login("always")
+                undo: passwordless_login("--disable")
+            })
         },
         Requirement {
             id: "awake"
@@ -56,6 +87,10 @@ pub fn all() -> Vec<Requirement> {
             why: "the work stops when the machine suspends"
             interactive: .Untouched
             check: .StaysAwake
+            setup: .Some(Setup {
+                run: r"sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target"
+                undo: r"sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target"
+            })
         },
         Requirement {
             id: "crash-restart"
@@ -63,6 +98,11 @@ pub fn all() -> Vec<Requirement> {
             why: "a crash at night waits for a person"
             interactive: .Untouched
             check: .AtLeast { path: "/proc/sys/kernel/panic", minimum: 1 }
+            // The values of t3os.
+            setup: .Some(Setup {
+                run: r"printf 'kernel.panic = 10\nkernel.panic_on_oops = 1\n' | sudo tee /etc/sysctl.d/90-t1omarchy.conf >/dev/null && sudo sysctl -qp /etc/sysctl.d/90-t1omarchy.conf"
+                undo: r"sudo rm -f /etc/sysctl.d/90-t1omarchy.conf && sudo sysctl -qw kernel.panic=0 kernel.panic_on_oops=0"
+            })
         },
         Requirement {
             id: "ssh"
@@ -70,6 +110,10 @@ pub fn all() -> Vec<Requirement> {
             why: "nobody can reach a machine without a screen"
             interactive: .Optional
             check: .Succeeds(["systemctl", "is-enabled", "sshd.service"])
+            setup: .Some(Setup {
+                run: r"if command -v omarchy-security-sshd >/dev/null; then omarchy-security-sshd; else omarchy-setup-security-sshd; fi"
+                undo: r"sudo systemctl disable --now sshd.service"
+            })
         },
         Requirement {
             id: "linger"
@@ -77,14 +121,10 @@ pub fn all() -> Vec<Requirement> {
             why: "the user's services stop with the last session"
             interactive: .Optional
             check: .RunsAfterLogout
-        },
-        Requirement {
-            id: "sudo"
-            title: "sudo asks for no password"
-            why: "the agent gives up at the prompt"
-            interactive: .Untouched
-            // -k ignores a password typed a moment ago, which would hide the prompt.
-            check: .Succeeds(["sudo", "-k", "-n", "true"])
+            setup: .Some(Setup {
+                run: r"sudo loginctl enable-linger $(id -un)"
+                undo: r"sudo loginctl disable-linger $(id -un)"
+            })
         },
         Requirement {
             id: "temporary-files"
@@ -92,6 +132,11 @@ pub fn all() -> Vec<Requirement> {
             why: "large builds fill the memory"
             interactive: .Optional
             check: .KeepsTemporaryFilesOnDisk
+            setup: .Some(Setup {
+                run: r"sudo systemctl mask tmp.mount"
+                undo: r"sudo systemctl unmask tmp.mount"
+                restart: true
+            })
         },
         Requirement {
             id: "file-watchers"
@@ -113,6 +158,10 @@ pub fn all() -> Vec<Requirement> {
             why: "there is no agent to give work to"
             interactive: .Optional
             check: .Installed("claude")
+            setup: .Some(Setup {
+                run: agent("claude")
+                undo: "omarchy-pkg-drop claude-code"
+            })
         },
         Requirement {
             id: "codex"
@@ -120,6 +169,10 @@ pub fn all() -> Vec<Requirement> {
             why: "there is no agent to give work to"
             interactive: .Optional
             check: .Installed("codex")
+            setup: .Some(Setup {
+                run: agent("codex")
+                undo: "omarchy-pkg-drop openai-codex"
+            })
         },
         Requirement {
             id: "agent-screens"
@@ -130,6 +183,17 @@ pub fn all() -> Vec<Requirement> {
         },
     ]
 }
+
+/// Omarchy asks for the password of the disk itself. The stable Omarchy 4.6 has the command by another
+/// name, and it also wants to know for how long.
+priv fn passwordless_login(argument: str) -> str {
+    let newer = if argument == "always" { "" } else { argument }
+    "if command -v omarchy-security-passwordless-login >/dev/null; then omarchy-security-passwordless-login $newer; else omarchy-setup-security-passwordless-login $argument; fi"
+}
+
+/// Omarchy asks for a password in a window when it has no terminal, and over SSH there is no window.
+/// `script` gives it a terminal.
+priv fn agent(name: str) -> str { "script -qec 'omarchy-install-ai-cli $name' /dev/null" }
 
 /// What a finished command printed, trimmed, and whether it ended with exit code zero.
 priv struct Finished { ok: bool, stdout: str }

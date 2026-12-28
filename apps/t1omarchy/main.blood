@@ -11,7 +11,7 @@ pub enum Mode {
 }
 
 /// What the command line asks for. A test holds its version to the one of `package.json`.
-@derive(cli.Command, Copy, Eq, Show)
+@derive(cli.Command, Eq, Show)
 @cli.Command(
     name: "t1omarchy",
     about: "Omarchy ready for coding agents",
@@ -26,6 +26,19 @@ pub enum Action {
         @cli.Command(help: "Print the result as JSON")
         json: bool,
     },
+    @cli.Command(help: "Set up what this machine lacks, on the Omarchy that is already there. It takes a snapshot first")
+    Setup {
+        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too")
+        mode: Mode,
+        @cli.Command(help: "Something optional to add on a computer that you use too, by its id from `check --json`. Without it, you choose from a list", delimiter: ",")
+        add: Vec<str>,
+        @cli.Command(help: "Only print the commands that would run")
+        dry_run: bool,
+        @cli.Command(help: "Go on without a snapshot, on a machine that cannot take one")
+        no_snapshot: bool,
+    },
+    @cli.Command(help: "Take away what setup added to this machine, and nothing else")
+    Undo,
 }
 
 /// What was found out about one requirement. These are also its fields in the JSON.
@@ -107,7 +120,13 @@ priv fn check(mode: Mode, json: bool) -> u8 needs { std.sys.Fs, std.sys.Process,
     if report.ready { 0 } else { 1 }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let action = cli.parse<Action>(std.os.args()) catch { usage => return cli.report(usage) }
-    match action { .Check { mode, json } => provide { std.tasks.PoolTasks } { check(mode, json)? } }
+    provide { std.tasks.PoolTasks } {
+        match action {
+            .Check { mode, json } => check(mode, json)?,
+            .Setup { mode, add, dry_run, no_snapshot } => setup(mode, add, dry_run, !no_snapshot)?,
+            .Undo => undo()?,
+        }
+    }
 }
