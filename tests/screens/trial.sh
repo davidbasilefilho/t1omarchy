@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
+# One screen for all agents, a workspace for each, while a person types on their own.
 set -uo pipefail
 vm() { $VM "$@"; }
-sleep 8
-vm 'loginctl list-sessions; ls /dev/dri; lsmod | grep -iE "vkms|virtio_gpu"; pgrep -af "Hyprland|greetd|quickshell" | cut -c1-150
-export XDG_RUNTIME_DIR=/run/user/$(id -u); ls $XDG_RUNTIME_DIR/hypr $XDG_RUNTIME_DIR
-export HYPRLAND_INSTANCE_SIGNATURE=$(ls $XDG_RUNTIME_DIR/hypr | head -1); hyprctl version | head -3; hyprctl monitors | head -20; hyprctl clients | head -20
-omarchy agent computer --help 2>&1 | head -60; pacman -Qq | grep -iE "chromium|chrome|foot|alacritty|ghostty|gtk4-demo|zenity|gnome-calc|omacalc|nautilus|wlrctl|ydotool|wtype"; free -m'
+sleep 6
+tar -C "$(dirname "$0")" -c . | vm 'mkdir -p /tmp/screens && tar -C /tmp/screens -x && chmod +x /tmp/screens/*.sh'
+vm 'python3 /tmp/screens/trial.py' 2>&1
+mkdir -p pictures
+vm 'cd /tmp/screens && tar -c *.png log 2>/dev/null' | tar -C pictures -x
+true
