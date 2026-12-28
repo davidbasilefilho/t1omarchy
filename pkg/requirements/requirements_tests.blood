@@ -1,0 +1,69 @@
+namespace requirements
+
+/// A made-up machine. It knows only these commands, by their words and with what they print; the
+/// ones in `failing` end with exit code one.
+priv layer Commands(ok: Map<str, str>, failing: Map<str, str>): std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        let line = "${cmd.program} ${std.text.join(cmd.args, " ")}"
+        if ok.get_view(line) is .Some(text) {
+            return std.sys.Output { status: .Code(0), stdout: "$text\n", stderr: "" }
+        }
+        if failing.get_view(line) is .Some(text) {
+            return std.sys.Output { status: .Code(1), stdout: "$text\n", stderr: "" }
+        }
+        fail std.sys.io(.NotFound, cmd.program)
+    }
+    fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(.NotFound, "") }
+    fn pid() -> u32 { 1 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ESRCH } }
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}
+
+priv fn commands(entries: [(view str, view str)]) -> Map<str, str> {
+    let known: Map<str, str> = Map.new()
+    for entry in entries { known.insert(entry.0.to_owned(), entry.1.to_owned()) }
+    known
+}
+
+priv fn status_with(check: Check, ok: Map<str, str>, failing: Map<str, str>) -> Status needs { std.sys.Fs } {
+    provide { Commands(ok, failing) } { check.status() }
+}
+
+test "an encrypted disk needs passwordless login, and a plain one does not" {
+    let root = "findmnt -vno SOURCE /"
+    let layers = "lsblk -nsro FSTYPE /dev/mapper/root"
+    let login = "omarchy-security-passwordless-login --active"
+    let plain = commands([(root, "/dev/mapper/root"), (layers, "btrfs")])
+    let encrypted = commands([(root, "/dev/mapper/root"), (layers, "btrfs\ncrypto_LUKS")])
+    let unlocked = commands([(root, "/dev/mapper/root"), (layers, "btrfs\ncrypto_LUKS"), (login, "")])
+    provide { std.sys.MemFs } {
+        assert status_with(.UnlocksItsDisk, plain, commands([])) == .Ready
+        assert status_with(.UnlocksItsDisk, unlocked, commands([])) == .Ready
+        assert status_with(.UnlocksItsDisk, encrypted, commands([(login, "")])) == .Missing
+        assert status_with(.UnlocksItsDisk, encrypted, commands([])) == .Unknown
+        assert status_with(.UnlocksItsDisk, commands([]), commands([])) == .Unknown
+    }
+}
+
+test "sleep counts as off only when it is masked" {
+    let command = "systemctl is-enabled sleep.target"
+    provide { std.sys.MemFs } {
+        // systemctl exits with 1 for a masked unit and with 0 for a static one.
+        assert status_with(.StaysAwake, commands([]), commands([(command, "masked")])) == .Ready
+        assert status_with(.StaysAwake, commands([(command, "static")]), commands([])) == .Missing
+    }
+}
+
+test "a kernel setting is compared as a number, and one that cannot be read is unknown" {
+    let watches: Check = .AtLeast { path: "/watches", minimum: 524_288 }
+    provide { std.sys.MemFs } {
+        assert status_with(watches, commands([]), commands([])) == .Unknown
+        std.sys.write_text("/watches", "1048576\n")?
+        assert status_with(watches, commands([]), commands([])) == .Ready
+        std.sys.write_text("/watches", "65536\n")?
+        assert status_with(watches, commands([]), commands([])) == .Missing
+        std.sys.write_text("/watches", "many\n")?
+        assert status_with(watches, commands([]), commands([])) == .Unknown
+    }
+}

@@ -1,0 +1,53 @@
+[tools]
+# Exact, because before 1.0 any release of Blood can break the code. An upgrade is a change of its
+# own: follow `blood guide upgrading`, then run `mise run skill`.
+blood = "0.0.25"
+hk = "2"
+# Checks the GitHub Actions workflows; the `lint:workflows` task runs it.
+arbitre = "3"
+
+[settings]
+# mise.lock records what the ranges above resolved to.
+lockfile = true
+lockfile_platforms = ["linux-x64"]
+
+[tasks.prepare]
+description = "Install the git hooks"
+run = "hk install --mise"
+
+[tasks.check]
+description = "Check types and ownership"
+run = "blood check"
+
+[tasks.lint]
+description = "Lint the Blood code, without fixing"
+run = "blood lint"
+
+[tasks."lint:workflows"]
+# shellcheck and pyflakes are off because they are not tools of this file: with them the result would
+# depend on what the machine has installed.
+description = "Check the GitHub Actions workflows with arbitre"
+run = "arbitre --shellcheck= --pyflakes="
+
+[tasks.test]
+description = "Run the tests"
+run = "blood test"
+
+[tasks.build]
+description = "Build the program into dist/t1omarchy (needs Clang 16 or newer)"
+run = "mkdir -p dist && blood build t1omarchy.main -o dist/t1omarchy"
+
+[tasks.skill]
+description = "Copy the Blood skill of the installed version into .agents/skills (run it after an upgrade)"
+run = """
+blood_dir="$(dirname "$(mise which blood)")"
+rm -rf .agents/skills/blood
+mkdir -p .agents/skills/blood
+cp -R "$blood_dir/share/skill/SKILL.md" "$blood_dir/share/skill/examples" "$blood_dir/share/skill/references" "$blood_dir/LICENSE" .agents/skills/blood/
+chmod -R u+w .agents/skills/blood
+"""
+
+[tasks.verify]
+description = "Run every gate: check, lint, lint:workflows, test and build"
+# One after the other, because the blood commands share one store.
+run = [{ task = "check" }, { task = "lint" }, { task = "lint:workflows" }, { task = "test" }, { task = "build" }]
