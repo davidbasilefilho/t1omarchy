@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf-8><title>Shop</title><body style="font:16px sans-serif">
+<h1>Shop</h1><nav><a href="#a">Home</a> <a href="#b">Cart</a> <a href="page.html" target="_blank">Open tab</a></nav>
+<label>Size <select id=s><option>Small<option>Medium<option>Large</select></label>
+<label><input type=checkbox id=g> Gift wrap</label> <label>Notes <textarea id=t></textarea></label>
+<iframe srcdoc="<button onclick=&quot;parent.log('frame')&quot;>Inside frame</button>" style="height:50px"></iframe>
+<div id=h></div><div contenteditable role=textbox aria-label=Editor id=e style="border:1px solid">write</div>
+<div onclick="log('div')" style="cursor:pointer">Not a button</div>
+<button onclick="log(confirm('Sure?')?'yes':'no')">Ask</button> <button onclick="more()">Load more</button>
+<ul id=l></ul><p id=o>LOG:</p>
+<script>
+const log = m => { o.textContent += ' ' + m; document.title = 'Shop' + o.textContent }
+const more = () => { log('more'); setTimeout(() => { for (let i = 0; i < 100; i++) { const x = document.createElement('li'); x.innerHTML = `<button onclick="log('item ${i}')">Item ${i}</button>`; l.append(x) } }, 500) }
+s.onchange = () => log('size ' + s.value); g.onchange = () => log('gift ' + g.checked); t.onchange = () => log('notes ' + t.value); e.oninput = () => window.r = e.textContent; e.onblur = () => log('editor ' + e.textContent)
+h.attachShadow({ mode: 'open' }).innerHTML = '<button>Shadow button</button>'; h.shadowRoot.querySelector('button').onclick = () => log('shadow')
+</script>
