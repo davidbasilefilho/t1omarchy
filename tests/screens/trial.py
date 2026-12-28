@@ -57,6 +57,13 @@ SCREEN = {**HOST, **json.load(open(D + "/env.json"))}
 say(f"agents' screen ready in {time.time()-t:.1f}s", [(m["name"], m["width"], m["height"], m["scale"]) for m in hypr(SCREEN, "monitors")], "MiB used", free - mem())
 threading.Thread(target=person, daemon=True).start()
 
+# Each agent's workspace on an output of its own, so that all of them are always drawn.
+for n in (1, 2):
+    say("output", n, sh(SCREEN, "hyprctl", "output", "create", "headless", f"agent-{n}"))
+    say(lua(SCREEN, f'hl.dsp.workspace.move({{ workspace = "{n}", monitor = "agent-{n}" }})'))
+    say(lua(SCREEN, f'hl.dsp.focus({{ monitor = "agent-{n}" }})'), lua(SCREEN, f'hl.dsp.focus({{ workspace = "{n}" }})'), lua(SCREEN, f'hl.dsp.workspace.move({{ workspace = "{n}", monitor = "agent-{n}" }})'))
+say("outputs", [(m["name"], m["width"], m["height"], m["x"], m["y"], m["activeWorkspace"]["name"]) for m in hypr(SCREEN, "monitors")])
+
 def each(f):
     ts = [threading.Thread(target=step, args=(f.__name__, lambda n=n: f(n))) for n in (1, 2)]
     [x.start() for x in ts]; [x.join() for x in ts]
@@ -100,8 +107,8 @@ def browser(n):
     w = ["--window", f"browser-{n}"]
     for a in (["press", "Address and search bar", *w, "--text", f"file://{D}/shop.html", "--enter"], ["controls", *w, "--limit", "60"],
               ["read", *w, "--limit", "700"], ["press", "Size", *w, "--text", "Large"], ["press", "Gift wrap", *w], ["press", "Notes", *w, "--text", "olá, café"],
-              ["press", "Inside frame", *w], ["press", "Shadow button", *w], ["press", "Load more", *w], ["controls", *w, "--find", "Item 80", "--scroll"], ["press", "Item 80", *w],
-              ["press", "Editor", *w, "--text", "rich text"], ["press", "Not a button", *w], ["press", "Ask", *w], ["press", "OK", *w], ["press", "Open tab", *w], ["windows"],
+              ["press", "Editor", *w, "--text", "rich text"], ["press", "Not a button", *w], ["press", "Ask", *w], ["press", "OK", *w], ["press", "Inside frame", *w], ["press", "Shadow button", *w], ["press", "Load more", *w], ["controls", *w, "--find", "Item 80", "--scroll"], ["press", "Item 80", *w],
+              ["controls", *w, "--find", "Open tab", "--scroll"], ["press", "Open tab", *w],
               ["screenshot", *w, "--out", f"{D}/shop-{n}.png"], ["read", *w, "--limit", "1500"]):
         s = time.time(); r = agent(SCREEN, *a); say(n, f"{time.time()-s:.1f}s", " ".join(a[:2]), "->", short(r, 1500 if a[0] in ("controls", "read") and n == 1 else 330))
 each(browser); show_windows()
@@ -109,19 +116,19 @@ each(browser); show_windows()
 # The person opens the agents' screen and tries to use it, first read-only and then not.
 stop.set(); time.sleep(1)
 screen = next(c for c in hypr(HOST, "clients") if c["workspace"]["name"] == "special:agents")
+agent(SCREEN, "press", "Address and search bar", "--window", "browser-1", "--text", f"file://{D}/page.html", "--enter"); time.sleep(1)
+say("shows workspace 1 to the person", lua(SCREEN, 'hl.dsp.workspace.move({ workspace = "1", monitor = "WAYLAND-1" })'), lua(SCREEN, 'hl.dsp.focus({ workspace = "1" })')); time.sleep(1)
 def tries(what):
-    before = open(f"{D}/notes-1.txt").read(); lua(SCREEN, "hl.dsp.focus({ workspace = 1 })"); time.sleep(.5)
-    c = window(SCREEN, "notes-1"); lua(SCREEN, f'hl.dsp.focus({{ window = "address:{c["address"]}" }})')
-    h = window(HOST, screen["title"]) or screen; h = next(x for x in hypr(HOST, "clients") if x["address"] == screen["address"])
-    x, y = h["at"][0] + c["at"][0] + 300, h["at"][1] + c["at"][1] + 300
-    say(what, "click", short(sh(HOST, "omarchy", "agent", "computer", "click", str(x), str(y), "--foreground")))
-    sh(HOST, "wtype", f"{what}\n"); time.sleep(.5)
-    say(what, "focus", (hypr(HOST, "activewindow") or {}).get("title"), "pointer inside", hypr(SCREEN, "cursorpos"), "reached the agent:", repr(open(f"{D}/notes-1.txt").read()[len(before):]))
+    c = window(SCREEN, "browser-1"); m = next(m for m in hypr(SCREEN, "monitors") if m["name"] == "WAYLAND-1")
+    h = next(x for x in hypr(HOST, "clients") if x["address"] == screen["address"])
+    x, y = h["at"][0] + c["at"][0] - m["x"] + 200, h["at"][1] + c["at"][1] - m["y"] + 600
+    say(what, "click", short(agent(HOST, "click", str(x), str(y)))); time.sleep(.5)
+    say(what, "page says", window(SCREEN, "browser-1")["title"], "| person's focus", (hypr(HOST, "activewindow") or {}).get("title"))
 prop = lambda name, v: say(name, v, lua(HOST, f'hl.dsp.window.set_prop({{ window = "address:{screen["address"]}", prop = "{name}", value = "{v}" }})'))
 prop("no_focus", 1)
 say("opens it", lua(HOST, 'hl.dsp.workspace.toggle_special("agents")')); time.sleep(1)
 tries("watching"); sh(HOST, "grim", D + "/person.png")
-say("agent works while watched", short(agent(SCREEN, "press", "Name", "--window", "browser-1", "--text", "x")))
+say("agent works while watched", short(agent(SCREEN, "press", "Name", "--window", "browser-1", "--text", "x")), "| agent 2", short(agent(SCREEN, "press", "Address and search bar", "--window", "browser-2", "--text", f"file://{D}/page.html", "--enter"), 120))
 prop("no_focus", 0); tries("using")
 lua(HOST, 'hl.dsp.workspace.toggle_special("agents")')
 say("focus of the person", focus)
