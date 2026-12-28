@@ -66,7 +66,7 @@ pub fn all() -> Vec<Requirement> {
             // The command asks for a key press, which a machine without a person cannot give, so this is
             // the step it runs after that. The stable Omarchy 4.6 also wants to know for how long.
             setup: .Some(Setup {
-                run: r#"p=/usr/bin/omarchy-sudo-passwordless; if grep -q permanent "$p"; then sudo "$p" __enable "$(id -u)" permanent; else sudo "$p" __enable "$(id -u)"; fi"#
+                run: r#"p=/usr/bin/omarchy-sudo-passwordless; if grep -qF "|permanent|" "$p"; then sudo "$p" __enable "$(id -u)" permanent; else sudo "$p" __enable "$(id -u)"; fi"#
                 undo: r"/usr/bin/omarchy-sudo-passwordless --disable"
             })
         },
@@ -157,7 +157,7 @@ pub fn all() -> Vec<Requirement> {
             title: "Claude Code is installed"
             why: "there is no agent to give work to"
             interactive: .Optional
-            check: .Installed("claude")
+            check: .Succeeds(["omarchy-install-ai-cli", "--check", "claude"])
             setup: .Some(Setup {
                 run: agent("claude")
                 undo: "omarchy-pkg-drop claude-code"
@@ -168,7 +168,7 @@ pub fn all() -> Vec<Requirement> {
             title: "Codex is installed"
             why: "there is no agent to give work to"
             interactive: .Optional
-            check: .Installed("codex")
+            check: .Succeeds(["omarchy-install-ai-cli", "--check", "codex"])
             setup: .Some(Setup {
                 run: agent("codex")
                 undo: "omarchy-pkg-drop openai-codex"
