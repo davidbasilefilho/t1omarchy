@@ -53,8 +53,16 @@ jobs:
         run: mise run verify && mise run pack
       - name: Wait for Omarchy and QEMU
         wait-all:
-      - name: Test on Omarchy
-        run: tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/setup.sh
+      # Each has a machine of its own, and both fit in the memory of the runner with less than usual.
+      - parallel:
+          - name: Test a machine for agents
+            run: tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/headless.sh
+            env:
+              MEM: 3G
+          - name: Test a computer that a person uses
+            run: tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/interactive.sh
+            env:
+              MEM: 3G
       # What is released is the file that was checked.
       - name: Keep the files
         if: github.event_name == 'push' && matrix.omarchy == 'stable'
