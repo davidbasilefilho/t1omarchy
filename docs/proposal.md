@@ -4,7 +4,7 @@ Researched on 2026-12-26 with t3os 0.0.6 (`f4c1a64`), Omarchy 4.6.3 (branch `qua
 
 ## The idea
 
-One command prepares a USB stick, the stick installs the stock Omarchy, and the machine ends up ready for coding agents with nobody in front of it. The same command also sets up an Omarchy that is already installed.
+One command prepares a USB stick, the stick installs the stock Omarchy, and the machine ends up ready for coding agents with nobody in front of it. The same command also sets up an Omarchy that is already installed and in use, whatever its kernel or release channel.
 
 There are two modes, and both start in the same release because they share most of their steps:
 
@@ -59,8 +59,8 @@ mise is installed, but Omarchy declares no tools in it. Languages come only when
 
 | Need                                                                   | How                                                                          |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| A private screen for each agent, with workspaces, without a monitor    | A Hyprland for each agent. Omarchy has one, shared by all agents of a person |
-| Any app of the person on that screen, with its sign-ins                | See [below](#a-screen-for-each-agent)                                        |
+| A screen for the agents, a workspace for each, without a monitor       | See [below](#a-screen-for-the-agents). Omarchy has one that all agents share |
+| Any app of the person on that screen, with its sign-ins                | See [below](#a-screen-for-the-agents)                                        |
 | T3 Code without a desktop                                              | T3 Code's own service. `omarchy install ai t3-code` installs the desktop app |
 | Work that goes on after logout                                         | `loginctl enable-linger`                                                     |
 | A restart after a kernel crash or a hang                               | t3os settings                                                                |
@@ -77,60 +77,69 @@ mise is installed, but Omarchy declares no tools in it. Languages come only when
 
 The difference is what the machine holds. A headless machine has nothing private, so the border is around the machine. A person's computer has their files and accounts, so it keeps its protections.
 
-| Step                                                 | Headless  | Interactive                                                |
-| ---------------------------------------------------- | --------- | ---------------------------------------------------------- |
-| Snapshot before any change                           | Yes       | Yes                                                        |
-| Temporary files on the disk                          | Yes       | Offered                                                    |
-| Missing tools and notes for agents                   | Yes       | Offered                                                    |
-| Automatic updates of the agents                      | Yes       | Offered                                                    |
-| A private screen for each agent, with a memory limit | Yes       | Offered, beside the person's own                           |
-| Watching an agent screen, or taking it over          | Yes       | Yes                                                        |
-| The person's apps and sign-ins on an agent screen    | No        | Offered                                                    |
-| No sleep                                             | Always    | T3 Code already keeps the computer awake while agents work |
-| Restart after a kernel crash or a hang               | Yes       | No                                                         |
-| Work that goes on after logout                       | Yes       | Offered                                                    |
-| Reaching the machine over SSH                        | Yes       | Offered                                                    |
-| `sudo` without a password                            | Yes       | No                                                         |
-| Agents with full access                              | If chosen | As the person already has it                               |
-| Disk that unlocks by itself                          | Yes       | No                                                         |
+| Step                                              | Headless  | Interactive                                                |
+| ------------------------------------------------- | --------- | ---------------------------------------------------------- |
+| Snapshot before any change                        | Yes       | Yes                                                        |
+| Temporary files on the disk                       | Yes       | Offered                                                    |
+| Missing tools and notes for agents                | Yes       | Offered                                                    |
+| Automatic updates of the agents                   | Yes       | Offered                                                    |
+| A workspace for each agent, with a memory limit   | Yes       | Offered, beside the person's own                           |
+| Watching an agent screen, or taking it over       | Yes       | Yes                                                        |
+| The person's apps and sign-ins on an agent screen | No        | Offered                                                    |
+| No sleep                                          | Always    | T3 Code already keeps the computer awake while agents work |
+| Restart after a kernel crash or a hang            | Yes       | No                                                         |
+| Work that goes on after logout                    | Yes       | Offered                                                    |
+| Reaching the machine over SSH                     | Yes       | Offered                                                    |
+| `sudo` without a password                         | Yes       | No                                                         |
+| Agents with full access                           | If chosen | As the person already has it                               |
+| Disk that unlocks by itself                       | Yes       | No                                                         |
 
 A person with both kinds of machine runs the setup of the headless one from their own computer. The headless one gets its own logins, because t3os warns that a copied ChatGPT login breaks the machine it came from.
 
 One cost of the headless mode: a machine that unlocks its disk by itself no longer protects its files from someone who takes it.
 
-## A screen for each agent
+## A screen for the agents
 
-Each agent gets a virtual screen of its own, with its own mouse and keyboard and as many workspaces as it needs, and can use any app there without disturbing the person or another agent. The person can open any of these screens at any time to watch without touching anything, also when the agent is idle, and take one over to sign in or to do what the agent asks.
+Agents get a virtual screen beside the person's own, and each agent that uses it gets a workspace there. An agent works in any app without the person being on the same workspace or window, and without moving their mouse, using their keyboard or taking their focus. This replaces the way Omarchy lets agents use the computer today.
 
-It has to work with every app and every agent, so it is built on Omarchy's own commands and not on a browser extension or on one agent's tool.
+**The person can look at any time.** The screen opens like another workspace. While an agent works in its workspace, the person only watches. When the agent stops, or pauses to ask for something, such as a sign-in, the person can use it.
+
+It works with every app and every agent, through commands. t1omarchy brings no MCP server, and Omarchy has none for this either. The person installs no browser extension.
 
 Neither project has all of it:
 
-|                                      | Omarchy                            | t3os                            |
-| ------------------------------------ | ---------------------------------- | ------------------------------- |
-| Screens                              | One, shared by all agents          | One for each agent session      |
-| Reads and presses controls by name   | Yes                                | No, by pictures and coordinates |
-| Sign-ins in the browser              | Kept, in a profile only for agents | None, the profile is always new |
-| Watching without control             | No, opening it gives control       | Yes, and F8 takes it over       |
-| Works without a monitor or a desktop | No, it runs in a person's session  | Yes                             |
+|                                      | Omarchy                            | t3os                                            |
+| ------------------------------------ | ---------------------------------- | ----------------------------------------------- |
+| Screens                              | One, shared by all agents          | One for each agent session                      |
+| Reads and presses controls by name   | Yes                                | No, by pictures and coordinates                 |
+| Sign-ins in the browser              | Kept, in a profile only for agents | Kept while the screen of the session stays open |
+| Watching without control             | No, opening it gives control       | Yes, and F8 takes it over                       |
+| Works without a monitor or a desktop | No, it runs in a person's session  | Yes                                             |
 
-The plan is to start one Hyprland for each agent, as Omarchy starts its single one, and to point `omarchy agent computer` at the screen of the agent that calls it. t3os gives the rest: a screen that belongs to a session, a memory limit, and a viewer that only watches until the person takes over.
+**What comes from Skydive and ZeroDive.** [Skydive](https://openai.com/index/meet-skydive/) is OpenAI's computer use for macOS and Windows, and only its description is public. [ZeroDive](https://github.com/Zerosgarden/zerodive/blob/main/docs/ARCHITECTURE.md) is an open one for macOS, under the MIT license. Both work on the screen of the person, one task at a time, so the separate screen and the workspaces are ours. These parts are worth taking:
 
-**The apps of the person.** On a computer that a person uses, agents should also be able to use the person's own apps, already signed in. An app that is closed can start on an agent's screen with the same files and sign-ins. An app that is already open is the hard case: a browser, for example, sends a second start to the window that is open. There are two ways, and both have to be tried:
+- **By name first, by pointer last.** ZeroDive presses buttons and fills fields through accessibility, which needs no pointer, and uses a real one only for dragging, hovering and what has no name. Here that also lets several agents work at once.
+- **See while acting.** Skydive sends live video to its model instead of asking for a picture after each step. Agents that take only text and pictures cannot use a video, so here one call carries several actions and answers with what changed.
+- **The person goes first.** In both, the person's own input stops or pauses the agent.
+- **The limits are outside the model.** One local service holds the sites and apps that agents may use, and checks the target again right before each action. Sending, deleting, signing in and paying wait for the person.
 
-- **A copy of the app's profile for the agent's screen.** For a browser it brings the sign-ins and the password manager. Copies share their space on Omarchy's disk, but some sites may sign one of the two out, and the copy needs the same key ring to read the sign-ins.
-- **A new window of the open app on a hidden workspace of the person's screen.** Nothing is copied, but the mouse there is the person's, so only what has a name can be pressed. Omarchy refuses this today for an app that already runs.
+**One screen or one for each agent underneath.** What the person sees is one screen with a workspace for each agent. Two ways can be under it, and a trial decides:
+
+- **One Hyprland for all agents.** It is the lightest, and Omarchy already starts one. It has one pointer and one keyboard focus, so agents that work by name go on side by side, and the ones that need the pointer or the keyboard take short turns.
+- **A Hyprland inside each workspace.** Every agent has its own pointer and keyboard, for about 100 MB more each. This is what the first trial below ran.
+
+**The apps of the person.** On a computer that a person uses, agents use the person's own browser with the person's own profile, not a copy, so its sign-ins and its password manager are there. A browser keeps all windows of a profile in one program, which belongs to the screen where it started. So an agent gets a new window of the browser that is already open, on a workspace that is not shown, and works there by name, because the pointer on that screen is the person's. Two things have to be tried: how much of a page can be used that way, and how this window appears in the workspace of the agent. Other apps that are closed can start on the agents' screen with the same files and sign-ins.
 
 Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. In the trial below, turning accessibility on before the browser opened was not enough. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
 
 An agent in these apps acts as the person. That is why it is offered and never turned on by itself.
 
-**The same screens in both modes.** Only what is under them changes:
+**The same screen in both modes.** Only what is under it changes:
 
-- **Interactive:** a screen runs inside the person's desktop, hidden until they open it.
-- **Headless:** nobody is logged in, so a desktop without a monitor starts with the machine, and the screens run on it. Omarchy Cloud, [described below](#omarchy-is-building-a-server-edition), brings that desktop. The person watches from their own computer, over Tailscale or SSH. There are no apps of a person there, because the machine has its own logins.
+- **Interactive:** it runs inside the person's desktop, hidden until they open it.
+- **Headless:** nobody is logged in, so a desktop without a monitor starts with the machine, and the screen runs on it. Omarchy Cloud, [described below](#omarchy-is-building-a-server-edition), brings that desktop. The person watches from their own computer, over Tailscale or SSH. There are no apps of a person there, because the machine has its own logins.
 
-**It has to stay light.** A screen starts only when its agent first needs one, and stops after a while without use, but never while a person is watching it. It has no bar, wallpaper or animations. A workspace is only a group of windows, and the apps weigh much more than the screens, as the trial below shows.
+**It has to stay light.** The screen starts only when an agent first needs it, and stops after a while without use, but never while a person is watching it. It has no bar, wallpaper or animations. A workspace is only a group of windows, and the apps weigh much more than the screens, as the trial below shows.
 
 **Drivers, screen sharing and sound:**
 
@@ -151,7 +160,7 @@ An agent in these apps acts as the person. That is why it is offered and never t
 
 The commands were Omarchy's own, and the browser was one that Omarchy's agent browser does not support, with an empty profile. Each screen was in a systemd scope with a memory limit.
 
-Not tried yet: the person's sign-ins, an app that is already open, watching without control, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
+Not tried yet: one Hyprland with a workspace for each agent, the person's sign-ins, an app that is already open, watching without control, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
 
 ## Why Omarchy
 
@@ -203,7 +212,7 @@ Each step is a release that is useful by itself.
 
 1. **0.1.0, check.** Say what a machine is missing. Done in this repository.
 2. **0.2.0, setup in both modes.** Fix what the check finds, with a snapshot first and a way back. The check learns the two modes, so that it does not ask a person's computer for `sudo` without a password. It runs Omarchy's commands where they exist and adds only what is [missing](#what-omarchy-already-does).
-3. **0.3.0, agent screens.** [A screen for each agent](#a-screen-for-each-agent) with its own workspaces, any app and a memory limit, which a person can watch or take over. In the interactive mode it opens beside the person's own screen, and can use the person's apps.
+3. **0.3.0, agent screens.** [A screen for the agents](#a-screen-for-the-agents) with a workspace for each, any app and a memory limit, which a person can watch, and use when the agent stops or asks. In the interactive mode it opens beside the person's own screen, and can use the person's apps.
 4. **0.4.0, install stick.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick.
 5. **0.5.0, proof.** The same agent tasks on t1omarchy, stock Omarchy and t3os, published with the numbers.
 
