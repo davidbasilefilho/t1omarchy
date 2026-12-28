@@ -37,9 +37,12 @@ test "an encrypted disk needs passwordless login, and a plain one does not" {
     let plain = commands([(root, "/dev/mapper/root"), (layers, "btrfs")])
     let encrypted = commands([(root, "/dev/mapper/root"), (layers, "btrfs\ncrypto_LUKS")])
     let unlocked = commands([(root, "/dev/mapper/root"), (layers, "btrfs\ncrypto_LUKS"), (login, "")])
+    let older_login = "omarchy-setup-security-passwordless-login --active"
+    let older = commands([(root, "/dev/mapper/root"), (layers, "btrfs\ncrypto_LUKS"), (older_login, "")])
     provide { std.sys.MemFs } {
         assert status_with(.UnlocksItsDisk, plain, commands([])) == .Ready
         assert status_with(.UnlocksItsDisk, unlocked, commands([])) == .Ready
+        assert status_with(.UnlocksItsDisk, older, commands([])) == .Ready
         assert status_with(.UnlocksItsDisk, encrypted, commands([(login, "")])) == .Missing
         assert status_with(.UnlocksItsDisk, encrypted, commands([])) == .Unknown
         assert status_with(.UnlocksItsDisk, commands([]), commands([])) == .Unknown

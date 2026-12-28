@@ -1,0 +1,30 @@
+name: Pull request
+
+on:
+  pull_request:
+    branches: [dev, main]
+    # A new title or another base is checked again. This has a file of its own so that it does not
+    # start validation.yml again.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pull-request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the title, the branches and the version
+        uses: davidbasilefilho/worker-app/check-pull-request@b5b581d481a813c2d3037e9bac5df3eef88271b0 # v0.4.1
+        with:
+          branches: |
+            dev: release/0.*/**
+            main: dev
+          version-file: package.json
+          version-pattern: 0.*.*
