@@ -48,7 +48,7 @@ echo "== a computer that a person uses gets only what was chosen"
 choose() { vm "(sleep 2; printf '$1'; sleep 1; printf '\\r'; sleep 1) | script -qec './t1omarchy setup interactive' /dev/null"; }
 choose '\\033'
 expect headless missing linger
-choose ' '
+choose x
 expect headless ready linger
 expect headless missing sudo awake temporary-files codex
 vm ./t1omarchy undo
