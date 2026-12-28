@@ -47,6 +47,11 @@ def person():
         sh(HOST, "wtype", f"line {n} of the person\n"); typed.append(n); n += 1
         time.sleep(.1)
 
+# The same typing with no agent at all, to know what the typing tool loses by itself.
+import difflib
+for i in range(170): sh(HOST, "wtype", f"line {i} of the person\n"); time.sleep(.1)
+time.sleep(1); text = open(D + "/person.txt").read(); want = "".join(f"line {i} of the person\n" for i in range(170)); base = len(text)
+say("alone:", "all there" if text == want else [l for l in difflib.unified_diff(want.splitlines(), text.splitlines(), lineterm="", n=0)][:20])
 # The screen of the agents.
 free = mem(); t = time.time()
 cmd = f"env -u NOTIFY_SOCKET dbus-run-session -- sh -c 'exec Hyprland -c {D}/screen.lua >{D}/log 2>&1'"
@@ -135,5 +140,5 @@ shot("e-worked"); prop("no_focus", 0); tries("using"); shot("f-using")
 say("layers", list((hypr(HOST, "layers") or {}).values())[0]["levels"].keys(), [(l["namespace"], k) for m in hypr(HOST, "layers").values() for k, v in m["levels"].items() for l in v])
 lua(HOST, 'hl.dsp.workspace.toggle_special("agents")'); time.sleep(1); shot("g-closed")
 say("focus of the person", focus)
-text = open(D + "/person.txt").read(); want = "".join(f"line {i} of the person\n" for i in typed)
-say("person's lines", len(typed), "all there" if text == want else "DIFFERENT " + repr(text[-300:]))
+text = open(D + "/person.txt").read()[base:]; import difflib; want = "".join(f"line {i} of the person\n" for i in typed)
+say("person's lines", len(typed), "all there" if text == want else "DIFFERENT " + repr([l for l in difflib.unified_diff(want.splitlines(), text.splitlines(), lineterm="", n=0)][:20]))
