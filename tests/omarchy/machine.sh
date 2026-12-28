@@ -15,6 +15,9 @@ expect() {
   done
 }
 
+# The password of the published image. A person's terminal would ask for it.
+sign_in() { vm "echo omarchy | sudo -S sh -c '$1'" 2>/dev/null; }
+
 restart() {
   local before now
   before=$(vm cat /proc/sys/kernel/random/boot_id)
@@ -22,11 +25,11 @@ restart() {
   for _ in {1..60}; do
     sleep 1
     now=$(vm -o ConnectTimeout=1 cat /proc/sys/kernel/random/boot_id 2>/dev/null) || continue
-    [[ $now == "$before" ]] || return 0
+    [[ $now == "$before" ]] || { sign_in true; return; }
   done
   fail "the machine did not come back"
 }
 
-# The password of the published image. A person's terminal would ask for it.
-vm 'echo omarchy | sudo -S sh -c "echo Defaults timestamp_type=global,timestamp_timeout=60 >/etc/sudoers.d/00-test" && echo omarchy | sudo -S -v' 2>/dev/null
+sign_in "echo Defaults timestamp_type=global,timestamp_timeout=60 >/etc/sudoers.d/00-test"
+sign_in true
 vm omarchy version
