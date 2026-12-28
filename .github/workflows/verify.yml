@@ -16,8 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The version test compares with main.
-          fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
