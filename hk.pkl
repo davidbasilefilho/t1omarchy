@@ -28,9 +28,10 @@ hooks {
 
   ["commit-msg"] {
     steps {
+      // The same titles as in .github/workflows/pull-request.yml.
       ["title"] {
         check = new Command {
-          argv = List("hk", "util", "check-conventional-commit", "{{commit_msg_file}}")
+          argv = List("mise", "run", "lint:title", "{{commit_msg_file}}")
         }
       }
     }
