@@ -1,0 +1,147 @@
+namespace t1omarchy
+
+/// Runs a script in the terminal of the person, who sees what it prints and answers what it asks.
+/// The script gets `arguments` as `$@`.
+priv fn in_terminal(script: str, arguments: Vec<str>, stdout: std.sys.Stream) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("bash")
+    std.sys.arg(mut cmd, "-c")
+    // A command that Blood starts has no keyboard, so the script takes the one of the terminal.
+    // Omarchy's commands look for their texts in OMARCHY_PATH, which a command over SSH does not have.
+    let keyboard = r"if (: </dev/tty) 2>/dev/null; then exec </dev/tty; fi"
+    let texts = r#"export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}""#
+    std.sys.arg(mut cmd, "$keyboard\n$texts\n$script")
+    std.sys.arg(mut cmd, "t1omarchy")
+    for argument in arguments { std.sys.arg(mut cmd, argument) }
+    cmd.stdout = stdout.clone()
+    cmd.stderr = .Inherit
+    std.sys.Process.run_status(cmd)?
+}
+
+priv fn succeeds(script: str) -> bool needs { std.sys.Process } fails { std.sys.IoError } {
+    in_terminal(script, [], .Inherit)?.status == .Code(0)
+}
+
+/// The ids of what setup added, so that undo takes away only that.
+priv fn record() -> str needs { std.sys.Env } {
+    let state = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.local/state"
+    std.path.join(state, "t1omarchy/added")
+}
+
+priv fn added() -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists(record())? { return [] }
+    std.sys.Fs.read_text(record())?.lines()
+}
+
+priv fn write_added(ids: Vec<str>) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(record()) ?? "")?
+    std.sys.Fs.write_atomic(record(), std.bytes.of_str(std.text.join(ids, "\n")))?
+}
+
+/// Asks which of the optional things to add. The list of Omarchy's `gum` prints the chosen lines.
+priv fn choose(offered: Vec<Result>) -> Vec<str> needs { std.sys.Process } fails { std.sys.IoError } {
+    let titles = [result.title.clone() for result in offered]
+    let list = r#"gum choose --no-limit --header "What should agents get on this computer?" "$@""#
+    let chosen = in_terminal(list, titles, .Capture)?.stdout.lines()
+    [result.id.clone() for result in offered if chosen.contains(result.title)]
+}
+
+/// Sets up what `mode` needs and this machine lacks, and the optional things in `add`.
+priv fn setup(mode: Mode, add: Vec<str>, dry_run: bool, snapshot: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    if succeeds(r"[[ $(id -u) == 0 ]]")? {
+        std.sys.Stdio.eprintln("Run it as the user that the agents use, without sudo.")
+        return 1
+    }
+    let report = inspect(mode)
+    let known = [result.id.clone() for result in report.requirements]
+    for id in add {
+        if !known.contains(id) {
+            std.sys.Stdio.eprintln("There is no '$id' for this mode. `t1omarchy check --json` lists the ids.")
+            return 2
+        }
+    }
+    let lacking = report.requirements.filter { result => result.status != "ready" }
+    let offered = lacking.filter { result => result.optional && can_set_up(result.id) }
+    let wanted = if add.is_empty() && !offered.is_empty() && !dry_run && succeeds("[[ -t 0 ]]")? { choose(offered)? } else { add.clone() }
+
+    let steps: Vec<requirements.Requirement> = []
+    let impossible: Vec<str> = []
+    for requirement in requirements.all() {
+        for result in lacking {
+            if result.id != requirement.id { continue }
+            if result.optional && !wanted.contains(result.id) { continue }
+            if requirement.setup.is_some() { steps.push(requirement.clone()) } else { impossible.push(requirement.title.clone()) }
+        }
+    }
+    for title in impossible { std.sys.Stdio.write_out("t1omarchy cannot set this up yet: $title\n")? }
+    if steps.is_empty() {
+        std.sys.Stdio.write_out("Nothing to set up.\n")?
+        if dry_run || !offered.is_empty() {
+            for result in offered { std.sys.Stdio.write_out("Optional, with --add ${result.id}: ${result.title}\n")? }
+        }
+        return if impossible.is_empty() { 0 } else { 1 }
+    }
+    if dry_run {
+        if snapshot { std.sys.Stdio.write_out("# A snapshot to go back to\nomarchy-snapshot create\n")? }
+        for step in steps {
+            if step.setup is .Some(how) { std.sys.Stdio.write_out("# ${step.title}\n${how.run}\n")? }
+        }
+        return 0
+    }
+    if snapshot && !succeeds("omarchy-snapshot create")? {
+        std.sys.Stdio.eprintln("There is no snapshot to go back to, so nothing was changed. --no-snapshot goes on without one.")
+        return 1
+    }
+
+    let failed: u64 = 0
+    let restart = false
+    for step in steps {
+        let .Some(how) = step.setup else { continue }
+        std.sys.Stdio.write_out("\n${step.title}\n")?
+        // Before the step, so that undo also takes away one that was cut short.
+        let ids = added()?
+        if !ids.contains(step.id) {
+            ids.push(step.id.clone())
+            write_added(ids)?
+        }
+        let done = succeeds(how.run)?
+        if done && how.restart {
+            restart = true
+        } else if !done || step.check.status() != .Ready {
+            std.sys.Stdio.eprintln("This did not work: ${step.title}")
+            failed += 1
+        }
+    }
+    std.sys.Stdio.write_out("\n${steps.len() - failed} of ${steps.len()} set up. `t1omarchy undo` takes them away.\n")?
+    if restart { std.sys.Stdio.write_out("Restart the machine to finish.\n")? }
+    if failed == 0 && impossible.is_empty() { 0 } else { 1 }
+}
+
+priv fn can_set_up(id: str) -> bool {
+    for requirement in requirements.all() {
+        if requirement.id == id { return requirement.setup.is_some() }
+    }
+    false
+}
+
+/// Takes away what setup added, the last thing first.
+priv fn undo() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let left = added()?
+    let all = requirements.all()
+    all.reverse()
+    let failed = false
+    for requirement in all {
+        if !left.contains(requirement.id) { continue }
+        let .Some(how) = requirement.setup else { continue }
+        std.sys.Stdio.write_out("\nTaking away: ${requirement.title}\n")?
+        if succeeds(how.undo)? {
+            left.retain { id => id != requirement.id }
+            write_added(left)?
+        } else {
+            std.sys.Stdio.eprintln("This did not work: ${requirement.title}")
+            failed = true
+        }
+    }
+    if failed { return 1 }
+    std.sys.Stdio.write_out("\nNothing of setup is left. Restart the machine to finish.\n")?
+    0
+}

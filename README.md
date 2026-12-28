@@ -4,7 +4,7 @@ Omarchy ready for coding agents, on a machine that only they use or on the compu
 
 It takes what [t3os](https://github.com/pingdotgg/t3os) gets right for agents and puts it on top of the stock [Omarchy](https://omarchy.org) ISO. t3os does this on Ubuntu; t1omarchy does it on Omarchy, so you keep its installer, snapshots, updates and agent tools.
 
-Early days: today it can only check a machine. It does not set one up yet. [The proposal](docs/proposal.md) says what comes next and why.
+Early days: it checks a machine and sets it up, and the screens for agents come next. [The proposal](docs/proposal.md) says what comes next and why.
 
 ## Check a machine
 
@@ -16,6 +16,21 @@ tar -xzf t1omarchy-linux-x86_64.tar.gz
 ```
 
 It lists what is missing before agents can work there with nobody in front of the machine. For a computer that you use too, run `./t1omarchy check interactive`: it leaves out what should stay as it is, such as the `sudo` password, and lists the rest of what helps agents as optional. It only reads and changes nothing. Add `--json` for agents and scripts.
+
+## Set it up
+
+It goes on top of the Omarchy that is already there, so nothing is reinstalled. Run it as the user that the agents use:
+
+```sh
+./t1omarchy setup headless      # a machine that only agents use
+./t1omarchy setup interactive   # a computer that you use too: choose what to add from a list
+```
+
+It takes a snapshot first and then sets up only what is missing, with Omarchy's own commands where there is one, so you can run it again at any time. `--dry-run` prints the commands and changes nothing. `--add linger,codex` chooses without the list, by the ids of `check --json`. Restart the machine at the end.
+
+A headless machine gives `sudo` without a password and unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
+
+`./t1omarchy undo` takes away what the setup added, and leaves what was there before.
 
 ## Work on it
 

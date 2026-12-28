@@ -6,7 +6,8 @@
 #   boot.sh fetch <stable|edge> <folder>
 #                              download the image and what boots it, and check them
 #   boot.sh run <folder> <program> <test>
-#                              copy the program and the test to a new machine and run the test there
+#                              copy the program to a new machine and run the test here, where $VM is
+#                              the command that runs another one in the machine
 #
 # Needs curl, jq, qemu-system-x86_64, qemu-img, ssh and a usable /dev/kvm.
 set -euo pipefail
@@ -33,11 +34,16 @@ case "${1:-}" in
     ;;
   run)
     folder=$2 program=$3 test=$4
-    tar -c -C "$(dirname "$program")" "$(basename "$program")" -C "$(realpath "$(dirname "$test")")" "$(basename "$test")" |
-      "$folder/vm-boot" "$folder/omarchy.qcow2" "tar -x && bash ./$(basename "$test")"
+    # It boots, prints the ssh command and stays until it is stopped.
+    exec {output}< <(exec "$folder/vm-boot" "$folder/omarchy.qcow2")
+    trap "kill $! 2>/dev/null || true" EXIT
+    until [[ ${VM:-} == ssh\ * ]]; do read -r VM <&"$output" || exit 1; done
+    export VM
+    $VM "cat >t1omarchy && chmod +x t1omarchy" <"$program"
+    bash "$test"
     ;;
   *)
-    sed -n '2,12p' "$0" >&2
+    sed -n '2,13p' "$0" >&2
     exit 2
     ;;
 esac
