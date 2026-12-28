@@ -58,10 +58,12 @@ expect headless ready "${added[@]}" temporary-files disk-unlock
 [[ $(vm 'sudo snapper -c root --csvout list | wc -l') -gt 1 ]] || fail "there is no snapshot"
 
 echo "== a second run has nothing to do"
-vm ./t1omarchy setup headless | tee /dev/stderr | grep -q "Nothing to set up" || fail "the second run changed something"
+second=$(vm ./t1omarchy setup headless) || true
+[[ $second == *"Nothing to set up."* ]] || fail "the second run changed something: $second"
 
 echo "== the way back"
 vm ./t1omarchy undo
-restart
-expect headless missing "${added[@]}" temporary-files
+expect headless missing "${added[@]}"
 expect headless ready omarchy disk-unlock ssh
+# It counts after a restart, and one restart in this test is enough.
+[[ $(vm systemctl is-enabled tmp.mount) == static ]] || fail "/tmp stays on the disk"

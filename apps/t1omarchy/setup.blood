@@ -4,7 +4,8 @@ namespace t1omarchy
 priv fn succeeds(script: str) -> bool needs { std.sys.Process } fails { std.sys.IoError } {
     let cmd = std.sys.command("bash")
     std.sys.arg(mut cmd, "-c")
-    std.sys.arg(mut cmd, script)
+    // Omarchy's commands look for their texts there, and a command over SSH does not have it.
+    std.sys.arg(mut cmd, "export OMARCHY_PATH=\"$${OMARCHY_PATH:-/usr/share/omarchy}\"\n$script")
     cmd.stdout = .Inherit
     cmd.stderr = .Inherit
     std.sys.Process.run_status(cmd)?.status == .Code(0)
@@ -40,7 +41,7 @@ priv fn choose(offered: Vec<Result>) -> Vec<str> needs { std.sys.Process } fails
 
 /// Sets up what `mode` needs and this machine lacks, and the optional things in `add`.
 priv fn setup(mode: Mode, add: Vec<str>, dry_run: bool, snapshot: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
-    if succeeds("[[ $(id -u) == 0 ]]")? {
+    if succeeds(r"[[ $(id -u) == 0 ]]")? {
         std.sys.Stdio.eprintln("Run it as the user that the agents use, without sudo.")
         return 1
     }

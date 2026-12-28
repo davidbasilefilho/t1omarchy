@@ -22,6 +22,7 @@ jobs:
   verify:
     name: verify (Omarchy ${{ matrix.omarchy }})
     strategy:
+      fail-fast: false
       matrix:
         # Its latest release, and its development branch as it was built today.
         omarchy: [stable, edge]
