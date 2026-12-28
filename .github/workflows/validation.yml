@@ -17,8 +17,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One job, because the virtual machines download while the program is checked and built.
+  # Everything in one job, because Omarchy downloads while the program is checked and built. The two
+  # Omarchys do not share a job: that took twice as long.
   verify:
+    name: verify (Omarchy ${{ matrix.omarchy }})
+    strategy:
+      matrix:
+        # Its latest release, and its development branch as it was built today.
+        omarchy: [stable, edge]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -26,13 +32,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Each image is about 5 GB. They are not cached: that would not be faster than this download.
-      - name: Get the stable Omarchy
+      # The image is about 5 GB. It is not cached: that would not be faster than this download. It
+      # stays in memory, because the disk is what the other steps wait for.
+      - name: Get Omarchy
         background: true
-        run: tests/omarchy/boot.sh fetch stable omarchy-vm/stable
-      - name: Get the development Omarchy
-        background: true
-        run: tests/omarchy/boot.sh fetch edge omarchy-vm/edge
+        run: tests/omarchy/boot.sh fetch ${{ matrix.omarchy }} /dev/shm/omarchy
       - name: Install QEMU
         background: true
         run: |
@@ -48,14 +52,11 @@ jobs:
         run: mise run verify && mise run pack
       - name: Wait for Omarchy and QEMU
         wait-all:
-      - parallel:
-          - name: Test on the stable Omarchy
-            run: tests/omarchy/boot.sh run omarchy-vm/stable dist/t1omarchy tests/omarchy/check.sh
-          - name: Test on the development Omarchy
-            run: tests/omarchy/boot.sh run omarchy-vm/edge dist/t1omarchy tests/omarchy/check.sh
+      - name: Test on Omarchy
+        run: tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/check.sh
       # What is released is the file that was checked.
       - name: Keep the files
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && matrix.omarchy == 'stable'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1omarchy

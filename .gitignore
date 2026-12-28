@@ -7,4 +7,3 @@
 mise.local.toml
 .env*
 # The virtual machine of `tests/omarchy`.
-/omarchy-vm/
