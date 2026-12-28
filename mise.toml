@@ -35,7 +35,7 @@ run = "blood test"
 
 [tasks.build]
 description = "Build the program into dist/t1omarchy (needs Clang 16 or newer)"
-run = "mkdir -p dist && blood build -o dist/t1omarchy"
+run = "mkdir -p dist && blood build t1omarchy.main -o dist/t1omarchy"
 
 [tasks.skill]
 description = "Copy the Blood skill of the installed version into .agents/skills (run it after an upgrade)"

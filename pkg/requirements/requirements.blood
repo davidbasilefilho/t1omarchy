@@ -1,4 +1,4 @@
-namespace t1omarchy
+namespace requirements
 
 /// `Unknown` means the check could not find out, which is neither a pass nor a failure.
 @derive(Copy, Eq, Show)
@@ -34,7 +34,7 @@ pub struct Requirement {
 }
 
 /// What t1omarchy promises, in the order a machine needs it.
-pub fn requirements() -> Vec<Requirement> {
+pub fn all() -> Vec<Requirement> {
     [
         Requirement {
             id: "omarchy"

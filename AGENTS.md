@@ -3,10 +3,11 @@
 [docs/proposal.md](docs/proposal.md) says what this project is, what it takes from t3os and Omarchy, and the order of the work.
 
 - Build on the stock Omarchy. Use its own command (`omarchy commands` lists them) before writing a new one, and never edit files that its packages own.
-- `src/requirements.blood` lists what each mode promises. A new promise starts there, with its check. A check only reads the machine.
+- The repository is one Blood workspace: programs are in `apps/`, and each part that they share or that can stand alone is a package in `pkg/`.
+- `pkg/requirements` lists what each mode promises. A new promise starts there, with its check. A check only reads the machine.
 - Code or settings copied from t3os keep its MIT notice.
 - Files that hold a disk password or a key never enter this repository, a log or the output of a command.
 - The code is Blood, an early language that changes with every release, so open the `blood` skill before you write it. mise pins the version; `mise run skill` copies the skill of a new one.
 - `mise run verify` must pass. Try commands that change a system in a virtual machine, not on the computer that you work on.
-- The version is in `package.json` and in `src/main.blood`, and a test keeps them equal.
+- The version is in `package.json` and in `apps/t1omarchy/main.blood`, and a test keeps them equal.
 - Branches: `release/0.Y.Z/version` first, then `release/0.Y.Z/<type>/<change>`. Pull requests go to `dev` and merge by squash. Titles are Conventional Commits.

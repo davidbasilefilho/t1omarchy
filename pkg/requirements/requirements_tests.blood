@@ -1,4 +1,4 @@
-namespace t1omarchy
+namespace requirements
 
 /// A made-up machine. It knows only these commands, by their words and with what they print; the
 /// ones in `failing` end with exit code one.

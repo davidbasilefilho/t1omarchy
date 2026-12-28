@@ -50,7 +50,7 @@ pub struct Report {
 /// Checks everything that `mode` promises, side by side, because each check waits for a command.
 /// What is optional never makes a machine count as not ready.
 pub fn inspect(mode: Mode) -> Report needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
-    let promised = requirements()
+    let promised = requirements.all()
     promised.retain { requirement => mode == .Headless || requirement.interactive != .Untouched }
     let results = std.tasks.par_map(promised) { requirement =>
         Result {
