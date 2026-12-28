@@ -2,7 +2,7 @@ import json, os, re, subprocess, threading, time
 
 D = "/tmp/screens"
 RUN = f"/run/user/{os.getuid()}"
-HOST = {**os.environ, "XDG_RUNTIME_DIR": RUN, "WAYLAND_DISPLAY": "wayland-1", "DBUS_SESSION_BUS_ADDRESS": f"unix:path={RUN}/bus",
+HOST = {**os.environ, "OMARCHY_PATH": "/usr/share/omarchy", "XDG_RUNTIME_DIR": RUN, "WAYLAND_DISPLAY": "wayland-1", "DBUS_SESSION_BUS_ADDRESS": f"unix:path={RUN}/bus",
         "HYPRLAND_INSTANCE_SIGNATURE": os.listdir(RUN + "/hypr")[0]}
 SCREEN = {}
 
