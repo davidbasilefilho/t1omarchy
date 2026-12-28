@@ -6,3 +6,5 @@
 .claude/settings.local.json
 mise.local.toml
 .env*
+# The virtual machine of `tests/omarchy`.
+/omarchy-vm/

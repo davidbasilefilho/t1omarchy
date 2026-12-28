@@ -1,0 +1,96 @@
+name: Validation
+
+# Runs on pull requests. dev.yml and stable.yml call it for the pushes to dev and main, so nothing is
+# released that did not pass.
+on:
+  pull_request:
+    branches: [dev, main]
+    # A new title or another base is checked again.
+    types: [opened, synchronize, reopened, edited]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pull-request:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check the title, the branches and the version
+        uses: davidbasilefilho/worker-app/check-pull-request@b5b581d481a813c2d3037e9bac5df3eef88271b0 # v0.4.1
+        with:
+          branches: |
+            dev: release/0.*/**
+            main: dev
+          version-file: package.json
+          version-pattern: 0.*.*
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+      - name: Verify
+        run: mise run verify
+      - name: Pack the program
+        run: mise run pack
+      # What is released is this file, so it is the one that was checked.
+      - name: Keep the files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: t1omarchy
+          path: dist/release/
+          if-no-files-found: error
+
+  # A real Omarchy, in a virtual machine of its own.
+  omarchy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the program
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: t1omarchy
+          path: dist
+      - name: Unpack it
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          tar -xzf t1omarchy-linux-x86_64.tar.gz
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-system-modules-opengl qemu-utils
+          sudo chmod 666 /dev/kvm
+      - name: Name the image
+        id: image
+        run: echo "checksum=$(tests/omarchy/boot.sh image)" >> "$GITHUB_OUTPUT"
+      # The image is about 5 GB and changes with each release of Omarchy.
+      - name: Keep the image between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: omarchy-vm
+          key: omarchy-vm-${{ steps.image.outputs.checksum }}
+      - name: Get the image
+        run: tests/omarchy/boot.sh fetch omarchy-vm
+      - name: Check an untouched Omarchy
+        run: tests/omarchy/boot.sh run omarchy-vm dist/t1omarchy tests/omarchy/check.sh

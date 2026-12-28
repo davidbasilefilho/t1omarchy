@@ -36,6 +36,19 @@ run = "blood test"
 [tasks.build]
 description = "Build the program into dist/t1omarchy (needs Clang 16 or newer)"
 run = "mkdir -p dist && blood build t1omarchy.main -o dist/t1omarchy"
+# Blood builds for processors of 2013 and newer unless told otherwise, and an old computer is a good
+# machine for agents.
+env = { BLOOD_CPU = "generic" }
+
+[tasks.pack]
+description = "Pack the built program into dist/release, as a release holds it"
+run = """
+rm -rf dist/release
+mkdir -p dist/release
+tar -czf dist/release/t1omarchy-linux-x86_64.tar.gz -C dist t1omarchy -C .. LICENSE
+cd dist/release
+sha256sum t1omarchy-linux-x86_64.tar.gz > SHA256SUMS
+"""
 
 [tasks.skill]
 description = "Copy the Blood skill of the installed version into .agents/skills (run it after an upgrade)"

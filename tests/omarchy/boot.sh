@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Runs a test on a real Omarchy: the virtual machine of the latest release, which Omarchy publishes
+# with every package installed. Each run is a new machine, and nothing is written to the image.
+#
+#   boot.sh image              print the checksum of the image, which names it
+#   boot.sh fetch <folder>     download the image and what boots it, and check them
+#   boot.sh run <folder> <program> <test>
+#                              copy the program and the test to a new machine and run the test there
+#
+# Needs curl, jq, qemu-system-x86_64, qemu-img, ssh and a usable /dev/kvm.
+set -euo pipefail
+
+latest=https://nightly.omarchy.org/stable/latest.json
+download() { curl -fsSL --retry 3 "$@"; }
+
+case "${1:-}" in
+  image)
+    download "$latest" | jq -er .vm.sha256
+    ;;
+  fetch)
+    folder=$2
+    mkdir -p "$folder"
+    description=$(download "$latest")
+    unpacked=$(jq -er .vm.unpacked <<<"$description")
+    jq -er '.vm.unpacked_files[]' <<<"$description" | while read -r file; do
+      download -o "$folder/$(basename "$file")" "$unpacked$file"
+    done
+    (cd "$folder" && sha256sum -c SHA256SUMS)
+    checksum="$(jq -er .vm.sha256 <<<"$description")  $folder/omarchy.qcow2"
+    if ! sha256sum -c <<<"$checksum" 2>/dev/null; then
+      download -o "$folder/omarchy.qcow2" "$(jq -er .vm.url <<<"$description")"
+      sha256sum -c <<<"$checksum"
+    fi
+    chmod +x "$folder/vm-boot"
+    ;;
+  run)
+    folder=$2 program=$3 test=$4
+    tar -c -C "$(dirname "$program")" "$(basename "$program")" -C "$(realpath "$(dirname "$test")")" "$(basename "$test")" |
+      "$folder/vm-boot" "$folder/omarchy.qcow2" "tar -x && bash ./$(basename "$test")"
+    ;;
+  *)
+    sed -n '2,11p' "$0" >&2
+    exit 2
+    ;;
+esac
