@@ -30,6 +30,8 @@ It takes a snapshot first and then sets up only what is missing, with Omarchy's 
 
 `sudo` keeps its password in both modes. A headless machine unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
 
+T3 Code runs as a service on a headless machine and listens only on the machine itself. Add it over SSH in the T3 Code of your computer, or run `t3 up` there to choose who else may reach it.
+
 `./t1omarchy undo` takes away what the setup added, and leaves what was there before.
 
 ## Work on it

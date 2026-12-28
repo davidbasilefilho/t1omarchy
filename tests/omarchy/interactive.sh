@@ -5,7 +5,7 @@ source "$(dirname "$0")/machine.sh"
 
 # The keys that a person presses in the list. x marks a line.
 choose() { vm "(sleep 2; printf '$1'; sleep 1; printf '\\r'; sleep 1) | script -qec './t1omarchy setup interactive' /dev/null"; }
-protections=(awake crash-restart)
+protections=(awake crash-restart t3-code)
 
 echo "== a new computer gets only what was chosen"
 choose '\033'
