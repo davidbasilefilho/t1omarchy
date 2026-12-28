@@ -44,7 +44,11 @@ vm ./t1omarchy setup headless --dry-run
 expect headless missing "${added[@]}" temporary-files
 
 echo "== a computer that a person uses gets only what was chosen"
-vm ./t1omarchy setup interactive --add linger
+# The keys that a person presses in the list, whose first line is linger here.
+choose() { vm "(sleep 2; printf '$1'; sleep 1; printf '\\r'; sleep 1) | script -qec './t1omarchy setup interactive' /dev/null"; }
+choose '\\033'
+expect headless missing linger
+choose ' '
 expect headless ready linger
 expect headless missing sudo awake temporary-files codex
 vm ./t1omarchy undo
