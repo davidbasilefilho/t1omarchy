@@ -8,21 +8,25 @@ Early days: today it can only check a machine. It does not set one up yet. [The 
 
 ## Check a machine
 
-You need Omarchy and Bun 1.5.
+You need Omarchy, [mise](https://mise.jdx.dev), and Clang 16 or newer to build the program.
 
 ```sh
 git clone https://github.com/davidbasilefilho/t1omarchy
 cd t1omarchy
-bun src/cli.ts check headless
+mise trust && mise install
+mise run build
+dist/t1omarchy check headless
 ```
 
-It lists what is missing before agents can work there with nobody in front of the machine. For a computer that you use too, run `bun src/cli.ts check interactive`: it leaves out what should stay as it is, such as the `sudo` password, and lists the rest of what helps agents as optional. It only reads and changes nothing. Add `--json` for agents and scripts.
+It lists what is missing before agents can work there with nobody in front of the machine. For a computer that you use too, run `dist/t1omarchy check interactive`: it leaves out what should stay as it is, such as the `sudo` password, and lists the rest of what helps agents as optional. It only reads and changes nothing. Add `--json` for agents and scripts.
 
 ## Work on it
 
+t1omarchy is written in [Blood](https://blood-lang.org) and builds to one program that needs nothing else installed. mise installs Blood and the other tools.
+
 ```sh
-bun install
-bun run verify
+mise run prepare
+mise run verify
 ```
 
-`verify` checks the format, lint and types and runs the tests. Pull requests go to `dev`.
+`prepare` installs the Git hooks. `verify` checks the types, the lint and the workflows, runs the tests and builds the program. Pull requests go to `dev`.

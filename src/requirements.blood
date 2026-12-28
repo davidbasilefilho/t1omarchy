@@ -1,0 +1,205 @@
+namespace t1omarchy
+
+/// `Unknown` means the check could not find out, which is neither a pass nor a failure.
+@derive(Copy, Eq, Show)
+pub enum Status { Ready, Missing, Unknown }
+
+/// What a requirement is on a person's computer: needed, a choice of the person, or left as the
+/// person has it. A machine that only agents use needs all of them.
+@derive(Copy, Eq)
+pub enum Interactive { Needed, Optional, Untouched }
+
+/// How a requirement is checked. A check only reads the machine.
+pub enum Check {
+    /// The command ends with exit code zero.
+    Succeeds(Vec<str>),
+    /// The command exists.
+    Installed(str),
+    /// The file holds a number that is not below the minimum.
+    AtLeast { path: str, minimum: u64 },
+    UnlocksItsDisk,
+    StaysAwake,
+    KeepsTemporaryFilesOnDisk,
+    RunsAfterLogout,
+}
+
+/// One thing that helps agents work on a machine.
+pub struct Requirement {
+    pub id: str,
+    pub title: str,
+    /// What goes wrong for an agent without it.
+    pub why: str,
+    pub interactive: Interactive,
+    pub check: Check,
+}
+
+/// What t1omarchy promises, in the order a machine needs it.
+pub fn requirements() -> Vec<Requirement> {
+    [
+        Requirement {
+            id: "omarchy"
+            title: "Omarchy is installed"
+            why: "t1omarchy adds to Omarchy and does not replace it"
+            interactive: .Needed
+            check: .Succeeds(["omarchy", "version"])
+        },
+        Requirement {
+            id: "disk-unlock"
+            title: "The disk unlocks by itself at boot"
+            why: "after a restart the machine waits for a password that nobody types"
+            interactive: .Untouched
+            check: .UnlocksItsDisk
+        },
+        Requirement {
+            id: "awake"
+            title: "The machine never sleeps"
+            why: "the work stops when the machine suspends"
+            interactive: .Untouched
+            check: .StaysAwake
+        },
+        Requirement {
+            id: "crash-restart"
+            title: "The machine restarts after a kernel crash"
+            why: "a crash at night waits for a person"
+            interactive: .Untouched
+            check: .AtLeast { path: "/proc/sys/kernel/panic", minimum: 1 }
+        },
+        Requirement {
+            id: "ssh"
+            title: "SSH starts at boot"
+            why: "nobody can reach a machine without a screen"
+            interactive: .Optional
+            check: .Succeeds(["systemctl", "is-enabled", "sshd.service"])
+        },
+        Requirement {
+            id: "linger"
+            title: "Agents keep running after logout"
+            why: "the user's services stop with the last session"
+            interactive: .Optional
+            check: .RunsAfterLogout
+        },
+        Requirement {
+            id: "sudo"
+            title: "sudo asks for no password"
+            why: "the agent gives up at the prompt"
+            interactive: .Untouched
+            // -k ignores a password typed a moment ago, which would hide the prompt.
+            check: .Succeeds(["sudo", "-k", "-n", "true"])
+        },
+        Requirement {
+            id: "temporary-files"
+            title: "/tmp is on the disk"
+            why: "large builds fill the memory"
+            interactive: .Optional
+            check: .KeepsTemporaryFilesOnDisk
+        },
+        Requirement {
+            id: "file-watchers"
+            title: "Dev servers can watch enough files"
+            why: "several dev servers at once run out of file watchers"
+            interactive: .Needed
+            check: .AtLeast { path: "/proc/sys/fs/inotify/max_user_watches", minimum: 524_288 }
+        },
+        Requirement {
+            id: "browser-sandbox"
+            title: "Browser sandboxes work"
+            why: "Chrome, Electron and Playwright do not start"
+            interactive: .Needed
+            check: .Succeeds(["unshare", "-Ur", "true"])
+        },
+        Requirement {
+            id: "claude-code"
+            title: "Claude Code is installed"
+            why: "there is no agent to give work to"
+            interactive: .Optional
+            check: .Installed("claude")
+        },
+        Requirement {
+            id: "codex"
+            title: "Codex is installed"
+            why: "there is no agent to give work to"
+            interactive: .Optional
+            check: .Installed("codex")
+        },
+        Requirement {
+            id: "agent-screens"
+            title: "Agents can open a screen without a monitor"
+            why: "agents change apps that they never see"
+            interactive: .Optional
+            check: .Installed("Xvnc")
+        },
+    ]
+}
+
+/// What a finished command printed, trimmed, and whether it ended with exit code zero.
+priv struct Finished { ok: bool, stdout: str }
+
+/// Runs a command without a terminal. `.None` when the command cannot be started.
+priv fn run(command: [str]) -> Option<Finished> needs { std.sys.Process } {
+    let cmd = std.sys.command(command[0])
+    for argument in command[1..command.len()] { std.sys.arg(mut cmd, argument) }
+    cmd.stderr = .Null
+    let output = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None }
+    .Some(Finished { ok: output.status == .Code(0), stdout: output.stdout.trim().clone() })
+}
+
+priv fn ready_when(condition: bool) -> Status { if condition { .Ready } else { .Missing } }
+
+priv fn succeeds(command: [str]) -> Status needs { std.sys.Process } {
+    match run(command) { .Some(result) => ready_when(result.ok), .None => .Unknown }
+}
+
+priv fn at_least(path: str, minimum: u64) -> Status needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .Unknown
+    }
+    let value = std.num.parse_u64(text.trim()) catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .Unknown
+    }
+    ready_when(value >= minimum)
+}
+
+priv fn unlocks_its_disk() -> Status needs { std.sys.Process } {
+    let .Some(root) = run(["findmnt", "-vno", "SOURCE", "/"]) else { return .Unknown }
+    if !root.ok { return .Unknown }
+    let .Some(layers) = run(["lsblk", "-nsro", "FSTYPE", root.stdout.clone()]) else { return .Unknown }
+    if !layers.ok { return .Unknown }
+    if !layers.stdout.lines().contains("crypto_LUKS") { return .Ready }
+    succeeds(["omarchy-security-passwordless-login", "--active"])
+}
+
+priv fn stays_awake() -> Status needs { std.sys.Process } {
+    // systemctl exits with 1 for a masked unit, so only the text counts.
+    match run(["systemctl", "is-enabled", "sleep.target"]) {
+        .Some(result) => ready_when(result.stdout == "masked"),
+        .None => .Unknown,
+    }
+}
+
+priv fn keeps_temporary_files_on_disk() -> Status needs { std.sys.Process } {
+    match run(["findmnt", "-no", "FSTYPE", "--target", "/tmp"]) {
+        .Some(result) if result.ok => ready_when(result.stdout != "tmpfs"),
+        _ => .Unknown,
+    }
+}
+
+priv fn runs_after_logout() -> Status needs { std.sys.Process } {
+    let .Some(user) = run(["id", "-un"]) else { return .Unknown }
+    match run(["loginctl", "show-user", user.stdout.clone(), "--property=Linger", "--value"]) {
+        .Some(result) if result.ok => ready_when(result.stdout == "yes"),
+        _ => .Unknown,
+    }
+}
+
+/// Finds out whether this machine already has what `check` looks for.
+pub fn Check.status(check: Check) -> Status needs { std.sys.Fs, std.sys.Process } {
+    match check {
+        .Succeeds(command) => succeeds(command),
+        .Installed(program) => ready_when(run([program.clone(), "--version"]).is_some()),
+        .AtLeast { path, minimum } => at_least(path, minimum),
+        .UnlocksItsDisk => unlocks_its_disk(),
+        .StaysAwake => stays_awake(),
+        .KeepsTemporaryFilesOnDisk => keeps_temporary_files_on_disk(),
+        .RunsAfterLogout => runs_after_logout(),
+    }
+}

@@ -1,0 +1,113 @@
+namespace t1omarchy
+
+/// Which kind of machine is checked.
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Mode {
+    /// A machine that only agents use, with nobody in front of it.
+    Headless,
+    /// A computer that a person uses too. It keeps its passwords and its sleep, and what is only
+    /// useful to have is optional.
+    Interactive,
+}
+
+/// What the command line asks for. A test holds its version to the one of `package.json`.
+@derive(cli.Command, Copy, Eq, Show)
+@cli.Command(
+    name: "t1omarchy",
+    about: "Omarchy ready for coding agents",
+    version: "0.2.0",
+    after_help: "Exit code: 0 when everything needed is ready, 1 when something needed is missing or could not be checked, 2 when the command is wrong.",
+)
+pub enum Action {
+    @cli.Command(help: "Check whether this machine is ready for coding agents. It only reads and changes nothing")
+    Check {
+        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too")
+        mode: Mode,
+        @cli.Command(help: "Print the result as JSON")
+        json: bool,
+    },
+}
+
+/// What was found out about one requirement. These are also its fields in the JSON.
+@derive(std.Json)
+pub struct Result {
+    pub id: str,
+    pub title: str,
+    pub why: str,
+    pub optional: bool,
+    pub status: str,
+}
+
+/// The whole answer of a check, as `--json` prints it.
+@derive(std.Json)
+pub struct Report {
+    pub version: str,
+    pub mode: str,
+    pub ready: bool,
+    pub requirements: Vec<Result>,
+}
+
+/// Checks everything that `mode` promises, side by side, because each check waits for a command.
+/// What is optional never makes a machine count as not ready.
+pub fn inspect(mode: Mode) -> Report needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+    let promised = requirements()
+    promised.retain { requirement => mode == .Headless || requirement.interactive != .Untouched }
+    let results = std.tasks.par_map(promised) { requirement =>
+        Result {
+            id: requirement.id.clone()
+            title: requirement.title.clone()
+            why: requirement.why.clone()
+            optional: mode == .Interactive && requirement.interactive == .Optional
+            status: match requirement.check.status() {
+                .Ready => "ready",
+                .Missing => "missing",
+                .Unknown => "unknown",
+            }
+        }
+    }
+    let ready = true
+    for result in results {
+        if !result.optional && result.status != "ready" { ready = false }
+    }
+    let name = match mode { .Headless => "headless", .Interactive => "interactive" }
+    Report { version: Action.header().version, mode: name, ready, requirements: move results }
+}
+
+priv fn Result.describe(result: Result) -> str {
+    let label = match result.status {
+        "ready" => "ready   ",
+        "missing" => if result.optional { "optional" } else { "MISSING " },
+        _ => "UNKNOWN ",
+    }
+    let line = "$label ${result.title}\n"
+    if result.status == "missing" { line.push("         Without it: ${result.why}.\n") }
+    line
+}
+
+/// The report as a person reads it.
+pub fn Report.describe(report: Report) -> str {
+    let text = ""
+    let needed: u64 = 0
+    let ready: u64 = 0
+    for result in report.requirements {
+        text.push(result.describe())
+        if !result.optional {
+            needed += 1
+            if result.status == "ready" { ready += 1 }
+        }
+    }
+    text.push("\n$ready of $needed needed are ready.\n")
+    text
+}
+
+priv fn check(mode: Mode, json: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.json.Bad } {
+    let report = inspect(mode)
+    let text = if json { "${std.json.format_pretty(std.json.encode(report))?}\n" } else { report.describe() }
+    std.sys.Stdio.write_out(text)?
+    if report.ready { 0 } else { 1 }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad } {
+    let action = cli.parse<Action>(std.os.args()) catch { usage => return cli.report(usage) }
+    match action { .Check { mode, json } => provide { std.tasks.PoolTasks } { check(mode, json)? } }
+}

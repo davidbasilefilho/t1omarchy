@@ -178,7 +178,7 @@ One point against: in October Theo said that his agents were [not as good with A
 
 **A layer on the stock ISO, not a fork of either project.** t3os is mostly Ubuntu: its installer, packages, kernel and storage do not carry over, so a GitHub fork would keep little and conflict with every update. Omarchy made four releases in December alone, and its own [server plan](https://github.com/omacom/omarchy/blob/quattro/plans/server.md) rejects a fork for the same reason. Parts of t3os that are copied keep its MIT notice.
 
-**Same tools as HolyAgent:** Bun 1.5, and OpenTUI with Solid for the interactive screens. `bunx t1omarchy` runs it. The headless mode never asks a question.
+**Written in Blood.** [Blood](https://blood-lang.org) builds to one native program, so a machine needs no Bun or Node before its first check, and its tests replace the files and the commands of the machine without touching the real one. It is early: every release can break the code, so mise pins the version. Its cryptography is not audited, so downloads and logins stay with the programs of the system. Its `tui` package is the candidate for the interactive screens. `bunx t1omarchy` can still deliver the program, because an npm package can carry a native one. The headless mode never asks a question.
 
 **Every change can be undone.** A snapshot comes first, and running it twice changes nothing the second time.
 
