@@ -14,7 +14,7 @@ test "a person's computer keeps its protections, and what is optional never fail
         std.sys.write_text("/proc/sys/fs/inotify/max_user_watches", "524288\n")?
         let person = inspect(.Interactive)
         for result in person.requirements {
-            assert result.id != "sudo" && result.id != "disk-unlock" && result.id != "awake"
+            assert result.id != "disk-unlock" && result.id != "awake"
         }
         // Every command of this machine prints nothing, so linger is missing but optional, and the
         // sleep that only a headless machine turns off is missing.

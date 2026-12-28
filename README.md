@@ -15,7 +15,7 @@ tar -xzf t1omarchy-linux-x86_64.tar.gz
 ./t1omarchy check headless
 ```
 
-It lists what is missing before agents can work there with nobody in front of the machine. For a computer that you use too, run `./t1omarchy check interactive`: it leaves out what should stay as it is, such as the `sudo` password, and lists the rest of what helps agents as optional. It only reads and changes nothing. Add `--json` for agents and scripts.
+It lists what is missing before agents can work there with nobody in front of the machine. For a computer that you use too, run `./t1omarchy check interactive`: it leaves out what should stay as it is, such as the password of the disk, and lists the rest of what helps agents as optional. It only reads and changes nothing. Add `--json` for agents and scripts.
 
 ## Set it up
 
@@ -28,7 +28,7 @@ It goes on top of the Omarchy that is already there, so nothing is reinstalled. 
 
 It takes a snapshot first and then sets up only what is missing, with Omarchy's own commands where there is one, so you can run it again at any time. `--dry-run` prints the commands and changes nothing. `--add linger,codex` chooses without the list, by the ids of `check --json`. Restart the machine at the end.
 
-A headless machine gives `sudo` without a password and unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
+`sudo` keeps its password in both modes. A headless machine unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
 
 `./t1omarchy undo` takes away what the setup added, and leaves what was there before.
 

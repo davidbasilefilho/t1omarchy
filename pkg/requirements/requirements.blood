@@ -57,20 +57,6 @@ pub fn all() -> Vec<Requirement> {
             check: .Succeeds(["omarchy", "version"])
         },
         Requirement {
-            id: "sudo"
-            title: "sudo asks for no password"
-            why: "the agent gives up at the prompt"
-            interactive: .Untouched
-            // -k ignores a password typed a moment ago, which would hide the prompt.
-            check: .Succeeds(["sudo", "-k", "-n", "true"])
-            // The command asks for a key press, which a machine without a person cannot give, so this is
-            // the step it runs after that. The stable Omarchy 4.6 also wants to know for how long.
-            setup: .Some(Setup {
-                run: r#"p=/usr/bin/omarchy-sudo-passwordless; if grep -qF "|permanent|" "$p"; then sudo "$p" __enable "$(id -u)" permanent; else sudo "$p" __enable "$(id -u)"; fi"#
-                undo: r"/usr/bin/omarchy-sudo-passwordless --disable"
-            })
-        },
-        Requirement {
             id: "disk-unlock"
             title: "The disk unlocks by itself at boot"
             why: "after a restart the machine waits for a password that nobody types"
