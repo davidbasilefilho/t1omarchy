@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One job, because the virtual machine downloads while the program is checked and built.
+  # One job, because the virtual machines download while the program is checked and built.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -26,10 +26,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The image is about 5 GB. It is not cached: that would not be faster than this download.
-      - name: Get Omarchy
+      # Each image is about 5 GB. They are not cached: that would not be faster than this download.
+      - name: Get the stable Omarchy
         background: true
-        run: tests/omarchy/boot.sh fetch omarchy-vm
+        run: tests/omarchy/boot.sh fetch stable omarchy-vm/stable
+      - name: Get the development Omarchy
+        background: true
+        run: tests/omarchy/boot.sh fetch edge omarchy-vm/edge
       - name: Install QEMU
         background: true
         run: |
@@ -45,8 +48,11 @@ jobs:
         run: mise run verify && mise run pack
       - name: Wait for Omarchy and QEMU
         wait-all:
-      - name: Test on Omarchy
-        run: tests/omarchy/boot.sh run omarchy-vm dist/t1omarchy tests/omarchy/check.sh
+      - parallel:
+          - name: Test on the stable Omarchy
+            run: tests/omarchy/boot.sh run omarchy-vm/stable dist/t1omarchy tests/omarchy/check.sh
+          - name: Test on the development Omarchy
+            run: tests/omarchy/boot.sh run omarchy-vm/edge dist/t1omarchy tests/omarchy/check.sh
       # What is released is the file that was checked.
       - name: Keep the files
         if: github.event_name == 'push'

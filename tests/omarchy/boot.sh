@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
-# Runs a test on a real Omarchy: the virtual machine of the latest release, which Omarchy publishes
-# with every package installed. Each run is a new machine, and nothing is written to the image.
+# Runs a test on a real Omarchy: a virtual machine that Omarchy publishes with every package
+# installed. `stable` is its latest release and `edge` is its development branch, built each day. Each
+# run is a new machine, and nothing is written to the image.
 #
-#   boot.sh fetch <folder>     download the image and what boots it, and check them
+#   boot.sh fetch <stable|edge> <folder>
+#                              download the image and what boots it, and check them
 #   boot.sh run <folder> <program> <test>
 #                              copy the program and the test to a new machine and run the test there
 #
 # Needs curl, jq, qemu-system-x86_64, qemu-img, ssh and a usable /dev/kvm.
 set -euo pipefail
 
-latest=https://nightly.omarchy.org/stable/latest.json
 download() { curl -fsSL --retry 3 "$@"; }
 
 case "${1:-}" in
   fetch)
-    folder=$2
+    channel=$2 folder=$3
     mkdir -p "$folder"
-    description=$(download "$latest")
+    description=$(download "https://nightly.omarchy.org/$channel/latest.json")
     unpacked=$(jq -er .vm.unpacked <<<"$description")
     jq -er '.vm.unpacked_files[]' <<<"$description" | while read -r file; do
       download -o "$folder/$(basename "$file")" "$unpacked$file"
@@ -36,7 +37,7 @@ case "${1:-}" in
       "$folder/vm-boot" "$folder/omarchy.qcow2" "tar -x && bash ./$(basename "$test")"
     ;;
   *)
-    sed -n '2,10p' "$0" >&2
+    sed -n '2,12p' "$0" >&2
     exit 2
     ;;
 esac
