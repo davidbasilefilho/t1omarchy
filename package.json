@@ -2,6 +2,6 @@
   "name": "t1omarchy",
   "version": "0.3.0",
   "private": true,
-  "description": "Omarchy for headless coding agents: the best of t3os on top of the stock Omarchy ISO",
+  "description": "Omarchy ready for coding agents: the best of t3os on top of the stock Omarchy ISO",
   "license": "Apache-2.0"
 }

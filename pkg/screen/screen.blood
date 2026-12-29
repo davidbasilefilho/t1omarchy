@@ -10,7 +10,6 @@ pub enum Error {
 }
 
 /// A window on a workspace of the agent that asks.
-@derive(Eq, Show)
 pub struct Window {
     /// Hyprland's `stableId`, which no later window gets.
     pub id: str,
@@ -34,13 +33,12 @@ priv fn folder() -> str needs { std.sys.Env } fails { Error } {
     std.path.join(runtime, "t1omarchy")
 }
 
-priv fn run(program: str, arguments: Vec<str>, environment: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { Error } {
+priv fn run(command: Vec<str>, environment: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { Error } {
     let cmd = std.sys.command("env")
-    for argument in environment { std.sys.arg(mut cmd, argument) }
-    std.sys.arg(mut cmd, program)
-    for argument in arguments { std.sys.arg(mut cmd, argument) }
+    cmd.args.append_cloned(environment)
+    cmd.args.append_cloned(command)
     cmd.stderr = .Capture
-    std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("$program did not start.") }
+    std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("${command[0]} did not start.") }
 }
 
 /// The screen when it runs, and `.None` when nobody has started it.
@@ -51,7 +49,7 @@ pub fn find() -> Option<Screen> needs { std.sys.Env, std.sys.Fs, std.sys.Process
     }
     let found = Screen { environment: text.lines(), agent: caller()? }
     // The file stays when the screen ends.
-    let answer = run("hyprctl", ["eval", ""], found.environment)?
+    let answer = run(["hyprctl", "eval", ""], found.environment)?
     if answer.status == .Code(0) { .Some(found) } else { .None }
 }
 
@@ -60,11 +58,11 @@ pub fn find() -> Option<Screen> needs { std.sys.Env, std.sys.Fs, std.sys.Process
 pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
     if find()? is .Some(running) { return running }
     let home = folder()?
-    write(home, "screen.lua", rules())?
-    write(home, "ready.sh", ready())?
-    write(home, "bin/foot", foot())?
-    write(home, "bin/ghostty", ghostty())?
-    write(home, "bin/xdg-open", xdg_open())?
+    write(home, "screen.lua", RULES)?
+    write(home, "ready.sh", READY)?
+    write(home, "bin/foot", FOOT)?
+    write(home, "bin/ghostty", GHOSTTY)?
+    write(home, "bin/xdg-open", XDG_OPEN)?
     // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
     // keeps the memory of all apps from filling the machine, and at the end takes along what they left.
     let inside = "T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; rm -f $home-bar.json; pactl list short modules | grep sink_name=t1omarchy | cut -f1 | xargs -r pactl unload-module; systemctl --user stop t1omarchy-screen.scope"
@@ -72,7 +70,7 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     let rule = r#"{ workspace = "special:t1omarchy silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000 }"#
     // More than once, because the unit of a screen that just ended may still be there.
     for _ in 0..5 {
-        let _ = desktop("dispatch", "hl.dsp.exec_cmd([==[$screen]==], $rule)")?
+        launch(screen, rule)?
         for _ in 0..30 {
             if find()? is .Some(running) { return running }
             std.time.sleep(std.time.millis(100))
@@ -81,13 +79,12 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     fail .Failed("The screen did not start in 15 seconds.")
 }
 
-/// Gives a command to the desktop of the person, which holds the window of the screen.
-priv fn desktop(command: str, argument: str) -> str needs { std.sys.Env, std.sys.Process } fails { Error } {
-    let words: Vec<str> = if std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE").is_some() { [] } else { ["--instance", "0"] }
-    words.append_move([command.clone(), argument.clone()])
-    let answer = run("hyprctl", words, [])?
+/// Starts a program on the desktop of the person, which holds the window of the screen.
+priv fn launch(command: str, rule: str) needs { std.sys.Env, std.sys.Process } fails { Error } {
+    let words: Vec<str> = if std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE").is_some() { ["hyprctl"] } else { ["hyprctl", "--instance", "0"] }
+    words.append_move(["dispatch", "hl.dsp.exec_cmd(${quoted(command)}, $rule)"])
+    let answer = run(words, [])?
     if answer.status != .Code(0) { fail .Failed("The desktop said no: ${answer.stdout.trim()}") }
-    answer.stdout
 }
 
 /// Whether the person has the screen in front of them.
@@ -137,7 +134,7 @@ priv fn Screen.call(screen: Screen, name: str, arguments: Vec<Option<str>>) -> s
 
 /// Calls a function of the rules and gives its answer.
 priv fn ask(screen: Screen, name: str, arguments: Vec<Option<str>>) -> str needs { std.sys.Process } fails { Error } {
-    let answer = run("hyprctl", ["eval", screen.call(name, arguments)], screen.environment)?
+    let answer = run(["hyprctl", "eval", screen.call(name, arguments)], screen.environment)?
     understood(answer)?
 }
 
@@ -215,13 +212,12 @@ priv fn Screen.write_letters(screen: Screen, window: str, desktop: bool, text: s
     // Whoever else uses the keyboard in this moment, as the person or an input method, makes theirs the one
     // that counts, so a new one comes up when it does not count at once.
     let script = r#"exec 9>"$1"; flock 9
-[[ -z $2 ]] || export WAYLAND_DISPLAY=$2
 for _ in {1..20}; do
   # It would type to the person's window after its hour, so it gets two seconds, whatever happens here.
-  LC_ALL=C.UTF-8 timeout 2 wtype -s 3600000 -- "$3" 9>&- &
+  LC_ALL=C.UTF-8 timeout 2 wtype -s 3600000 -- "$2" 9>&- &
   for _ in {1..10}; do
     sleep 0.01
-    answer=$(hyprctl eval "$4")
+    answer=$(hyprctl eval "$3")
     [[ $answer == "error: =wait" ]] || break
   done
   kill $!
@@ -229,12 +225,12 @@ for _ in {1..20}; do
 done
 printf '%s\n' "$answer"
 exit 1"#
-    let display = if desktop {
-        std.text.join([line.replace("WAYLAND_DISPLAY=", "") for line in desktop_environment(screen)? if line.starts_with("WAYLAND_DISPLAY=")], "")
-    } else { "" }
+    let environment = screen.environment.clone()
+    // The last one counts. `hyprctl` still talks to the screen.
+    if desktop { environment.append_move([line.clone() for line in desktop_environment(screen)? if line.starts_with("WAYLAND_DISPLAY=")]) }
     for part in parts(text) {
         let press = screen.call("keys", [.Some(window.clone()), .Some(part.keys.clone()), .Some("typist")])
-        let answer = run("bash", ["-c", script.clone(), "wtype", std.path.join(folder()?, "typist"), display.clone(), part.letters.clone(), press], screen.environment)?
+        let answer = run(["bash", "-c", script.clone(), "wtype", std.path.join(folder()?, "typist"), part.letters.clone(), press], environment)?
         if understood(answer)? != "sent" { fail .Failed("The text could not be typed: ${answer.stderr.trim()}") }
     }
 }
@@ -245,7 +241,7 @@ pub fn Screen.type_text(screen: Screen, window: str, text: str) -> bool needs { 
     let target = screen.target(window, .None)?
     let lines = text.trim().lines()
     let line = lines.pop() ?? ""
-    let before: Option<str> = if line.is_empty() { .None } else { screen.text_of(window)? }
+    let before: Option<str> = if line.is_empty() { .None } else { screen.text_of(window, target)? }
     // The person's keyboard may be of any country, and the one of the screen is a US keyboard.
     if !target.desktop && strokes(text) is .Some(keys) { screen.send_keys(window, keys)? } else { screen.write_letters(window, target.desktop, text)? }
     let .Some(old) = before else {
@@ -254,7 +250,7 @@ pub fn Screen.type_text(screen: Screen, window: str, text: str) -> bool needs { 
     }
     for _ in 0..10 {
         // The same text may have been there before.
-        if screen.text_of(window)? is .Some(now) && times(now, line) > times(old, line) { return true }
+        if screen.text_of(window, target)? is .Some(now) && times(now, line) > times(old, line) { return true }
         std.time.sleep(std.time.millis(10))
     }
     false
@@ -263,8 +259,7 @@ pub fn Screen.type_text(screen: Screen, window: str, text: str) -> bool needs { 
 priv fn times(text: str, part: str) -> u64 { text.split(part).len() - 1 }
 
 /// What the window shows as text, and `.None` when it tells nobody.
-priv fn Screen.text_of(screen: Screen, window: str) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
-    let target = screen.target(window, .None)?
+priv fn Screen.text_of(screen: Screen, window: str, target: Target) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
     if target.silent { return .None }
     if screen.terminal_text(window, target)? is .Some(text) { return .Some(text.clone()) }
     let answer = screen.look(target, .Read, [])?
@@ -321,18 +316,13 @@ pub fn Screen.close(screen: Screen, window: str) needs { std.sys.Process } fails
 }
 
 /// What `omarchy agent computer` does with one window by the names of its buttons and fields.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq)
 pub enum Verb { Controls, Read, Press, Screenshot }
 
 /// The verb that an agent wrote, and `.None` for a word that is none.
 pub fn Verb.from_name(name: str) -> Option<Verb> {
-    match name {
-        "controls" => .Some(.Controls),
-        "read" => .Some(.Read),
-        "press" => .Some(.Press),
-        "screenshot" => .Some(.Screenshot),
-        _ => .None,
-    }
+    let verbs: Vec<Verb> = [.Controls, .Read, .Press, .Screenshot]
+    verbs.find { verb => verb.name() == name }
 }
 
 priv fn Verb.name(verb: Verb) -> str {
@@ -423,20 +413,15 @@ priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str
 }
 
 priv fn Screen.look_once(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { std.sys.Env, std.sys.Process } fails { Error } {
-    let arguments: Vec<str> = ["omarchy", "agent", "computer", verb.name()]
-    arguments.append_move(options.clone())
+    // Omarchy fills a field of a browser with the one keyboard that follows the focus, so agents take turns.
+    let command: Vec<str> = if verb == .Press && !target.desktop { ["flock", std.path.join(folder()?, "turn")] } else { [] }
+    command.append_move(["omarchy", "agent", "computer", verb.name()])
+    command.append_cloned(options)
     // Its `--foreground` is the screen that the settings lead to: this one, or the desktop of the person.
-    arguments.append_move(["--foreground", "--window", target.address.clone()])
+    command.append_move(["--foreground", "--window", target.address.clone()])
     let environment = if target.desktop { desktop_environment(screen)? } else { screen.environment.clone() }
     environment.push("OMARCHY_PATH=/usr/share/omarchy")
-    // Omarchy fills a field of a browser with the one keyboard that follows the focus, so agents take turns.
-    if verb == .Press && !target.desktop {
-        let turn: Vec<str> = [std.path.join(folder()?, "turn")]
-        turn.append_move(move arguments)
-        run("flock", turn, environment)?
-    } else {
-        run("env", arguments, environment)?
-    }
+    run(command, environment)?
 }
 
 /// What a program needs to reach the desktop of the person, as `KEY=VALUE`.

@@ -21,7 +21,7 @@ priv fn read_entry(id: str, entry: str) -> Option<Browser> {
 }
 
 priv fn default_browser() -> Browser needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
-    let id = run("omarchy-cmd-default-browser", [], [])?.stdout.trim().clone()
+    let id = run(["omarchy-cmd-default-browser"], [])?.stdout.trim().clone()
     if id.is_empty() || id.contains("/") { fail .Failed("Omarchy knows no default browser. `omarchy default browser` sets one.") }
     let own = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.local/share"
     let shared = std.sys.Env.var_non_empty("XDG_DATA_DIRS") ?? "/usr/local/share:/usr/share"
@@ -64,7 +64,7 @@ priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) 
 /// back the windows of last time when it starts, and those belong to the person.
 priv fn Screen.start_browser(screen: Screen, browser: Browser) needs { std.sys.Clock, std.sys.Env, std.sys.Process } fails { Error } {
     // Before it starts, because a program looks for it only once.
-    let _ = run("busctl", ["--user", "set-property", "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true"], desktop_environment(screen)?)?
+    let _ = run(["busctl", "--user", "set-property", "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true"], desktop_environment(screen)?)?
     launch(browser.command, r#"{ workspace = "empty silent", no_initial_focus = true }"#)?
     for _ in 0..200 {
         std.time.sleep(std.time.millis(100))
@@ -75,9 +75,4 @@ priv fn Screen.start_browser(screen: Screen, browser: Browser) needs { std.sys.C
         }
     }
     fail .Failed("The person's browser did not start in 20 seconds.")
-}
-
-/// Starts a program on the desktop of the person.
-priv fn launch(command: str, rule: str) needs { std.sys.Env, std.sys.Process } fails { Error } {
-    let _ = desktop("dispatch", "hl.dsp.exec_cmd(${quoted(command)}, $rule)")?
 }

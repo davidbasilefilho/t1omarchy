@@ -54,7 +54,7 @@ priv fn setup(mode: Mode, add: Vec<str>, dry_run: bool, snapshot: bool) -> u8 ne
     let findings = inspect(mode).requirements
     for id in add {
         if !(findings.any { finding => finding.id == id }) {
-            std.sys.Stdio.eprintln("There is no '$id' for this mode. `t1omarchy check --json` lists the ids.")
+            std.sys.Stdio.eprintln("There is no '$id' for this mode. `t1omarchy check ${if mode == .Headless { "headless" } else { "interactive" }} --json` lists the ids.")
             return 2
         }
     }
@@ -69,9 +69,7 @@ priv fn setup(mode: Mode, add: Vec<str>, dry_run: bool, snapshot: bool) -> u8 ne
     for title in impossible { std.sys.Stdio.write_out("t1omarchy cannot set this up yet: $title\n")? }
     if steps.is_empty() {
         std.sys.Stdio.write_out("Nothing to set up.\n")?
-        if dry_run || !offered.is_empty() {
-            for finding in offered { std.sys.Stdio.write_out("Optional, with --add ${finding.id}: ${finding.title}\n")? }
-        }
+        for finding in offered { std.sys.Stdio.write_out("Optional, with --add ${finding.id}: ${finding.title}\n")? }
         return if impossible.is_empty() { 0 } else { 1 }
     }
     if dry_run {

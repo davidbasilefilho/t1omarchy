@@ -27,17 +27,7 @@ priv fn stroke_of(character: str) -> Option<str> {
     .None
 }
 
-priv fn characters(text: str) -> Vec<str> {
-    let found: Vec<str> = []
-    let at: u64 = 0
-    while at < text.len() {
-        let end = at + 1
-        while !text.is_char_boundary(end) { end += 1 }
-        found.push(text[at..end].clone())
-        at = end
-    }
-    found
-}
+priv fn characters(text: str) -> Vec<str> { [std.text.from_scalar(letter) for letter in text.chars()] }
 
 /// The keys of a US keyboard that write `text`, and `.None` when it lacks a letter.
 priv fn strokes(text: str) -> Option<str> {
@@ -50,7 +40,6 @@ priv fn strokes(text: str) -> Option<str> {
 }
 
 /// The letters that `wtype` makes a keyboard of, and the keys that write a part of a text on it.
-@derive(Eq, Show)
 priv struct Part { letters: str, keys: str }
 
 /// `wtype` numbers the letters from 9 on, in the order in which each comes up first, and the number is a
@@ -71,9 +60,7 @@ priv fn parts(text: str) -> Vec<Part> {
             while !writes(letters.len() + 9) { letters.push(std.text.from_scalar(0x10ff00 + letters.len().to_u32())) }
             letters.push(character.clone())
         }
-        let place: u64 = 0
-        while letters[place] != character { place += 1 }
-        keys.push(stroke("", "code:${place + 9}"))
+        keys.push(stroke("", "code:${(letters.index_of(character) ?? 0) + 9}"))
     }
     if !keys.is_empty() { found.push(Part { letters: std.text.join(letters, ""), keys }) }
     found
@@ -81,10 +68,8 @@ priv fn parts(text: str) -> Vec<Part> {
 
 /// Whether the key at this place of a keyboard writes a character, and not Escape, Tab, Enter, Shift and such.
 priv fn writes(place: u64) -> bool {
-    match place {
-        9 | 22 | 23 | 36 | 37 | 50 | 62 | 63 | 64 => false,
-        _ => true,
-    }
+    let silent: Vec<u64> = [9, 22, 23, 36, 37, 50, 62, 63, 64]
+    !silent.contains(place)
 }
 
 /// The keys of a shortcut, such as `ctrl+shift+t` or `Return`.
@@ -92,17 +77,11 @@ pub fn shortcut(combo: str) -> str fails { Error } {
     let parts = combo.split("+")
     let key = parts.pop() ?? ""
     let modifiers = [part.upper() for part in parts]
-    if !(modifiers.all { modifier => is_modifier(modifier) }) || !is_key(key) {
+    let known: Vec<str> = ["CTRL", "SHIFT", "ALT", "SUPER"]
+    if !(modifiers.all { modifier => known.contains(modifier) }) || !is_key(key) {
         fail .Refused("'$combo' is not a shortcut. Write it as in ctrl+shift+t or Return.")
     }
     stroke(std.text.join(modifiers, " "), key)
-}
-
-priv fn is_modifier(name: str) -> bool {
-    match name {
-        "CTRL" | "SHIFT" | "ALT" | "SUPER" => true,
-        _ => false,
-    }
 }
 
 /// A key goes into a command of the screen, so it holds nothing but what a name of a key has.

@@ -1,17 +1,12 @@
 namespace screen
 
-/// How many workspaces the screen has. Each has an output of its own, because Hyprland draws only
-/// workspaces that are shown.
-priv const WORKSPACES: u64 = 10
-
 /// The settings of the screen, a Hyprland inside a window of the person's session. They hold who has
 /// which workspace, because Hyprland runs one command at a time and keeps the values of its settings
 /// between commands: it looks and acts in one step, and no agent can come between.
 ///
 /// An answer comes back as an error, the only text that `hyprctl eval` returns. `=` starts an answer and
 /// `!` a refusal.
-priv fn rules() -> str {
-    r#"hl.config({
+priv const RULES: str = r#"hl.config({
   animations = { enabled = false },
   misc = { disable_hyprland_logo = true, disable_splash_rendering = true, disable_watchdog_warning = true },
   -- The commands know where each character is on this keyboard.
@@ -26,7 +21,8 @@ hl.env("PATH", os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy/bin:" .. os.getenv("P
 hl.env("PULSE_SINK", "t1omarchy")
 hl.env("PIPEWIRE_NODE", "t1omarchy")
 
-local count = @WORKSPACES@
+-- Each workspace has an output of its own, because Hyprland draws only workspaces that are shown.
+local count = 10
 for n = 1, count do
   hl.workspace_rule({ workspace = tostring(n), monitor = "agent-" .. n, default = true, persistent = true })
 end
@@ -221,7 +217,6 @@ end
 local inside = false
 
 local FOLLOW = [[
-  local special = hl.get_workspace("special:t1omarchy")
   t1omarchy = t1omarchy or { listeners = {} }
   local function focus(id) hl.dispatch(hl.dsp.focus({ workspace = tostring(id) })) end
   local function tell(code) hl.exec_cmd("hyprctl --instance " .. screen .. " eval '" .. code .. "'") end
@@ -280,9 +275,8 @@ end
 
 local function show(workspace)
   if shown == workspace then return end
-  local window = hl.get_monitor("WAYLAND-1")
   if shown then hl.dispatch(hl.dsp.workspace.move({ workspace = shown, monitor = "agent-" .. shown })) end
-  hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = window.name }))
+  hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = "WAYLAND-1" }))
   hl.dispatch(hl.dsp.focus({ workspace = workspace }))
   shown, touched, mode = workspace, -math.huge, nil
   refresh()
@@ -346,11 +340,9 @@ end
 
 -- Takes the screen away. The desktop tells when it is gone, also when the person closed it another way.
 function screen.hide()
-  desktop([[ if hl.get_workspace("special:t1omarchy") then
-    for _, monitor in ipairs(hl.get_monitors()) do
-      local up = monitor.active_special_workspace
-      if up and up.name == "special:t1omarchy" then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
-    end
+  desktop([[ for _, monitor in ipairs(hl.get_monitors()) do
+    local up = monitor.active_special_workspace
+    if up and up.name == "special:t1omarchy" then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
   end ]])
 end
 
@@ -576,17 +568,12 @@ hl.on("monitor.removed", function(monitor)
   if monitor and monitor.name:match("^WAYLAND") then soon() end
 end)
 
-for _, name in ipairs({ "watch", "use" }) do
-  hl.define_submap(name, function()
-    if name == "watch" then
-      hl.bind("catchall", hl.dsp.no_op(), { device = KEYBOARD })
-    else
-      local function touch() touched = os.time() end
-      hl.bind("catchall", touch, { device = KEYBOARD, non_consuming = true })
-      for _, button in ipairs({ "mouse:272", "mouse:273" }) do hl.bind(button, touch, { non_consuming = true }) end
-    end
-  end)
-end
+hl.define_submap("watch", function() hl.bind("catchall", hl.dsp.no_op(), { device = KEYBOARD }) end)
+hl.define_submap("use", function()
+  local function touch() touched = os.time() end
+  hl.bind("catchall", touch, { device = KEYBOARD, non_consuming = true })
+  for _, button in ipairs({ "mouse:272", "mouse:273" }) do hl.bind(button, touch, { non_consuming = true }) end
+end)
 hl.timer(function()
   refresh()
   tell()
@@ -604,18 +591,16 @@ end, { type = "repeat", timeout = 60000 })
 
 hl.on("hyprland.start", function()
   refresh()
-  hl.exec_cmd("exec bash \"$XDG_RUNTIME_DIR/t1omarchy/ready.sh\"")
+  hl.exec_cmd("exec bash \"$XDG_RUNTIME_DIR/t1omarchy/ready.sh\" " .. count)
 end)
-"#.replace("@WORKSPACES@", "$WORKSPACES")
-}
+"#
 
 /// Runs inside the screen when it starts. Accessibility is on before any app opens, because an app looks
 /// for it only once. The last line tells the commands that they can go on.
-priv fn ready() -> str {
-    r#"dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP
+priv const READY: str = r#"dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP
 pactl list short sinks | cut -f2 | grep -qx t1omarchy ||
   pactl load-module module-null-sink sink_name=t1omarchy sink_properties="node.description=Agents priority.session=1" >/dev/null
-for n in {1..@WORKSPACES@}; do hyprctl output create headless "agent-$n"; done
+for n in $(seq "$1"); do hyprctl output create headless "agent-$n"; done
 /usr/lib/at-spi-bus-launcher --launch-immediately &
 until busctl --user --timeout=1 status org.a11y.Bus; do sleep 0.05; done
 /usr/lib/at-spi2-registryd &
@@ -629,8 +614,7 @@ printf '%s\n' "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE" "WAYLAN
   "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >screen.new
 mv screen.new screen
 wait
-"#.replace("@WORKSPACES@", "$WORKSPACES")
-}
+"#
 
 /// The shortcut that makes a terminal of the screen write down what it shows.
 priv const SHOW_TEXT: str = "ctrl+shift+F12"
@@ -638,17 +622,14 @@ priv const SHOW_TEXT: str = "ctrl+shift+F12"
 /// Stands before the terminal foot in the screen. Terminals tell accessibility nothing, but foot gives its
 /// text to a command, here one that writes it to a file with the number of its process. The empty file says
 /// that the terminal can do it.
-priv fn foot() -> str {
-    r#"#!/bin/sh
+priv const FOOT: str = r#"#!/bin/sh
 text="$XDG_RUNTIME_DIR/t1omarchy/text-$$"
 : >"$text"
 exec /usr/bin/foot --override "key-bindings.pipe-visible=[sh -c 'cat >$text.new; mv $text.new $text'] Control+Shift+F12" "$@"
 "#
-}
 
 /// Does the same for Ghostty. It writes its text to a file itself and calls `xdg-open` with it.
-priv fn ghostty() -> str {
-    r#"#!/bin/bash
+priv const GHOSTTY: str = r#"#!/bin/bash
 export T1OMARCHY_TEXT="$XDG_RUNTIME_DIR/t1omarchy/text-$$"
 : >"$T1OMARCHY_TEXT"
 # One process for each window, because its number says whose text it is.
@@ -659,14 +640,11 @@ while (($#)) && [[ $1 != -e ]]; do
 done
 exec /usr/bin/ghostty "${options[@]}" "$@"
 "#
-}
 
 /// Takes the text of a Ghostty, and leaves everything else to the real `xdg-open`.
-priv fn xdg_open() -> str {
-    r#"#!/bin/sh
+priv const XDG_OPEN: str = r#"#!/bin/sh
 case $T1OMARCHY_TEXT:$1 in
   ?*:/*/screen.txt) mv "$1" "$T1OMARCHY_TEXT.new" && mv "$T1OMARCHY_TEXT.new" "$T1OMARCHY_TEXT" && rmdir "${1%/*}" ;;
   *) exec /usr/bin/xdg-open "$@" ;;
 esac
 "#
-}
