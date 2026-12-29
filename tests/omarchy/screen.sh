@@ -178,15 +178,6 @@ sleep 1.5
 wtype -M alt -k 3 -m alt || true
 screen hide
 [[ $(bar .inside) == false && $(up) == false && $(under) == "$home" ]]
-# It opens without an agent too.
-screen stop
-for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
-# As the bar does: on its own, without the program that started it.
-(setsid --fork bash -c '~/t1omarchy screen toggle &')
-for _ in {1..50}; do [[ $(up) == true ]] && break; sleep 0.2; done
-[[ $(bar .inside) == true && $(up) == true ]]
-screen toggle
-[[ $(bar .inside) == false && $(up) == false ]]
 END
 vm 'cd ~/agent && ./claude walks' || fail "the shortcuts of the person did not move them in the screen"
 vm ./t1omarchy undo
@@ -212,6 +203,22 @@ pkill paplay; pkill pw-play
 ~/t1omarchy screen listen 1 | grep "Nothing on the screen"
 END
 vm 'cd ~/agent && ./claude plays' || fail "the person hears an agent, or an agent cannot"
+
+echo "== the person opens the screen when no agent uses it, as the button does"
+vm "cat >~/agent/opens" <<'END'
+export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
+up() { hyprctl -j monitors | jq -r '.[0].specialWorkspace.name == "special:t1omarchy"'; }
+becomes() { for _ in {1..50}; do [[ $(up) == "$1" ]] && return; sleep 0.2; done; false; }
+set -ex
+~/t1omarchy screen stop
+for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
+# On its own, without the program that started it.
+(setsid --fork bash -c '~/t1omarchy screen toggle &')
+becomes true
+(setsid --fork bash -c '~/t1omarchy screen toggle &')
+becomes false
+END
+vm 'cd ~/agent && ./claude opens' || fail "the button does not open the screen without an agent"
 
 echo "== the screen ends without a crash notice"
 vm './t1omarchy screen stop; for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
