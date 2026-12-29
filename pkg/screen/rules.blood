@@ -446,7 +446,7 @@ local function tell()
   for n = 1, count do
     local workspace = tostring(n)
     if not is_empty(workspace) then
-      parts[#parts + 1] = ('{"number":%d,"works":%s,"asks":%s}'):format(n, tostring(works(workspace) or false), tostring(asked[workspace] and holder(workspace) and true or false))
+      parts[#parts + 1] = ('{"number":%d,"held":%s,"works":%s,"asks":%s}'):format(n, tostring(holder(workspace) ~= nil), tostring(works(workspace) or false), tostring(asked[workspace] and holder(workspace) and true or false))
     end
   end
   local text = ('{"screen":"%s","inside":%s,"monitor":"%s","shown":%s,"workspaces":[%s]}'):format(
