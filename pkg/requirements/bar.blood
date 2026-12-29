@@ -86,7 +86,7 @@ BarWidget {
 
   // The windows of an agent that ended stay for a while, and nobody works there any more.
   readonly property bool used: agents.workspaces.some(function(workspace) { return workspace.held === true })
-  readonly property bool left: !used && agents.workspaces.length > 0
+  readonly property bool leftover: !used && agents.workspaces.length > 0
   readonly property bool inside: agents.inside === true
   readonly property bool waits: agents.workspaces.some(function(workspace) { return workspace.asks === true })
 
@@ -161,9 +161,9 @@ BarWidget {
       bar: root.bar
       text: root.inside ? (root.vertical ? "󰿅" : "󰿅 " + strings.t("leave")) : "󱎴"
       foreground: root.used || root.inside ? Commons.Color.background : (root.bar ? root.bar.barForeground : Commons.Color.foreground)
-      dimmed: !root.used && !root.left && !root.inside
+      dimmed: !root.used && !root.leftover && !root.inside
       fixedHeight: root.barSize
-      tooltipText: strings.t(root.inside ? "leaveHint" : root.waits ? "waits" : root.used ? "enter" : root.left ? "left" : "empty")
+      tooltipText: strings.t(root.inside ? "leaveHint" : root.waits ? "waits" : root.used ? "enter" : root.leftover ? "left" : "empty")
       onPressed: root.bar.run("t1omarchy screen toggle")
 
       // Filled while an agent uses the screen, so that it shows at a glance, and while the person is there, so that

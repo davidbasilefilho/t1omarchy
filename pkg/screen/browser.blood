@@ -116,7 +116,7 @@ priv fn Screen.start_browser(screen: Screen, browser: Browser) -> bool needs { D
 }
 
 /// Whether the settings of a Chromium browser, whose process it gets, say to open an empty window or fixed pages and
-/// not the windows of last time. The files that the browser has open lead to its profile. Without an answer the
-/// windows count as those of the person.
+/// not the windows of last time. The files that the browser has open lead to its profile, and a rule of the machine
+/// for this may say otherwise. Without a clear answer the windows count as those of the person.
 priv const BRINGS_NOTHING: str = r#"settings=$(find "/proc/$1/fd" -type l -printf '%l\n' 2>/dev/null | grep -oPm1 '^/.*/(Default|Profile \d+)(?=/)')/Preferences
-[[ -r $settings ]] && jq -e '.session.restore_on_startup | . != 1 and . != 6' "$settings" >/dev/null"#
+[[ -r $settings ]] && ! grep -qs RestoreOnStartup /etc/{,opt/}*/policies/managed/*.json && jq -e '.session.restore_on_startup | . != 1 and . != 6' "$settings" >/dev/null"#

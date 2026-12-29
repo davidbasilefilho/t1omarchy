@@ -255,16 +255,15 @@ persons() { hyprctl -j clients | jq -r '.[] | select(.class | test("chrom")) | .
 # All the windows that the browser brings back stay out of the way of the person.
 program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
 for n in 1 2; do
-  # The first one starts the browser as the person does, and only such windows come back the next time.
-  hyprctl dispatch 'hl.dsp.exec_cmd("'"$program$([[ $n == 1 ]] || echo " --new-window about:blank")"'", { workspace = "9 silent", no_initial_focus = true })'
+  hyprctl dispatch 'hl.dsp.exec_cmd("'"$program"' --new-window about:blank", { workspace = "9 silent", no_initial_focus = true })'
   for _ in {1..50}; do [[ $(persons | wc -l) == "$n" ]] && break; sleep 0.2; done
 done
 process=$(hyprctl -j clients | jq '[.[] | select(.class | test("chrom"))][0].pid')
 kill "$process"
 while kill -0 "$process" 2>/dev/null; do sleep 0.2; done
-# Omarchy brings settings for several browsers, and the one that ran wrote last.
-preferences=$(find ~/.config -path "*/Default/Preferences" -printf "%T@ %p\n" | sort -n | tail -n1 | cut -d" " -f2-)
-jq -c '.session.restore_on_startup = 1' "$preferences" >preferences.new && mv preferences.new "$preferences"
+# A browser does not trust a change of this setting in its files, but takes it from the machine.
+echo omarchy | sudo -S sh -c 'for folder in chromium opt/chrome; do
+  mkdir -p /etc/$folder/policies/managed && echo "{\"RestoreOnStartup\": 1}" >/etc/$folder/policies/managed/test.json; done' 2>/dev/null
 here=$(hyprctl -j activeworkspace | jq -r .name)
 window=$(screen browser "file://$HOME/agent/page.html" | cut -d' ' -f2)
 screen close "$window"
