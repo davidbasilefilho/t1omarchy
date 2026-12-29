@@ -38,11 +38,11 @@ priv fn write_added(ids: Vec<str>) needs { std.sys.Env, std.sys.Fs } fails { std
 }
 
 /// Asks which of the optional things to add. The list of Omarchy's `gum` prints the chosen lines.
-priv fn choose(offered: Vec<Result>) -> Vec<str> needs { std.sys.Process } fails { std.sys.IoError } {
-    let titles = [result.title.clone() for result in offered]
+priv fn choose(offered: Vec<Finding>) -> Vec<str> needs { std.sys.Process } fails { std.sys.IoError } {
+    let titles = [finding.title.clone() for finding in offered]
     let list = r#"gum choose --no-limit --header "What should agents get on this computer?" "$@""#
     let chosen = in_terminal(list, titles, .Capture)?.stdout.lines()
-    [result.id.clone() for result in offered if chosen.contains(result.title)]
+    [finding.id.clone() for finding in offered if chosen.contains(finding.title)]
 }
 
 /// Sets up what `mode` needs and this machine lacks, and the optional things in `add`.
@@ -51,32 +51,26 @@ priv fn setup(mode: Mode, add: Vec<str>, dry_run: bool, snapshot: bool) -> u8 ne
         std.sys.Stdio.eprintln("Run it as the user that the agents use, without sudo.")
         return 1
     }
-    let report = inspect(mode)
-    let known = [result.id.clone() for result in report.requirements]
+    let findings = inspect(mode).requirements
     for id in add {
-        if !known.contains(id) {
+        if !(findings.any { finding => finding.id == id }) {
             std.sys.Stdio.eprintln("There is no '$id' for this mode. `t1omarchy check --json` lists the ids.")
             return 2
         }
     }
-    let lacking = report.requirements.filter { result => result.status != "ready" }
-    let offered = lacking.filter { result => result.optional && can_set_up(result.id) }
+    let lacking = findings.filter { finding => finding.status != .Ready }
+    let offered = lacking.filter { finding => finding.optional && can_set_up(finding.id) }
     let wanted = if add.is_empty() && !offered.is_empty() && !dry_run && succeeds("[[ -t 0 ]]")? { choose(offered)? } else { add.clone() }
 
-    let steps: Vec<requirements.Requirement> = []
-    let impossible: Vec<str> = []
-    for requirement in requirements.all() {
-        for result in lacking {
-            if result.id != requirement.id { continue }
-            if result.optional && !wanted.contains(result.id) { continue }
-            if requirement.setup.is_some() { steps.push(requirement.clone()) } else { impossible.push(requirement.title.clone()) }
-        }
-    }
+    let chosen = [finding.id.clone() for finding in lacking if !finding.optional || wanted.contains(finding.id)]
+    let to_do = requirements.all().filter { requirement => chosen.contains(requirement.id) }
+    let steps = to_do.filter { requirement => requirement.setup.is_some() }
+    let impossible = [requirement.title.clone() for requirement in to_do if requirement.setup.is_none()]
     for title in impossible { std.sys.Stdio.write_out("t1omarchy cannot set this up yet: $title\n")? }
     if steps.is_empty() {
         std.sys.Stdio.write_out("Nothing to set up.\n")?
         if dry_run || !offered.is_empty() {
-            for result in offered { std.sys.Stdio.write_out("Optional, with --add ${result.id}: ${result.title}\n")? }
+            for finding in offered { std.sys.Stdio.write_out("Optional, with --add ${finding.id}: ${finding.title}\n")? }
         }
         return if impossible.is_empty() { 0 } else { 1 }
     }
@@ -117,10 +111,7 @@ priv fn setup(mode: Mode, add: Vec<str>, dry_run: bool, snapshot: bool) -> u8 ne
 }
 
 priv fn can_set_up(id: str) -> bool {
-    for requirement in requirements.all() {
-        if requirement.id == id { return requirement.setup.is_some() }
-    }
-    false
+    requirements.all().any { requirement => requirement.id == id && requirement.setup.is_some() }
 }
 
 /// Takes away what setup added, the last thing first.

@@ -1,7 +1,8 @@
 namespace requirements
 
 /// `Unknown` means the check could not find out, which is neither a pass nor a failure.
-@derive(Copy, Eq, Show)
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "lowercase")
 pub enum Status { Ready, Missing, Unknown }
 
 /// What a requirement is on a person's computer: needed, a choice of the person, or left as the
