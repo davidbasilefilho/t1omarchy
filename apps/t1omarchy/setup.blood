@@ -4,14 +4,12 @@ namespace t1omarchy
 /// The script gets `arguments` as `$@`.
 priv fn in_terminal(script: str, arguments: Vec<str>, stdout: std.sys.Stream) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
     let cmd = std.sys.command("bash")
-    std.sys.arg(mut cmd, "-c")
     // A command that Blood starts has no keyboard, so the script takes the one of the terminal.
     // Omarchy's commands look for their texts in OMARCHY_PATH, which a command over SSH does not have.
     let keyboard = r"if (: </dev/tty) 2>/dev/null; then exec </dev/tty; fi"
     let texts = r#"export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}""#
-    std.sys.arg(mut cmd, "$keyboard\n$texts\n$script")
-    std.sys.arg(mut cmd, "t1omarchy")
-    for argument in arguments { std.sys.arg(mut cmd, argument) }
+    cmd.args = ["-c", "$keyboard\n$texts\n$script", "t1omarchy"]
+    cmd.args.append_cloned(arguments)
     cmd.stdout = stdout.clone()
     cmd.stderr = .Inherit
     std.sys.Process.run_status(cmd)?

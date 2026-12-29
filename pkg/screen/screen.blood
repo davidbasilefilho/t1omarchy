@@ -345,7 +345,7 @@ priv fn Screen.is_reading(screen: Screen, window: str) -> bool needs { Desktop }
 /// Writes any text. `wtype` makes a keyboard with the letters of the text and would type to the focus, so it
 /// only waits, and the rules press the keys of its keyboard in the window. One keyboard counts at a time, so
 /// agents take turns.
-priv fn Screen.write_letters(screen: Screen, window: str, on_desktop: bool, text: str) needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
+priv fn Screen.write_letters(screen: Screen, target: Target, text: str) needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
     // Whoever else uses the keyboard in this moment, as the person or an input method, makes theirs the one
     // that counts, so a new one comes up when it does not count at once.
     let script = r#"exec 9>"$1"; flock 9
@@ -364,10 +364,10 @@ printf '%s\n' "$answer"
 exit 1"#
     let environment = screen.environment.clone()
     // The last one counts. `hyprctl` still talks to the screen.
-    if on_desktop { environment.append_move([line.clone() for line in desktop_environment(screen)? if line.starts_with("WAYLAND_DISPLAY=")]) }
+    if target.is_on_desktop { environment.append_move([line.clone() for line in desktop_environment(screen)? if line.starts_with("WAYLAND_DISPLAY=")]) }
     for part in parts(text) {
-        if !on_desktop { screen.wait_for_focus(window)? }
-        let press = screen.call("keys", [.Some(window.clone()), .Some(part.keys.clone()), .Some("typist")])
+        if !target.is_on_desktop { screen.wait_for_focus(target.window)? }
+        let press = screen.call("keys", [.Some(target.window.clone()), .Some(part.keys.clone()), .Some("typist")])
         let answer = run(["bash", "-c", script.clone(), "wtype", std.path.join(folder()?, "typist"), part.letters.clone(), press], environment)?
         if understood(answer.stdout)? != "sent" { fail .Failed("The text could not be typed: ${answer.stderr.trim()}") }
     }
@@ -393,7 +393,7 @@ pub fn Screen.type_text(screen: Screen, window: str, text: str) -> Arrival needs
     let lines = [without_spaces(line) for line in text.lines() if !line.trim().is_empty()]
     let before: Option<str> = if lines.is_empty() { .None } else { screen.text_of(window, target)? }
     // The person's keyboard may be of any country, and the one of the screen is a US keyboard.
-    if !target.is_on_desktop && strokes(text) is .Some(keys) { screen.press_keys(window, keys)? } else { screen.write_letters(window, target.is_on_desktop, text)? }
+    if !target.is_on_desktop && strokes(text) is .Some(keys) { screen.press_keys(window, keys)? } else { screen.write_letters(target, text)? }
     let .Some(old) = before else { return .Untold }
     let earlier = without_spaces(old)
     let last = earlier.clone()
@@ -684,7 +684,7 @@ priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options:
         // A page can move the focus to another field, also to one for a password.
         if !focused.contains("focused") || focused.contains("secret") { fail .Failed("The field did not take the focus, so nothing was written. For another address, use `t1omarchy screen browser` and close this window.") }
         screen.press_keys(window, shortcut("ctrl+a")?)?
-        if words.is_empty() { screen.press_keys(window, shortcut("BackSpace")?)? } else { screen.write_letters(window, true, words)? }
+        if words.is_empty() { screen.press_keys(window, shortcut("BackSpace")?)? } else { screen.write_letters(target, words)? }
         screen.wait_until_read(window)?
         finished(screen.look(target, .Controls, ["--role", "entry"])?, target)?
     } else {

@@ -94,6 +94,11 @@ priv fn describe_window(window: screen.Window) -> str {
     "window ${window.id} on workspace ${window.workspace}: ${window.program}, ${window.title}\n"
 }
 
+/// The windows that `others` lacks.
+priv fn missing_from(others: Vec<screen.Window>, windows: Vec<screen.Window>) -> Vec<screen.Window> {
+    windows.filter { window => !(others.any { other => other.id == window.id }) }
+}
+
 /// On a machine that only agents use, its browser is theirs.
 priv fn may_use_browser() -> bool needs { std.sys.Env, std.sys.Fs } {
     saved_mode() == .Some(.Headless) || (try { added()? }.ok() ?? []).contains("own-browser")
@@ -127,19 +132,14 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             .Lacking => fail .Failed("Typed, but the window does not show all of the text. Look with `t1omarchy screen use $window screenshot` before you type it again."),
         },
         .Key { window, shortcuts } => {
-            let keys = ""
-            for shortcut in shortcuts { keys.push(screen.named_shortcut(shortcut)?) }
+            let keys = std.text.join([screen.named_shortcut(shortcut)? for shortcut in shortcuts], "")
             let before = running.windows()?
             running.press_keys(window, keys)?
             // A dialog that they open is there by then, unless another program shows it.
             running.wait_until_read(window)?
             let after = running.windows()?
-            for other in after {
-                if !(before.any { old => old.id == other.id }) { std.sys.Stdio.write_out("Opened: ${describe_window(other)}")? }
-            }
-            for old in before {
-                if !(after.any { other => other.id == old.id }) { std.sys.Stdio.write_out("Closed: ${describe_window(old)}")? }
-            }
+            for opened in missing_from(before, after) { std.sys.Stdio.write_out("Opened: ${describe_window(opened)}")? }
+            for closed in missing_from(after, before) { std.sys.Stdio.write_out("Closed: ${describe_window(closed)}")? }
         },
         .Use { window, command } => {
             let options = command.clone()
@@ -181,7 +181,7 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
     let language = try { std.sys.Process.run_status(asked)?.stdout }.ok() ?? ""
     let headline = if language.starts_with("pt") { "Um agente precisa de você" } else { "An agent needs you" }
     let cmd = std.sys.command("omarchy-notification-send")
-    for word in ["--app-name", "t1omarchy", "--sticky", headline, text, "--exec", program, "screen", "show", workspace.clone()] { std.sys.arg(mut cmd, word) }
+    cmd.args = ["--app-name", "t1omarchy", "--sticky", headline, text, "--exec", program, "screen", "show", workspace.clone()]
     let sent = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("The notification could not be sent.") }
     if sent.status != .Code(0) { fail .Failed("The notification could not be sent.") }
     let .Some(seconds) = wait else { return "Asked. The person can use workspace $workspace until you go on. Say it in your reply too, because they may be away from this computer.\n" }
