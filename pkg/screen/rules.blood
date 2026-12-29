@@ -56,7 +56,7 @@ end
 
 -- The desktop of the person is another Hyprland, which answers in the same way.
 local function desktop(code)
-  local pipe = io.popen("hyprctl --instance \"$T1OMARCHY_DESKTOP\" eval '" .. code:gsub("'", "'\\''") .. "'")
+  local pipe = io.popen("exec hyprctl --instance \"$T1OMARCHY_DESKTOP\" eval '" .. code:gsub("'", "'\\''") .. "'")
   local text = pipe:read("a"):gsub("\n$", "")
   pipe:close()
   if text ~= "ok" and not text:match("^error: =") then refuse("The desktop said: " .. text) end
@@ -96,8 +96,8 @@ local function describe_guests()
   return found
 end
 
+-- Guests that closed count until the next describe_guests().
 local function is_empty(workspace)
-  describe_guests()
   for _, place in pairs(guests) do
     if place == workspace then return false end
   end
@@ -113,6 +113,7 @@ local function claim(agent, wanted)
     holders[wanted] = agent
     return wanted
   end
+  describe_guests()
   for n = 1, count do
     local workspace = tostring(n)
     -- The windows of an agent that ended stay until somebody asks for their workspace by number.
@@ -306,6 +307,7 @@ function screen.claim(agent, workspace) answer(claim(agent, workspace)) end
 
 function screen.release(agent, workspace)
   if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours.") end
+  describe_guests()
   if not is_empty(workspace) then refuse("Workspace " .. workspace .. " still has windows. Close or move them first.") end
   holders[workspace] = nil
 end
@@ -315,6 +317,7 @@ end
 local told
 local function tell()
   local parts = {}
+  describe_guests()
   for n = 1, count do
     local workspace = tostring(n)
     if holder(workspace) or not is_empty(workspace) then
