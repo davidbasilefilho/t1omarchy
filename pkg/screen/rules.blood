@@ -663,6 +663,7 @@ local LEARNS, HOLDS, FORGETS = 20, 10, 500 -- milliseconds
 --   in whatever window is in front, ready = whether the app knows of the focus, before = the window where the person was,
 --   pointer = where their pointer was, stopped = whether they came in between }
 local turn
+local others -- the binding that holds back every keyboard but the person's
 local unread = {} -- how often keys went to a window that has not read them yet
 
 local function person_types() return inside and mode == "use" and os.time() - touched < PERSON_USES end
@@ -699,6 +700,7 @@ local function end_turn()
   local monitor = turn.pointer and inside and hl.get_monitor_at_cursor()
   if monitor and monitor.name ~= "WAYLAND-1" then hl.dispatch(hl.dsp.cursor.move({ x = turn.pointer.x, y = turn.pointer.y })) end
   if not turn.stopped then give_back() elseif inside then bring_back() end
+  others:set_enabled(false)
   turn = nil
 end
 
@@ -712,9 +714,12 @@ end
 -- where they are.
 local function interrupt()
   if not turn then return end
-  -- What the command of Omarchy still types would land where the person is. It looks for this signal before each key.
-  -- It may not have started yet, so the next key of the person sends it again.
-  if turn.follows then os.execute("pkill -TERM -P " .. turn.owner:match("^%d+")) end
+  -- What the command of Omarchy still types would land where the person is. It looks for this signal before each key,
+  -- and one key may be on its way. The command may not have started yet, so the next key of the person sends it again.
+  if turn.follows then
+    others:set_enabled(true)
+    os.execute("pkill -TERM -P " .. turn.owner:match("^%d+"))
+  end
   if turn.stopped then return end
   give_back()
   -- A command keeps its turn until it is done.
@@ -929,6 +934,8 @@ hl.define_submap("use", function()
     bring_back()
   end
   hl.bind("catchall", touch, { device = KEYBOARD, ignore_mods = true, non_consuming = true })
+  others = hl.bind("catchall", hl.dsp.no_op(), { device = { inclusive = false, list = KEYBOARD.list }, ignore_mods = true })
+  others:set_enabled(false)
   -- A click during the turn of a command is its own.
   local function click() if not turn or not turn.owner then touch() end end
   for _, button in ipairs({ "mouse:272", "mouse:273" }) do hl.bind(button, click, { ignore_mods = true, non_consuming = true }) end
