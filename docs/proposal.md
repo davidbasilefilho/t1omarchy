@@ -130,9 +130,13 @@ Neither project has all of it:
 - **By name first, by pointer last.** ZeroDive presses buttons and fills fields through accessibility, which needs no pointer, and uses a real one only for dragging, hovering and what has no name. Here that also lets several agents work at once.
 - **See while acting.** Skydive sends live video to its model instead of asking for a picture after each step. Agents that take only text and pictures cannot use a video, so here one call carries several actions and answers with what changed.
 - **The person goes first.** In both, the person's own input stops or pauses the agent.
-- **The limits are outside the model.** One local service holds the sites and apps that agents may use, and checks the target again right before each action. Sending, deleting, signing in and paying wait for the person.
+- **The limits are outside the model.** Our commands hold the sites and apps that agents may use, and check the target again right before each action. Sending, deleting, signing in and paying wait for the person.
 
-**One Hyprland for all agents.** The screen is one Hyprland in a window of the person's session. Each agent's workspace is on an output of its own inside it, because a workspace that is not shown is not drawn: its pictures are old, and fields of a page take no text. When the person looks, the workspace moves to the window that they see. There is one keyboard focus and one pointer, so agents that work by name go on side by side, and typing and the pointer go in short turns.
+**One Hyprland for all agents.** The screen is one Hyprland in a window of the person's session. An agent can have several workspaces, and a workspace has only one agent at a time (see the next paragraph). Each agent's workspace is on an output of its own inside it, because a workspace that is not shown is not drawn: its pictures are old, and fields of a page take no text. When the person looks, the workspace moves to the window that they see. Agents work by name and send their keys to one window without its focus, so they go on side by side. Only what still needs the one pointer goes in short turns.
+
+**A workspace belongs to the agent that claims it.** An agent claims a workspace before it goes there, and from then on every command of another agent on that workspace is refused, also while the first one is still on its way. Two claims at the same moment cannot both succeed. A window belongs to the agent whose workspace it is on, so an agent can move windows between its own workspaces, but cannot take one from another agent or put one on its workspace. To hand over a window, the agent gives up the whole workspace, and the other one claims it. A claim ends when the agent gives it up or its session ends, so an agent that crashed does not hold a workspace forever.
+
+**No service of our own at first.** Something has to decide alone who holds a workspace, and the screen's Hyprland already is that: it is one program, it runs one command at a time, and it keeps values between commands. So the commands of agents talk to it, and nothing else has to run, be updated or be repaired. A service comes only if a trial shows that commands alone are too slow or learn of changes too late, and the commands stay the same then. Neither way stops an agent that means harm, because it runs as the same user and can talk to Hyprland itself.
 
 **The apps of the person.** On a computer that a person uses, agents use the person's own browser with the person's own profile, not a copy, so its sign-ins and its password manager are there. A browser keeps all windows of a profile in one program, which belongs to the screen where it started. So an agent gets a new window of the browser that is already open, on a workspace that is not shown, and works there by name, because the pointer on that screen is the person's. Two things have to be tried: how much of a page can be used that way, and how this window appears in the workspace of the agent. Other apps that are closed can start on the agents' screen with the same files and sign-ins.
 
@@ -180,7 +184,46 @@ The commands were Omarchy's own, and the browser was one that Omarchy's agent br
 | Focus and pointer of the person                   | Never moved                                                                                   |
 | What was typed on the person's screen             | Whole in three of four runs. In one it came out different, and the cause is not known yet      |
 
-What it showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
+**The same trial on 2026-12-28 on a computer in use,** with an AMD graphics card and two agents, each in an empty profile of Helium:
+
+| Measured                        | Result                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Start of the screen             | About 2 seconds                                                                                   |
+| One action by name              | 0.1 to 0.3 seconds                                                                                |
+| Focus of the person             | Never moved                                                                                       |
+| Both agents use the keyboard    | Without turns, one lost a line and one a field, because filling a field also uses the keyboard    |
+| A dialog, 0.1 s after it opened | The command said that it pressed OK, and the dialog stayed open. The rest of the page was not reached |
+
+Each agent was in its own workspace and its own browser. What they share is the one keyboard of the screen, which went to the window in front.
+
+**Keys can go to one window instead.** Hyprland can send a key to a window without giving it the focus (`send_key_state`). Two agents typed 121 keys each at the same time in two terminals, in under a second, and nothing was lost or moved. So this is how the screen types, and nobody waits for a turn. Still to be tried are fields of a page, accents and the pointer. Filling a field through accessibility, without any key, is not possible in Helium. A press also has to check that it worked and try again, and the names of the controls are in the language of the person, so nothing of ours may look for an English one.
+
+**The person's own browser works.** On the same computer, Helium was opened again with `--force-renderer-accessibility`. A new window of it, with the person's profile, opened on a hidden workspace of their desktop, and its list and buttons were used by name there while the person stayed where they were. What failed is the search for the window: Omarchy's commands find it by its title, and lose it when the title changes and the browser has a second window. Ours have to remember the window itself.
+
+**Many commands from several agents at once.** On the same computer, three and then six programs played the agents on one screen for 25 seconds each, in two ways of typing. Without a pause, they typed lines with capitals, claimed and gave up workspaces that others wanted too, moved, opened and closed windows, and tried to enter workspaces of others. One was killed in each run. This is far more than real agents do, which think between commands.
+
+| Tried                                   | Result                                                                  |
+| --------------------------------------- | ----------------------------------------------------------------------- |
+| 18,885 lines, about 770,000 keys        | None in a wrong window. Two last lines lost, see below                  |
+| Workspaces with windows of two agents   | None in 2,032 looks                                                     |
+| Entering a workspace of another agent   | 1,514 tries, all refused                                                |
+| Moving a window                         | 1,841 moves, all to the right workspace                                 |
+| An agent killed in the middle           | Its workspaces were free at once, in all four runs                      |
+| A line of 40 letters                    | 1 ms when sent as one command, 5 to 7 ms with a command for each key    |
+| The screen itself, with six agents      | About 200 MiB, and half a core with a line as one command               |
+| Three windows of one browser, typing    | All text whole in the page's fields                                     |
+| Letters with accents                    | Not on a US keyboard layout: Hyprland does not find the key             |
+| The window the person was in            | Never changed                                                           |
+
+It showed three things that the screen has to do:
+
+- **Know a window by its `stableId`, not by its address.** Hyprland gives the address of a closed window to the next one: 40 windows opened one after another had one address. An agent that remembers an address could type into the window of another one.
+- **Check that the text arrived before closing a window.** Both lost lines were typed about 20 ms before their window was closed.
+- **Fill in text with accents by name.** Keys are for the rest.
+
+The claims were files that the system unlocks when their program ends. Claims kept in Hyprland itself still have to be tried this way.
+
+What the trials showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
 
 **The browser needs no tool of its own.** The same commands did the whole page above, so there is no second tool for the browser. It would come back only if the trial with the person's own browser, or the [benchmark](#how-well-agents-use-it), shows something that these commands cannot do.
 
@@ -199,7 +242,7 @@ The tasks are ours: short ones in real apps and pages, where a script looks at t
 
 The speed of the code itself is measured where a person or an agent waits for it, which today is nowhere: the program starts other commands and ends. The screen changes that, so 0.3.0 brings a `blood bench` for the time of an action.
 
-Not tried yet: one Hyprland with a workspace for each agent, the person's sign-ins, an app that is already open, watching without control, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
+Not tried yet: a site with the person's sign-in, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
 
 ## Why Omarchy
 
