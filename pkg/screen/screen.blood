@@ -685,6 +685,7 @@ pub fn Screen.first_look(screen: Screen, window: str, before: Option<str>) -> st
     let text = std.path.join(folder()?, "text-${target.process}")
     if std.sys.Fs.exists(text) catch { std.sys.IoError { .. } => false } { return "" }
     let last = ""
+    let is_there = false
     let timer = std.time.Timer.start()
     // A page from the network may take a while to come.
     while timer.elapsed_ms() < (if target.is_on_desktop { 10_000 } else { 3000 }) {
@@ -697,8 +698,10 @@ pub fn Screen.first_look(screen: Screen, window: str, before: Option<str>) -> st
             return toon_of(std.json.encode(Bare { title, note: "This app names no controls. Work from `screenshot`." }))
         }
         // A page that still loads has the controls of the browser alone at first, and these stay the same.
-        if answer.stdout == last && (!target.is_on_desktop || screen.has_loaded(target, before ?? "")?) { break }
+        // Asked before the list that counts, because a list may be of the page that this one took the place of.
+        if answer.stdout == last && is_there { break }
         last = answer.stdout.clone()
+        is_there = !target.is_on_desktop || screen.has_loaded(target, before ?? "")?
         std.time.sleep(std.time.millis(150))
     }
     if last.is_empty() { "" } else { in_toon(screen.without_bars(target, as_here(last, target))?) }
