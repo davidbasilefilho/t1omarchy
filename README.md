@@ -17,23 +17,40 @@ It is early: it checks a machine and sets it up, and the screen for the agents c
 It goes on top of the Omarchy that you already have, so nothing is installed again. Paste this into your agent, on the machine that you want to prepare:
 
 ```text
-Set up t1omarchy on this machine:
-https://github.com/davidbasilefilho/t1omarchy
+Install and set up t1omarchy on this machine. It builds on an existing
+Omarchy installation, so confirm Omarchy is installed first and stop
+if it is not.
 
 Download t1omarchy-linux-x86_64.tar.gz and SHA256SUMS from the newest
-release, a pre-release if there is no stable one, check the file
-against SHA256SUMS and put the program in ~/.local/bin.
+stable release of https://github.com/davidbasilefilho/t1omarchy (or
+the newest pre-release if there is no stable release yet). Verify the
+archive with SHA256SUMS and install the t1omarchy binary into
+~/.local/bin.
 
-Ask me which one this machine is: headless, if only agents use it, or
-interactive, if I use it too. Then run t1omarchy check with that mode
-and --json, and show me in plain words what is missing.
+Ask me which mode to use, because only I know:
+- headless: a machine that only agents use
+- interactive: a computer that I use too
 
-Show me what t1omarchy setup would change, with --dry-run. On a
-computer that I use too, ask me what to add and pass the ids to --add.
-Run the setup only after my yes. It asks for my password: let me type
-it myself, and never ask me to paste it in the chat.
+Run `t1omarchy check <mode> --json` (read-only) and summarize what is
+ready, missing, and optional. In interactive mode, let me choose which
+optional items to include; pass my choices with comma-separated ids
+using `--add <ids>`.
 
-Report what you verified and what is left for me to do.
+When presenting the items, explain `agent-sudo`: it lets agents run
+sudo without a password, is always part of headless mode, and is
+optional in interactive mode. It does not stop another program running
+as the same user from pretending to be an agent or starting one, and
+a tricked agent can change the whole system.
+
+Run `t1omarchy setup <mode> --dry-run` (with any chosen `--add <ids>`)
+to show what would run, and wait for me to say yes before running
+setup without `--dry-run`. Setup takes a snapshot before changing the
+system, and `t1omarchy undo` takes back only what setup added.
+
+Never ask for a password in chat. Setup prompts for the sudo password
+in the terminal; if you cannot pass a terminal prompt through, give me
+the exact `t1omarchy setup` command to run in my terminal. Remind me
+to restart the machine to finish a headless setup.
 ```
 
 Or do it yourself:
