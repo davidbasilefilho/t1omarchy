@@ -5,11 +5,11 @@ source "$(dirname "$0")/machine.sh"
 
 # The keys that a person presses in the list. x marks a line.
 choose() { vm "(sleep 2; printf '$1'; sleep 1; printf '\\r'; sleep 1) | script -qec './t1omarchy setup interactive' /dev/null"; }
-protections=(awake crash-restart t3-code)
+protections=(awake crash-restart)
 
 echo "== a new computer gets only what was chosen"
 choose '\033'
-expect interactive missing linger temporary-files agent-sudo claude-code codex
+expect interactive missing linger temporary-files agent-sudo claude-code codex t3-code
 # The first line is linger.
 choose x
 expect interactive ready linger
@@ -33,9 +33,14 @@ state() {
     ls /var/lib/systemd/linger'
 }
 before=$(state)
-vm ./t1omarchy setup interactive --add temporary-files,claude-code,agent-sudo
+# The window of T3 Code is open, and nothing closes it.
+vm 'mkdir -p ~/.t3/userdata && echo "{\"pid\":$$}" >~/.t3/userdata/server-runtime.json; ./t1omarchy setup interactive --add t3-code --no-snapshot' &&
+  fail "the service was set up beside the window of T3 Code"
+expect interactive missing t3-code
+vm ./t1omarchy setup interactive --add temporary-files,claude-code,agent-sudo,t3-code
+vm curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:3773/ || fail "T3 Code does not answer"
 expect_agent_sudo yes
-expect interactive ready agent-sudo claude-code codex linger
+expect interactive ready agent-sudo claude-code codex linger t3-code
 expect headless missing "${protections[@]}"
 [[ $(vm systemctl is-enabled tmp.mount || true) == masked ]] || fail "/tmp stays in memory"
 vm ./t1omarchy undo
