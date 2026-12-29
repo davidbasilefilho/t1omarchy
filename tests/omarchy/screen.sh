@@ -73,14 +73,22 @@ export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl inst
 screen() { ~/t1omarchy screen "$@"; }
 becomes() { for _ in {1..50}; do screen windows | grep -q "$1" && return; sleep 0.1; done; screen windows; false; }
 set -ex
-# Omarchy's editor takes ctrl+s only in the window with the focus. Another window has it here.
+# Omarchy's editor takes ctrl+s only in the window with the focus, and only one of them can have it.
+other=$(screen open omawrite ~/agent/other.md | cut -d' ' -f2)
 editor=$(screen open omawrite ~/agent/saved.md | cut -d' ' -f2)
 program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
 browser=$(screen open "$program" --user-data-dir="$HOME/agent/own" --no-first-run "file://$HOME/agent/spot.html" | cut -d' ' -f2)
-screen type "$editor" "São José"
-screen key "$editor" ctrl+s
-for _ in {1..50}; do grep -qs "São José" ~/agent/saved.md && break; sleep 0.1; done
-grep "São José" ~/agent/saved.md
+for n in {1..5}; do
+  screen type "$editor" "José$n " &
+  screen type "$other" "Ana$n " &
+  wait
+done
+screen key "$editor" ctrl+s &
+screen key "$other" ctrl+s &
+wait
+for _ in {1..50}; do grep -qs José ~/agent/saved.md && grep -qs Ana ~/agent/other.md && break; sleep 0.1; done
+grep "José1 José2 José3 José4 José5" ~/agent/saved.md
+grep "Ana1 Ana2 Ana3 Ana4 Ana5" ~/agent/other.md
 becomes Spot
 # The stable Omarchy 4.6 has no pointer for agents.
 if screen use "$browser" controls >/dev/null 2>&1; then
@@ -93,6 +101,7 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   [[ $(hyprctl cursorpos) == "$pointer" ]]
 fi
 screen close "$editor"
+screen close "$other"
 screen close "$browser"
 END
 vm 'cd ~/agent && ./claude points' || fail "an agent could not point or save, or moved the person's pointer"
