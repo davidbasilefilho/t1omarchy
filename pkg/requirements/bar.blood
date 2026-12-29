@@ -15,6 +15,9 @@ priv fn bar_files() -> Vec<(str, str)> {
 priv fn bar_button(action: str) -> str {
     let script = r#"plugin=t1omarchy.workspaces
 folder="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$plugin"
+# From outside the desktop, as over SSH, Omarchy looks for the bar on the display that started last, and that
+# is the screen of the agents while it runs.
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-$(systemctl --user show-environment | sed -n 's/^WAYLAND_DISPLAY=//p')}"
 "#
     if action == "undo" {
         return "$script${r#"omarchy-plugin-disable "$plugin" && rm -rf "$folder" && omarchy-shell shell rescanPlugins >/dev/null"#}"

@@ -127,11 +127,12 @@ vm 'cd ~/agent && ln -sf /bin/bash codex && ./claude browses' || fail "an agent 
 
 echo "== the person moves in the screen with their own shortcuts, and the bar follows"
 on_bar() { vm 'jq -c ".bar.layout | [.[][].id]" ~/.config/omarchy/shell.json'; }
-vm './t1omarchy setup interactive --add bar-button --no-snapshot >/dev/null'
+vm './t1omarchy setup interactive --add bar-button --no-snapshot >/dev/null' ||
+  fail "the bar did not take the button: $(vm 'pgrep -af "quickshell|qs "; systemctl --user show-environment | grep WAYLAND; ls -t $XDG_RUNTIME_DIR/wayland-*' 2>&1)"
 expect interactive ready bar-button
 [[ $(on_bar) == *'"t1omarchy.workspaces"'* && $(on_bar) != *'"omarchy.workspaces"'* ]] || fail "the bar has not changed: $(on_bar)"
 # Omarchy's own numbers answer this, and they are inside the button's widget now.
-vm 'sleep 1; omarchy-shell omarchy.workspaces refresh' || fail "the widget of the bar did not load"
+vm 'sleep 1; export $(systemctl --user show-environment | grep ^WAYLAND_DISPLAY=); omarchy-shell omarchy.workspaces refresh' || fail "the widget of the bar did not load"
 vm "cat >~/agent/walks" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
 screen() { ~/t1omarchy screen "$@"; }
