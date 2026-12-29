@@ -10,7 +10,7 @@ Your Omarchy, ready for coding agents.
 
 t1omarchy prepares an [Omarchy](https://omarchy.org) for agents: on a machine that only they use, or on the computer that you use too. It takes what [t3os](https://github.com/pingdotgg/t3os) gets right for them on Ubuntu and keeps what Omarchy already does well.
 
-It is early: it checks a machine and sets it up. The screen for the agents is being built, and `t1omarchy screen` has its first commands.
+It checks a machine, sets it up with a way back, and gives the agents [a screen of their own](#-a-screen-for-the-agents). It is early, so expect rough edges.
 
 ## 📦 How do I install it?
 
@@ -79,6 +79,18 @@ On a machine that only agents use, write `headless` in place of `interactive`, a
 With `agent-sudo`, agents use `sudo` without the password and never learn it, while your own terminal still asks. A program that pretends to be an agent passes too, so on your own computer it is a choice. A headless machine unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
 
 T3 Code runs as a service on a headless machine, and on your computer if you choose it, and listens only on the machine itself. On your computer the threads then go on when its window is closed: close T3 Code before the setup, and afterwards its window connects to the service, as the setup explains. Add the machine over SSH in the T3 Code of your computer, or run `t3 up` there to choose who else may reach it.
+
+## 🖥️ A screen for the agents
+
+Agents use apps and websites on a screen that you do not see, each on workspaces of its own. They never move your mouse, take your keyboard or change the window that you are in, and you hear nothing of it. It also works while the computer is locked, and on a machine without a monitor.
+
+`t1omarchy setup interactive` offers three things for it:
+
+- `screen-skill` teaches your agents to use it, in place of Omarchy's own skills for the desktop and the browser. `undo` brings those back.
+- `own-browser` lets them read the pages in your own browser, where you are signed in. They act as you there, so choose it only if you want that.
+- `bar-button` puts a button beside the workspace numbers of the bar. It takes you to the screen and back, and turns to the color for warnings when an agent waits for you.
+
+On the screen you change workspace with your own shortcuts. You watch while an agent works, and you can type and click when it stops or asks for you. For a key instead of the button, let one of your shortcuts run `t1omarchy screen toggle`.
 
 ## 🔧 Development
 
