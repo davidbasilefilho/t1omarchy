@@ -77,7 +77,7 @@ set -ex
 other=$(screen open omawrite ~/agent/other.md | cut -d' ' -f2)
 editor=$(screen open omawrite ~/agent/saved.md | cut -d' ' -f2)
 program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
-browser=$(screen open "$program" --user-data-dir="$HOME/agent/own" --no-first-run "file://$HOME/agent/spot.html" | cut -d' ' -f2)
+browser=$(screen open "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | cut -d' ' -f2)
 for n in {1..5}; do
   screen type "$editor" "José$n " &
   screen type "$other" "Ana$n " &
@@ -120,12 +120,13 @@ echo "== the person watches an agent that works, and can type when it asks"
 vm "cat >~/agent/watched" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
 screen() { ~/t1omarchy screen "$@"; }
-# A key of the person, who has the window of the screen in front, perhaps with Shift.
+# Keys of the person, who has the window of the screen in front, held down together.
 press() {
-  local state screen
+  local screen key state=down
   screen=$(hyprctl -j clients | jq -r '.[] | select(.workspace.name == "special:t1omarchy") | .address')
-  for state in down up; do
-    hyprctl dispatch "hl.dsp.send_key_state({ mods = '${2:-}', key = '$1', state = '$state', window = 'address:$screen' })" >/dev/null
+  for key in "$@" up $(printf '%s\n' "$@" | tac); do
+    [[ $key == up ]] && state=up && continue
+    hyprctl dispatch "hl.dsp.send_key_state({ mods = '', key = '$key', state = '$state', window = 'address:$screen' })" >/dev/null
   done
   sleep 0.3
 }
@@ -136,11 +137,11 @@ hidden=$(screen open --workspace "$elsewhere" foot sh -c "exec cat >~/agent/hidd
 screen type "$window" "agent" >/dev/null
 screen show
 press x
-press x SHIFT
+press Shift_L x
 screen ask "Type a letter" >/dev/null
 # The person starts to type while Omarchy fills a field for the agent, with a keyboard that follows the focus.
 program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
-browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run "file://$HOME/agent/spot.html" | cut -d' ' -f2)
+browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | cut -d' ' -f2)
 if screen use "$browser" controls >/dev/null 2>&1; then
   for _ in {1..50}; do screen use "$browser" controls | grep -q '"Field"' && break; sleep 0.1; done
   screen use "$browser" press Field --text "$(printf 'field%.0s' {1..2000})" --no-changes >~/agent/stopped 2>&1 &
@@ -155,7 +156,7 @@ screen close "$browser" >/dev/null
 # What the agent does elsewhere takes no key of the person, not even the first one.
 for n in {1..8}; do screen type "$hidden" "$n" >/dev/null; done &
 sleep 0.2
-press y SHIFT
+press Shift_L y
 wait $!
 ! timeout 3 ~/t1omarchy screen type "$window" "too early" || false
 screen hide
