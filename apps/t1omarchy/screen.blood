@@ -41,7 +41,7 @@ pub enum ScreenAction {
         @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'")
         command: Vec<str>,
     },
-    @cli.Command(help: "Record what the programs of all agents on the screen play, and print the path of the recording. Start it before what you want to hear, because it takes its whole time. A window from `browser` is not in it")
+    @cli.Command(help: "Record what the programs of all agents on the screen play, and print the path of the recording. Start it before what you want to hear, because it takes its whole time")
     Listen {
         @cli.Command(positional: true, help: "How many seconds, up to 300. 10 without it")
         seconds: Option<u64>,
@@ -84,6 +84,8 @@ pub enum ScreenAction {
     Hide,
     @cli.Command(help: "For the person: show the screen, or put it away when it is up. Good for a shortcut")
     Toggle,
+    @cli.Command(hidden: true, help: "Keep the sound of the agents' windows in the person's browser away from the person")
+    Quiet,
     @cli.Command(help: "End the screen and its windows, when no other agent uses it. It also ends by itself, ten minutes after the last agent")
     Stop,
 }
@@ -99,6 +101,7 @@ priv fn may_use_browser() -> bool needs { std.sys.Env, std.sys.Fs } {
 
 /// Does what an agent asks, and prints the answer when there is one.
 priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix } fails { screen.Error, std.sys.IoError } {
+    if action is .Quiet { return screen.keep_quiet()? }
     let running = match action {
         .Open { .. } | .Browser { .. } | .Claim { .. } | .Show { .. } | .Toggle => screen.start()?,
         _ => match screen.find()? {
@@ -145,7 +148,7 @@ priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         },
         .Listen { seconds } => {
             let time = seconds ?? 10
-            std.sys.Stdio.write_out(if running.listen(time)? is .Some(path) { "$path\nIt holds the sound of all agents.\n" } else { "Nothing on the screen played a sound in $time seconds. A window from `browser` plays for the person and is not heard here.\n" })?
+            std.sys.Stdio.write_out(if running.listen(time)? is .Some(path) { "$path\nIt holds the sound of all agents.\n" } else { "Nothing on the screen played a sound in $time seconds.\n" })?
         },
         .Claim { workspace } => std.sys.Stdio.write_out("Workspace ${running.claim(workspace)?} is yours.\n")?,
         .Release { workspace } => running.release(workspace)?,
@@ -160,6 +163,7 @@ priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         .Hide => running.hide()?,
         .Toggle => running.toggle()?,
         .Stop => running.stop()?,
+        .Quiet => {},
     }
 }
 

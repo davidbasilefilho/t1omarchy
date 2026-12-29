@@ -43,6 +43,9 @@ pub fn Screen.open_browser(screen: Screen, address: str, workspace: Option<str>)
         screen.start_browser(browser)?
         if screen.expect(browser, workspace)? == "closed" { fail .Failed("The person's browser did not stay open.") }
     }
+    // Before the window, because a page may play at once. While one runs, systemd refuses another.
+    let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
+    launch("systemd-run --user --scope --collect --quiet --unit=t1omarchy-quiet ${shell_word(program)} screen quiet", "{}")?
     launch("${browser.command} --new-window ${shell_word(address)}", "{}")?
     for _ in 0..100 {
         let id = ask(screen, "expected", [])?

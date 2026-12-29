@@ -118,7 +118,7 @@ Use the window number printed by `browser` or `open` in every command for that w
 - While the person types or clicks in your workspace, commands wait up to 30 seconds and then are refused; go on with something else and come back.
 - Use `windows`, `claim [WORKSPACE]`, `move <W> <WORKSPACE>`, and `release <WORKSPACE>` when you need extra workspaces (`open` and `browser` also take `--workspace <WORKSPACE>`). Workspaces are returned when your process ends; in a new session, a refusal names your free old workspace so `claim` can take it back with its windows.
 - Leave `show`, `hide`, and `toggle` to the person. `stop` is rarely needed; the screen stops by itself.
-- App sound on this screen goes to a silent device. If you can understand audio, start `t1omarchy screen listen [SECONDS]` (default 10, up to 300) before what you want to hear; it mixes all agents' screen audio and prints a `.wav` path or says nothing played. A `browser` window is the exception: the person hears it and `listen` does not record it, so do not play sound there unless the task needs it.
+- App sound on this screen goes to a silent device. If you can understand audio, start `t1omarchy screen listen [SECONDS]` (default 10, up to 300) before what you want to hear; it mixes all agents' screen audio and prints a `.wav` path or says nothing played. This includes `browser` windows, but the person may hear the first moment of a sound there, so play it only when the task needs it.
 
 ## Limits
 

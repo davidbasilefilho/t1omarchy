@@ -538,6 +538,25 @@ function screen.expected(agent)
   answer(id)
 end
 
+-- The windows of every browser that has a guest, with its process.
+function screen.tabs()
+  local browsers, names = {}, {}
+  for id, window in pairs(describe_guests()) do
+    browsers[#browsers + 1] = ("[%d] = true"):format(window.pid)
+    names[#names + 1] = ("[%q] = true"):format(id)
+  end
+  if #browsers == 0 then answer("") end
+  answer(desktop(GUESTS .. ("local browsers, guests = { %s }, { %s }\n"):format(table.concat(browsers, ", "), table.concat(names, ", ")) .. [[
+    local lines = {}
+    for _, window in ipairs(hl.get_windows()) do
+      if browsers[window.pid] then
+        lines[#lines + 1] = table.concat({ guests["p" .. window.stable_id] and "guest" or "own", window.pid, (window.title:gsub("%c", " ")) }, "\t")
+      end
+    end
+    answer(table.concat(lines, "\n"))
+  ]]))
+end
+
 -- What a program needs to reach the desktop of the person.
 function screen.desktop()
   answer(desktop(GUESTS .. [[
