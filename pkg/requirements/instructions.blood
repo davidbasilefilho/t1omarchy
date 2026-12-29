@@ -107,7 +107,7 @@ agent-screen: t1omarchy screen
 
 `t1omarchy screen browser <ADDRESS>` opens a hidden window of the person's browser with their sign-ins, acting as them on any public or private site. If disallowed, it says so; read the web another way. `t1omarchy screen open <PROGRAM> [ARGS...]` starts a desktop app.
 
-Answers are TOON. Both give the `window`, a number or a name such as `p18000006` that every other command takes, and the window's `controls`, so the first press needs no listing. Terminals give none, and neither does a browser window whose title another window has. Close with `t1omarchy screen close <W>` when done, as an open browser window stays in the person's browser.
+Answers are TOON. Both give the `window`, a name such as `w18000002` or `p18000006` that every other command takes, and the window's `controls`, so the first press needs no listing. Terminals give none, and neither does a browser window whose title another window has. Close with `t1omarchy screen close <W>` when done, as an open browser window stays in the person's browser.
 
 In `browser` windows, browser-bar shortcuts (`ctrl+l`, `ctrl+f`) do nothing, and text typed after them lands in the page. `t1omarchy screen browser --replace <W> <ADDRESS>` opens another address and closes the old window. Windows a page opens itself, like some sign-ins, appear on the person's workspace out of reach; tell them.
 
@@ -126,7 +126,7 @@ In `browser` windows, browser-bar shortcuts (`ctrl+l`, `ctrl+f`) do nothing, and
 ```sh
 t1omarchy screen browser https://example.com
 # window: p18000006
-# workspace: "1"
+# workspace: 1
 # program: chromium
 # title: Example
 # controls[2]{n,role,name,states}:

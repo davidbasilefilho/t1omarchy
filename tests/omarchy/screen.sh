@@ -13,14 +13,14 @@ vm 'for _ in {1..60}; do hyprctl --instance 0 version >/dev/null 2>&1 && break; 
 # The window or the workspace that an answer names first.
 vm 'mkdir -p ~/agent && cat >~/agent/the && chmod +x ~/agent/the' <<'END'
 #!/bin/bash
-sed -En 's/^(window|workspace): //p' | head -n1 | tr -d '"'
+sed -En 's/^(window|workspace): //p' | head -n1
 END
 
 # Each agent is a shell with the name of one, which stays while its commands come and go.
 vm 'mkdir -p ~/agent && ln -sf /bin/bash ~/agent/claude && cat >~/agent/work' <<'END'
 name=$1
 screen() { ~/t1omarchy screen "$@"; }
-new() { screen open "$@" foot sh -c "exec cat >>~/agent/$name.txt" | cut -d' ' -f2; }
+new() { screen open "$@" foot sh -c "exec cat >>~/agent/$name.txt" | ~/agent/the; }
 set -e
 echo $$ >~/agent/$name.pid
 window=$(new)
@@ -36,7 +36,7 @@ for n in {1..20}; do
     for theirs in ~/agent/*.window; do
       [[ $theirs == ~/agent/$name.window ]] || ! screen type "$(<"$theirs")" "wrong" 2>/dev/null || exit 1
     done
-    other=$(screen windows | sed -n 's/^workspaces.*: //p' | tr -d '"' | tr , '\n' | grep -vx "$other")
+    other=$(screen windows | sed -n 's/^workspaces.*: //p' | tr , '\n' | grep -vx "$other")
   fi
 done
 touch ~/agent/$name.done
@@ -256,7 +256,7 @@ if screen use "$window" controls >/dev/null 2>&1; then
   screen use "$window" controls | grep "controls\[2\]"
 fi
 window=$(screen browser --replace "$window" "file://$HOME/agent/page.html" | ~/agent/the)
-[[ $(screen windows | grep -c '"p\|  p') == 1 ]]
+[[ $(screen windows | grep -c '^  p') == 1 ]]
 screen close "$window"
 sleep 1
 # The browser was closed before, and nothing of it stays with the person.
@@ -303,7 +303,7 @@ export WAYLAND_DISPLAY=$(hyprctl instances -j | jq -r --arg it "$HYPRLAND_INSTAN
 # Takes over what the agents before left, and walks on two in a row with an empty one after them.
 free=" "
 for n in {1..10}; do screen claim "$n" >/dev/null 2>&1 && free+="$n "; done
-for window in $(screen windows | sed -n 's/^  "\{0,1\}\([^",]*\).*/\1/p'); do screen close "$window"; done
+for window in $(screen windows | sed -n 's/^  \([^,]*\),.*/\1/p'); do screen close "$window"; done
 for n in {1..8}; do [[ $free == *" $n $((n + 1)) $((n + 2)) "* ]] && break; done
 hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
   hl.bind("ALT + 3", hl.dsp.focus({ workspace = "'$n'" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
