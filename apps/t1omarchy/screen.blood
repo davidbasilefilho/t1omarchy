@@ -41,6 +41,11 @@ pub enum ScreenAction {
         @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'")
         command: Vec<str>,
     },
+    @cli.Command(help: "Record what the programs of all agents on the screen play, and print the path of the recording. Start it before what you want to hear, because it takes its whole time. A window from `browser` is not in it")
+    Listen {
+        @cli.Command(positional: true, help: "How many seconds, up to 300. 10 without it")
+        seconds: Option<u64>,
+    },
     @cli.Command(help: "Take another workspace for yourself. No other agent can use it until you release it or end")
     Claim {
         @cli.Command(positional: true, help: "Its number, from 1 to 10. The first free one without it")
@@ -121,6 +126,10 @@ priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
                 fail .Refused("'$name' is not one of controls, read, press and screenshot.")
             }
             std.sys.Stdio.write_out(running.use_window(window, verb, options)?)?
+        },
+        .Listen { seconds } => {
+            let time = seconds ?? 10
+            std.sys.Stdio.write_out(if running.listen(time)? is .Some(path) { "$path\nIt holds the sound of all agents.\n" } else { "Nothing on the screen played a sound in $time seconds. A window from `browser` plays for the person and is not heard here.\n" })?
         },
         .Claim { workspace } => std.sys.Stdio.write_out("Workspace ${running.claim(workspace)?} is yours.\n")?,
         .Release { workspace } => running.release(workspace)?,
