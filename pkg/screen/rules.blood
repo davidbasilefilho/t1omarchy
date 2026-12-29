@@ -582,7 +582,7 @@ function screen.browser_starts(_, class)
       workspace = "special:t1omarchy-rest silent", no_initial_focus = true, focus_on_activate = false })
     rule:set_enabled(true)
     t1omarchy_started = function() rule:set_enabled(false) end
-    t1omarchy_bring = function(blank)
+    local function bring(blank)
       t1omarchy_started()
       t1omarchy_bring = nil
       local started = {}
@@ -595,7 +595,9 @@ function screen.browser_starts(_, class)
       while empty == active or #(hl.get_workspace_windows(tostring(empty)) or {}) > 0 do empty = empty + 1 end
       for _, window in ipairs(started) do hl.dispatch(hl.dsp.window.move({ workspace = tostring(empty), follow = false, window = window })) end
     end
-    hl.timer(function() if t1omarchy_bring then t1omarchy_bring() end end, { type = "oneshot", timeout = 60000 })
+    t1omarchy_bring = bring
+    -- The browser may have ended and started again by then, and that start is not the one to bring out.
+    hl.timer(function() if t1omarchy_bring == bring then bring() end end, { type = "oneshot", timeout = 60000 })
   ]])
 end
 
