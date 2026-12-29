@@ -530,17 +530,37 @@ function screen.ask(agent)
   answer(workspace)
 end
 
+-- The workspace comes last, because a dialog may have no title, and nothing at the end would get lost.
 function screen.windows(agent)
   local lines = {}
   for _, window in ipairs(hl.get_windows()) do
     if window.workspace and holder(window.workspace.name) == agent then
-      lines[#lines + 1] = table.concat({ window.stable_id, window.workspace.name, window.class, (window.title:gsub("%c", " ")) }, "\t")
+      lines[#lines + 1] = table.concat({ window.stable_id, window.class, (window.title:gsub("%c", " ")), window.workspace.name }, "\t")
     end
   end
   for id, window in pairs(describe_guests()) do
-    if holder(guests[id]) == agent then lines[#lines + 1] = table.concat({ id, guests[id], window.class, window.title }, "\t") end
+    if holder(guests[id]) == agent then lines[#lines + 1] = table.concat({ id, window.class, window.title, guests[id] }, "\t") end
   end
   answer(table.concat(lines, "\n"))
+end
+
+local known = {} -- the windows that an agent has heard of, as lines of `screen.windows`
+
+-- The windows of an agent that came or went since it last heard, so that a dialog that comes late is told with the next
+-- command and not missed.
+function screen.news(agent)
+  local now, news = {}, {}
+  local _, said = pcall(screen.windows, agent)
+  for line in said:sub(2):gmatch("[^\n]+") do now[line:match("^[^\t]+")] = line end
+  for id, line in pairs(now) do
+    if known[agent] and not known[agent][id] then news[#news + 1] = "opened\t" .. line end
+  end
+  for id, line in pairs(known[agent] or {}) do
+    if not now[id] then news[#news + 1] = "closed\t" .. line end
+  end
+  known[agent] = now
+  table.sort(news)
+  answer(table.concat(news, "\n"))
 end
 
 function screen.workspaces(agent)
@@ -763,16 +783,17 @@ end
 
 local function rests(pid) return doing(pid) == "rests" end
 
--- Goes on after `least` milliseconds, once the program was seen at rest twice. How long that takes depends on the
+-- Goes on after `least` milliseconds, once the program was seen at rest `rests` times in a row, or twice. How long that takes depends on the
 -- machine and on what the program does. One that never rests, as a video, gets no more than `MOST`, and one that a
 -- busy disk holds up gets longer, because it reads its keys only after that.
 local STEP, MOST, STUCK = 10, 400, 3000 -- milliseconds
-local function once_read(pid, least, code)
+local function once_read(pid, least, code, most, rests)
   local waited, rested = least, 0
   local function look()
     local now = doing(pid)
     rested = now == "rests" and rested + 1 or 0
-    if rested == 2 or waited >= (now == "stuck" and STUCK or MOST) then return code() end
+    local done = rested == (rests or 2)
+    if done or waited >= (now == "stuck" and STUCK or most or MOST) then return code(done) end
     waited = waited + STEP
     after(STEP, look)
   end
@@ -922,6 +943,32 @@ end
 function screen.is_reading(_, id)
   answer(tostring(unread[id] ~= nil))
 end
+
+-- What a press or a click asks for, as a dialog, may take a program longer than to read it. One that never rests, as a
+-- video, is given that time only once.
+-- It also rests for a moment between two steps, for 25 milliseconds in LibreOffice before a dialog.
+-- What comes from another program, as the dialog that saves a file, takes 150. That is long after each press, so only
+-- who looks waits for it.
+local DOES, RESTS, LOOKS = 1500, 5, 15 -- milliseconds, times, times
+local restless, settling, acted = {}, {}, {}
+
+-- Waits from now on until the program of a window has done what it was asked to. Without a window it is the one where
+-- the agent did something last. Gives the window.
+function screen.settle(agent, id, looks)
+  id = id or acted[agent]
+  if not id then answer("") end
+  acted[agent] = id
+  local window = own(agent, id)
+  local pid, mine = (window.guest or window).pid, {}
+  settling[id] = mine
+  once_read(pid, HOLDS, function(rests_now)
+    restless[pid] = not rests_now or nil
+    if settling[id] == mine then settling[id] = nil end
+  end, not restless[pid] and not window.guest and DOES or nil, looks and LOOKS or RESTS)
+  answer(id)
+end
+
+function screen.is_settling(_, id) answer(tostring(settling[id] ~= nil)) end
 
 -- Presses keys in a window. The keys mean what the keyboard that was used last says, so
 -- it has to be the one of `wtype` for the text of `wtype`, and any other one for the rest.

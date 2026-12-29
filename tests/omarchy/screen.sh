@@ -122,6 +122,12 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   ! screen use "$browser" click 200 30000 || false
   ! screen key "$other" Retrun || false
   [[ $(hyprctl cursorpos) == "$pointer" ]]
+  # LibreOffice takes Tabs that come too fast for one, and a dialog of it comes a while after its shortcut.
+  sheet=$(screen open libreoffice --calc --norestore | ~/agent/the)
+  screen type "$sheet" $'one\t\t\ttwo\n'
+  screen use "$sheet" read | grep 'A1: one | D1: two'
+  { screen key "$sheet" ctrl+1; screen use "$sheet" screenshot; } | grep 'soffice,Format Cells'
+  pkill soffice
 fi
 screen close "$editor"
 screen close "$other"

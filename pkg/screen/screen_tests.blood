@@ -12,6 +12,11 @@ test "any text becomes the keys of a keyboard that has its letters where a real 
     assert parts("é".repeat(1200)).len() > 1
 }
 
+test "a program reads each Tab of a row by itself" {
+    assert pieces("a\tb\n") == ["a\tb\n"]
+    assert pieces("a\t\t\tb\n\n") == ["a\t", "\t", "\tb\n", "\n"]
+}
+
 test "the entry of a browser tells how it starts and what its windows are called" {
     let entry = "[Desktop Entry]\nExec=/usr/bin/flatpak run --file-forwarding org.x @@u %U @@\n[Desktop Action new]\nExec=x --incognito\n"
     assert read_entry("org.x.desktop", entry) == .Some(Browser { command: "/usr/bin/flatpak run --file-forwarding org.x", class: "org.x" })

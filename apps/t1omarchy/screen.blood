@@ -118,9 +118,11 @@ priv struct Untitled { title: str }
 @derive(std.Json)
 priv struct Overview { workspaces: Vec<u64>, windows: Vec<Shown> }
 
-/// The windows that came and went with the keys.
 @derive(std.Json)
-priv struct Changes { opened: Vec<Shown>, closed: Vec<Shown> }
+priv struct Opening { opened: Vec<Shown> }
+
+@derive(std.Json)
+priv struct Closing { closed: Vec<Shown> }
 
 @derive(std.Json)
 priv struct Recording { recording: str, note: str }
@@ -140,11 +142,24 @@ priv fn say_opened(running: screen.Screen, window: screen.Window, before: Option
     say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
     let seen = running.first_look(window.id, before)?
     if seen.is_empty() { say(Untitled { title: window.title.clone() })? } else { std.sys.Stdio.write_out(seen)? }
+    say_news(running, window.id, "", true)?
 }
 
-/// The windows that `others` lacks.
-priv fn missing_from(others: Vec<screen.Window>, windows: Vec<screen.Window>) -> Vec<screen.Window> {
-    windows.filter { window => !(others.any { other => other.id == window.id }) }
+/// Says which windows came or went since the agent last heard, except the one that the answer names already, and what
+/// is in the new ones. So nobody misses a dialog, or waits and looks for one.
+priv fn say_news(running: screen.Screen, except: str, said: str, with_controls: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    let news = running.news()?
+    let closed = shown(news.closed.filter { window => window.id != except })
+    if !closed.is_empty() { say(Closing { closed })? }
+    let opened = news.opened.filter { window => window.id != except }
+    if opened.is_empty() { return }
+    say(Opening { opened: shown(opened) })?
+    if !with_controls { return }
+    for window in opened {
+        // Omarchy's command lists a dialog itself when the press gave it the focus.
+        if !window.title.is_empty() && said.contains(window.title) { continue }
+        std.sys.Stdio.write_out(running.look_into(window.id)?)?
+    }
 }
 
 /// On a machine that only agents use, its browser is theirs.
@@ -172,21 +187,25 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             let .Some(same) = running.windows()?.find { other => other.id == id_of(name) } else { fail .Failed("The window closed.") }
             say_opened(running, same, .Some(before))?
         },
-        .Windows => say(Overview { workspaces: [number(workspace) for workspace in running.workspaces()?], windows: shown(running.windows()?) })?,
-        .Type { window, text } => match running.type_text(id_of(window), text)? {
-            .Whole => say(Note { note: "The text is in the window." })?,
-            .Untold => say(Note { note: "Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it." })?,
-            .Lacking => fail .Failed("Typed, but the window does not show all of the text. Look with `t1omarchy screen use $window screenshot` before you type it again."),
+        .Windows => {
+            running.settle_to_look(.None)?
+            let _ = running.news()?
+            say(Overview { workspaces: [number(workspace) for workspace in running.workspaces()?], windows: shown(running.windows()?) })?
+        },
+        .Type { window, text } => {
+            let arrival = running.type_text(id_of(window), text)?
+            running.settle(id_of(window))?
+            say_news(running, "", "", true)?
+            match arrival {
+                .Whole => say(Note { note: "The text is in the window." })?,
+                .Untold => say(Note { note: "Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it." })?,
+                .Lacking => fail .Failed("Typed, but the window does not show all of the text. Look with `t1omarchy screen use $window screenshot` before you type it again."),
+            }
         },
         .Key { window, shortcuts } => {
-            let keys = std.text.join([screen.named_shortcut(shortcut)? for shortcut in shortcuts], "")
-            let before = running.windows()?
-            running.press_keys(id_of(window), keys)?
-            // A dialog that they open is there by then, unless another program shows it.
-            running.wait_until_read(id_of(window))?
-            let after = running.windows()?
-            let changes = Changes { opened: shown(missing_from(before, after)), closed: shown(missing_from(after, before)) }
-            if !changes.opened.is_empty() || !changes.closed.is_empty() { say(changes)? }
+            running.press_all_keys(id_of(window), [screen.named_shortcut(shortcut)? for shortcut in shortcuts])?
+            running.settle(id_of(window))?
+            say_news(running, "", "", true)?
         },
         .Use { window, command } => {
             let options = command.clone()
@@ -194,7 +213,11 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             let .Some(verb) = screen.Verb.from_name(name) else {
                 fail .Refused("'$name' is not one of controls, read, press, screenshot, click, drag and scroll.")
             }
-            std.sys.Stdio.write_out(running.use_window(id_of(window), verb, options)?)?
+            let said = running.use_window(id_of(window), verb, options)?
+            std.sys.Stdio.write_out(said)?
+            let is_quiet = options.contains("--no-changes")
+            if is_quiet { running.settle(id_of(window))? }
+            say_news(running, "", said, !is_quiet)?
         },
         .Listen { seconds } => {
             let time = seconds ?? 10
@@ -206,11 +229,15 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
         .Claim { workspace } => say(Claimed { workspace: number(running.claim(workspace)?) })?,
         .Release { workspace } => running.release(workspace)?,
         .Move { window, workspace } => running.move_window(id_of(window), workspace)?,
-        .Close { window } => say(Note { note: if running.close(id_of(window))? {
-            "Closed."
-        } else {
-            "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it."
-        } })?,
+        .Close { window } => {
+            let is_closed = running.close(id_of(window))?
+            say(Note { note: if is_closed {
+                "Closed."
+            } else {
+                "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it."
+            } })?
+            say_news(running, id_of(window), "", true)?
+        },
         .Ask { message, wait } => say(Note { note: ask(running, message, wait)? })?,
         .Show { workspace } => running.show(workspace)?,
         .Hide => running.hide()?,
