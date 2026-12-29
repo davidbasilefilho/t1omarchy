@@ -145,6 +145,8 @@ Neither project has all of it:
 
 Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. Turning accessibility on before the browser opened was not enough. `t1omarchy setup interactive --add own-browser` puts the option into the file that the command of the default browser reads its options from, so no list of browsers is kept here. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
 
+T3 Code tells its agents to use a browser of its own, without the person's sign-ins, so they would not come to this one. The same choice turns that off through the setting of T3 Code, and `undo` brings back what was there. A session that is already open keeps that browser until it starts again.
+
 An agent in these apps acts as the person. That is why it is offered and never turned on by itself, and `t1omarchy screen browser` refuses until the person has chosen it.
 
 **The person never sees an empty screen.** It has no wallpaper, so without a window it would be a dark area on their desktop. So the window of the screen waits on a workspace that nobody sees and comes up only while the workspace that it shows has a window. Without one, the button and the shortcut say that nobody is there, and a person who is there goes back to their own workspaces.

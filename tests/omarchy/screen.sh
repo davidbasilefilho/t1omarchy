@@ -223,7 +223,9 @@ END
 vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or could not help it"
 
 echo "== an agent works in the person's own browser, which stays where it is"
+vm 'mkdir -p ~/.t3/userdata && echo "{\"kept\": 1}" >~/.t3/userdata/settings.json'
 vm './t1omarchy setup interactive --add own-browser --no-snapshot >/dev/null'
+[[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1,"enableAgentBrowserAccess":false}' ]] || fail "T3 Code still gives agents its own browser"
 vm "cat >~/agent/plays.html" <<'END'
 <!doctype html><title>Plays</title><script>onkeydown = () => { const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination); o.start() }</script>
 END
@@ -394,6 +396,7 @@ END
 vm 'cd ~/agent && ./claude walks' || fail "the shortcuts of the person did not move them in the screen"
 vm ./t1omarchy undo
 [[ $(on_bar) == *'"omarchy.workspaces"'* && $(on_bar) != *t1omarchy* ]] || fail "undo left the bar changed: $(on_bar)"
+[[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1}' ]] || fail "undo left the setting of T3 Code changed"
 
 echo "== the workspace of an agent is free when the agent ends"
 vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
