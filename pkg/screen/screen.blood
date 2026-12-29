@@ -271,17 +271,54 @@ priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Optio
     fail .Failed("'$name' ended without a window here. ${if said.trim().is_empty() { "It said nothing. If it was already open on the person's desktop, its window may have come up there." } else { "It said:\n${said.trim()}" }}")
 }
 
-/// How long a program may need to read the last keys. It loses them when it is closed before that.
-priv const READS: std.time.Duration = std.time.millis(50)
-
-/// Presses keys, as [[screen.shortcut]] gives them, in a window of the agent. The
-/// focus stays where it is.
-pub fn Screen.press_keys(screen: Screen, window: str, keys: str) needs { Desktop } fails { Error } {
-    screen.send_keys(window, keys)?
-    std.time.sleep(READS)
+/// Waits until the keys for a window can go to it.
+priv fn Screen.wait_for_focus(screen: Screen, window: str) needs { Desktop } fails { Error } {
+    let timer = std.time.Timer.start()
+    while ask(screen, "focus", [.Some(window.clone())])? == "wait" {
+        if timer.elapsed_ms() > TURN_MS { fail .Refused(BUSY) }
+        std.time.sleep(std.time.millis(5))
+    }
 }
 
-priv fn Screen.send_keys(screen: Screen, window: str, keys: str) needs { Desktop } fails { Error } {
+/// How long to wait for the keyboard and the pointer. A command of another agent may ask the person first.
+priv const TURN_MS: u64 = 30000
+priv const BUSY: str = "Another agent has been using the keyboard or the pointer of the screen for 30 seconds. Go on with something else, or try again later."
+
+/// Takes the keyboard and the pointer for a command of Omarchy that presses, types or points in a window, and gives
+/// the place of the window: from the left, from the top, its width and its height.
+priv fn Screen.take_turn(screen: Screen, window: str, follows_focus: bool) -> Vec<f64> needs { Desktop, std.sys.Fs } fails { Error } {
+    let owner = myself()?
+    let timer = std.time.Timer.start()
+    loop {
+        let place = ask(screen, "take", [.Some(window.clone()), .Some(owner.clone()), if follows_focus { .Some("yes") } else { .None }])?
+        if place != "wait" { return [std.num.parse_f64(part) ?? 0.0 for part in place.split("\t")] }
+        if timer.elapsed_ms() > TURN_MS { fail .Refused(BUSY) }
+        std.time.sleep(std.time.millis(5))
+    }
+}
+
+/// Fails when the person began to use the screen meanwhile, because the rules stopped the command then.
+priv fn Screen.give_turn(screen: Screen) needs { Desktop, std.sys.Fs } fails { Error } {
+    if ask(screen, "give", [.Some(myself()?)])? == "stopped" {
+        fail .Refused("The person began to use the screen, so this stopped before it was done. Try again when they stop, and look at the window first.")
+    }
+}
+
+/// The keys of a shortcut that an agent wrote. The screen presses nothing and says nothing when no key has the name,
+/// so `wtype` looks at the name first. It is given no screen, and presses nothing either.
+pub fn named_shortcut(combo: str) -> str needs { std.sys.Process } fails { Error } {
+    let keys = shortcut(combo)?
+    let parts = combo.split("+")
+    let key = parts.pop() ?? ""
+    if run(["wtype", "-k", key.clone()], ["WAYLAND_DISPLAY=none"])?.stderr.starts_with("Unknown key") {
+        fail .Refused("No key has the name '$key', so nothing was pressed.")
+    }
+    keys
+}
+
+/// Presses keys, as [[screen.shortcut]] gives them, in a window of the agent.
+pub fn Screen.press_keys(screen: Screen, window: str, keys: str) needs { Desktop } fails { Error } {
+    screen.wait_for_focus(window)?
     for _ in 0..200 {
         if ask(screen, "keys", [.Some(window.clone()), .Some(keys.clone())])? != "wait" { return }
         // Another agent writes on a keyboard of its own for a moment.
@@ -289,6 +326,15 @@ priv fn Screen.send_keys(screen: Screen, window: str, keys: str) needs { Desktop
     }
     fail .Failed("The keyboard was not free for two seconds.")
 }
+
+/// Waits until the program of a window has read its keys and done what they ask, for less than half a second,
+/// or three seconds when the disk holds it up.
+pub fn Screen.wait_until_read(screen: Screen, window: str) needs { Desktop } fails { Error } {
+    while screen.is_reading(window)? { std.time.sleep(std.time.millis(2)) }
+}
+
+/// Whether a window still has keys to read.
+priv fn Screen.is_reading(screen: Screen, window: str) -> bool needs { Desktop } fails { Error } { ask(screen, "is_reading", [.Some(window.clone())])? == "true" }
 
 /// Writes any text. `wtype` makes a keyboard with the letters of the text and would type to the focus, so it
 /// only waits, and the rules press the keys of its keyboard in the window. One keyboard counts at a time, so
@@ -314,6 +360,7 @@ exit 1"#
     // The last one counts. `hyprctl` still talks to the screen.
     if on_desktop { environment.append_move([line.clone() for line in desktop_environment(screen)? if line.starts_with("WAYLAND_DISPLAY=")]) }
     for part in parts(text) {
+        if !on_desktop { screen.wait_for_focus(window)? }
         let press = screen.call("keys", [.Some(window.clone()), .Some(part.keys.clone()), .Some("typist")])
         let answer = run(["bash", "-c", script.clone(), "wtype", std.path.join(folder()?, "typist"), part.letters.clone(), press], environment)?
         if understood(answer.stdout)? != "sent" { fail .Failed("The text could not be typed: ${answer.stderr.trim()}") }
@@ -331,24 +378,31 @@ pub enum Arrival {
     Untold,
 }
 
+/// How long the text of a window stays the same before it counts as all that it will show.
+priv const STILL_MS: u64 = 500
+
 /// Writes text with the keyboard and looks whether it is in the window afterwards.
 pub fn Screen.type_text(screen: Screen, window: str, text: str) -> Arrival needs { Machine } fails { Error } {
     let target = screen.target(window, true)?
     let lines = [without_spaces(line) for line in text.lines() if !line.trim().is_empty()]
     let before: Option<str> = if lines.is_empty() { .None } else { screen.text_of(window, target)? }
     // The person's keyboard may be of any country, and the one of the screen is a US keyboard.
-    if !target.is_on_desktop && strokes(text) is .Some(keys) { screen.send_keys(window, keys)? } else { screen.write_letters(window, target.is_on_desktop, text)? }
-    let .Some(old) = before else {
-        std.time.sleep(READS)
-        return .Untold
-    }
+    if !target.is_on_desktop && strokes(text) is .Some(keys) { screen.press_keys(window, keys)? } else { screen.write_letters(window, target.is_on_desktop, text)? }
+    let .Some(old) = before else { return .Untold }
     let earlier = without_spaces(old)
+    let last = earlier.clone()
     let timer = std.time.Timer.start()
-    while timer.elapsed_ms() < 3000 {
+    let still = std.time.Timer.start()
+    // A program that has read the keys and shows nothing new, as a calculator, will not show the text.
+    while still.elapsed_ms() < STILL_MS && timer.elapsed_ms() < 3000 {
         if screen.text_of(window, target)? is .Some(shown) {
             let now = without_spaces(shown)
             // The same text may have been there before.
             if (lines.all { line => times(now, line) > times(earlier, line) }) { return .Whole }
+            if now != last || screen.is_reading(window)? {
+                last = now
+                still = std.time.Timer.start()
+            }
         }
         std.time.sleep(std.time.millis(5))
     }
@@ -379,7 +433,7 @@ priv fn Screen.terminal_text(screen: Screen, window: str, target: Target) -> Opt
         if !std.sys.Fs.exists(path)? { return .None }
         // An empty file is written again only when the terminal has answered.
         std.sys.Fs.remove(path)?
-        screen.send_keys(window, shortcut(SHOW_TEXT)?)?
+        screen.press_keys(window, shortcut(SHOW_TEXT)?)?
         for _ in 0..250 {
             if std.sys.Fs.exists(path)? { return .Some(std.sys.Fs.read_text(path)?) }
             std.time.sleep(std.time.millis(1))
@@ -416,7 +470,9 @@ pub fn Screen.move_window(screen: Screen, window: str, workspace: str) needs { D
 
 /// Asks a window to close, and gives whether it did. A program with unsaved work may ask back instead.
 pub fn Screen.close(screen: Screen, window: str) -> bool needs { Desktop } fails { Error } {
-    let _ = ask(screen, "close", [.Some(window.clone())])?
+    // What runs in a terminal gets the last keys a moment after the terminal read them.
+    std.time.sleep(std.time.millis(50))
+    while ask(screen, "close", [.Some(window.clone())])? == "wait" { std.time.sleep(std.time.millis(5)) }
     for _ in 0..100 {
         if !(screen.windows()?.any { other => other.id == window }) { return true }
         std.time.sleep(std.time.millis(20))
@@ -458,41 +514,56 @@ pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<s
 /// Points at places in a window, for what has no name, such as a drawing. The places count from the top left of the
 /// window, as in its screenshot.
 priv fn Screen.use_pointer(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
-    let place = [try { std.num.parse_i64(part)? }.ok() ?? 0 for part in ask(screen, "point", [.Some(window.clone())])?.split("\t")]
-    if place.len() != 4 { fail .Failed("The screen did not say where window $window is.") }
-    // The first number of `scroll` says how far, and the rest come in pairs: from the left and from the top.
-    let skipped: u64 = if verb == .Scroll { 1 } else { 0 }
-    let words: Vec<str> = []
-    let numbers: u64 = 0
-    for option in options {
-        let .Some(number) = try { std.num.parse_i64(option)? }.ok() else {
-            words.push(option.clone())
-            continue
-        }
-        if !words.is_empty() && words[words.len() - 1] == "--steps" {
-            words.push(option.clone())
-            continue
-        }
-        if numbers < skipped {
-            words.push(option.clone())
-        } else {
-            let side = (numbers - skipped) % 2
-            if number < 0 || number >= place[side + 2] { fail .Refused("$number is outside of the window, which is ${place[2]} by ${place[3]}.") }
-            words.push("${place[side] + number}")
-        }
-        numbers += 1
-    }
-    // Without a place, `scroll` works where the pointer is, which may be another window.
-    if verb == .Scroll && numbers == 1 { words.append_move(["${place[0] + place[2] / 2}", "${place[1] + place[3] / 2}"]) }
-    let command: Vec<str> = ["flock", std.path.join(folder()?, "turn"), "omarchy", "agent", "computer", verb.name()]
-    command.append_move(words)
-    command.push("--foreground")
     let environment = screen.environment.clone()
     environment.push("OMARCHY_PATH=/usr/share/omarchy")
-    let answer = run(command, environment)?
-    let _ = ask(screen, "pointed", [])?
-    let _ = finished(answer, screen.target(window, false)?)?
+    let place = screen.take_turn(window, true)?
+    let answer = try {
+        let command: Vec<str> = ["omarchy", "agent", "computer", verb.name()]
+        command.append_move(on_screen(verb, options, place)?)
+        command.push("--foreground")
+        run(command, environment)?
+    }
+    screen.give_turn()?
+    let _ = finished(answer?, screen.target(window, false)?)?
     "Done. `t1omarchy screen use $window screenshot` shows what it did.\n"
+}
+
+/// A number without the end of a whole one, as in 3.0.
+priv fn plain(number: f64) -> str {
+    let text = "$number"
+    if text.ends_with(".0") { text[0..text.len() - 2].clone() } else { text }
+}
+
+/// The words of a pointer command with its places counted on the screen and not in the window. Omarchy takes every
+/// number for a place on the screen, so a word that is not understood must not get through.
+priv fn on_screen(verb: Verb, options: Vec<str>, place: Vec<f64>) -> Vec<str> fails { Error } {
+    let words: Vec<str> = []
+    let numbers: Vec<f64> = []
+    let takes_value = false
+    for option in options {
+        if takes_value || option == "--double" || option == "--horizontal" {
+            words.push(option.clone())
+            takes_value = false
+        } else if option == "--button" || option == "--steps" {
+            words.push(option.clone())
+            takes_value = true
+        } else {
+            numbers.push(std.num.parse_f64(option) catch { std.Malformed { .. } => fail .Refused("'$option' is not a number or an option of '${verb.name()}'.") })
+        }
+    }
+    // The first number of `scroll` says how far, and without a place it would work where the pointer is.
+    let first: Vec<str> = if verb == .Scroll && !numbers.is_empty() { [plain(numbers.remove(0) ?? 0.0)] } else { [] }
+    if verb == .Scroll && numbers.is_empty() { numbers = [place[2] / 2.0, place[3] / 2.0] }
+    let wanted: u64 = if verb == .Drag { 4 } else { 2 }
+    if numbers.len() != wanted || (verb == .Scroll && first.is_empty()) { fail .Refused("'${verb.name()}' takes other numbers: `t1omarchy screen use --help` shows them.") }
+    for index in 0..numbers.len() {
+        let side = index % 2
+        let number = numbers[index]
+        if !(number >= 0.0 && number < place[side + 2]) { fail .Refused("${plain(number)} is outside of the window, which is ${plain(place[2])} by ${plain(place[3])}.") }
+        first.push(plain(place[side] + number))
+    }
+    first.append_move(words)
+    first
 }
 
 /// Omarchy's command also gives advice for the next step with itself, which would lead to another desktop. So it names
@@ -528,7 +599,7 @@ priv fn finished(answer: std.sys.Output, target: Target) -> str fails { Error } 
 
 /// Presses in a window that nobody sees and that must not get the focus. Omarchy fills such a field only
 /// when the program takes the text directly, which browsers do not, so the keyboard writes it.
-priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options: Vec<str>) -> str needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
+priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options: Vec<str>) -> str needs { Machine } fails { Error } {
     let press = options.clone()
     let text: Option<str> = .None
     if (press.find_index { option => option == "--text" }) is .Some(place) {
@@ -548,7 +619,7 @@ priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options:
         if !focused.contains("focused") || focused.contains("secret") { fail .Failed("The field did not take the focus, so nothing was written. For another address, use `t1omarchy screen browser` and close this window.") }
         screen.press_keys(window, shortcut("ctrl+a")?)?
         if words.is_empty() { screen.press_keys(window, shortcut("BackSpace")?)? } else { screen.write_letters(window, true, words)? }
-        std.time.sleep(READS)
+        screen.wait_until_read(window)?
         finished(screen.look(target, .Controls, ["--role", "entry"])?, target)?
     } else {
         finished(answer, target)?
@@ -562,7 +633,7 @@ priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options:
 /// windows may have the same one.
 priv const SAME_TITLE: str = "and none is clearly"
 
-priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
+priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Machine } fails { Error } {
     let answer = screen.look_once(target, verb, options)?
     for _ in 0..40 {
         if !answer.stderr.contains(SAME_TITLE) && !answer.stdout.contains(SAME_TITLE) { break }
@@ -573,10 +644,8 @@ priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str
     answer
 }
 
-priv fn Screen.look_once(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
-    // Omarchy fills a field of a browser with the one keyboard that follows the focus, so agents take turns.
-    let command: Vec<str> = if verb == .Press && !target.is_on_desktop { ["flock", std.path.join(folder()?, "turn")] } else { [] }
-    command.append_move(["omarchy", "agent", "computer", verb.name()])
+priv fn Screen.look_once(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Machine } fails { Error } {
+    let command: Vec<str> = ["omarchy", "agent", "computer", verb.name()]
     command.append_cloned(options)
     // Its `--foreground` is the screen that the settings lead to: this one, or the desktop of the person.
     command.append_move(["--foreground", "--window", target.address.clone()])
@@ -584,7 +653,12 @@ priv fn Screen.look_once(screen: Screen, target: Target, verb: Verb, options: Ve
     environment.push("OMARCHY_PATH=/usr/share/omarchy")
     // Omarchy asks the person before some buttons, as one that buys, and the screen shows no notifications.
     if std.sys.Env.var_non_empty("DBUS_SESSION_BUS_ADDRESS") is .Some(bus) { environment.push("OMARCHY_AGENT_HOST_BUS=$bus") }
-    run(command, environment)?
+    if verb != .Press || target.is_on_desktop { return run(command, environment)? }
+    // It fills a field of a browser with a keyboard that follows the focus.
+    let _ = screen.take_turn(target.window, options.contains("--text"))?
+    let answer = try { run(command, environment)? }
+    screen.give_turn()?
+    answer?
 }
 
 /// What a program needs to reach the desktop of the person, as `KEY=VALUE`.

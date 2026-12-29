@@ -34,7 +34,7 @@ for n in {1..20}; do
   fi
 done
 touch ~/agent/$name.done
-[[ $name != stays ]] || sleep 60
+[[ $name != stays ]] || sleep 600
 END
 
 echo "== agents that start at once share one screen and never a window"
@@ -66,7 +66,7 @@ vm 'cd ~/agent && ./claude fails' || fail "an agent does not hear what happened"
 
 echo "== an agent points at what has no name, and saves with a shortcut, while the person's pointer stays"
 vm "cat >~/agent/spot.html" <<'END'
-<!doctype html><title>Spot</title><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script>
+<!doctype html><title>Spot</title><input aria-label=Field oninput="document.title = 'Typed ' + value.length"><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script>
 END
 vm "cat >~/agent/points" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
@@ -77,7 +77,7 @@ set -ex
 other=$(screen open omawrite ~/agent/other.md | cut -d' ' -f2)
 editor=$(screen open omawrite ~/agent/saved.md | cut -d' ' -f2)
 program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
-browser=$(screen open "$program" --user-data-dir="$HOME/agent/own" --no-first-run "file://$HOME/agent/spot.html" | cut -d' ' -f2)
+browser=$(screen open "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | cut -d' ' -f2)
 for n in {1..5}; do
   screen type "$editor" "José$n " &
   screen type "$other" "Ana$n " &
@@ -95,9 +95,19 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   pointer=$(hyprctl cursorpos)
   screen use "$browser" click 200 300
   becomes Left
+  # A browser tells what is on its page a moment after it shows it.
+  for _ in {1..50}; do screen use "$browser" controls | grep -q '"Field"' && break; sleep 0.1; done
+  screen use "$browser" controls
+  # Omarchy fills this field with a keyboard that writes wherever the focus is.
+  long=$(printf 'field%.0s' {1..60})
+  screen use "$browser" press Field --text "$long" --no-changes &
+  for n in {1..6}; do screen type "$other" "x"; done
+  wait $!
+  becomes "Typed 300"
   screen use "$browser" click 200 300 --button right
   becomes Right
-  ! screen use "$browser" click 200 30000
+  ! screen use "$browser" click 200 30000 || false
+  ! screen key "$other" Retrun || false
   [[ $(hyprctl cursorpos) == "$pointer" ]]
 fi
 screen close "$editor"
@@ -110,29 +120,64 @@ echo "== the person watches an agent that works, and can type when it asks"
 vm "cat >~/agent/watched" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
 screen() { ~/t1omarchy screen "$@"; }
-# A key of the person, who has the window of the screen in front.
+# Keys of the person, who has the window of the screen in front, held down together.
 press() {
-  local state screen
+  local screen key state=down
   screen=$(hyprctl -j clients | jq -r '.[] | select(.workspace.name == "special:t1omarchy") | .address')
-  for state in down up; do
-    hyprctl dispatch "hl.dsp.send_key_state({ mods = '', key = '$1', state = '$state', window = 'address:$screen' })" >/dev/null
+  for key in "$@" up $(printf '%s\n' "$@" | tac); do
+    [[ $key == up ]] && state=up && continue
+    hyprctl dispatch "hl.dsp.send_key_state({ mods = '', key = '$key', state = '$state', window = 'address:$screen' })" >/dev/null
   done
   sleep 0.3
 }
 set -e
 window=$(screen open foot sh -c "exec cat >~/agent/watched.txt" | cut -d' ' -f2)
+elsewhere=$(screen claim | cut -d' ' -f2)
+hidden=$(screen open --workspace "$elsewhere" foot sh -c "exec cat >~/agent/hidden.txt" | cut -d' ' -f2)
 screen type "$window" "agent" >/dev/null
 screen show
 press x
+press Shift_L x
 screen ask "Type a letter" >/dev/null
-press y
-! timeout 3 ~/t1omarchy screen type "$window" "too early"
+# The person starts to type while Omarchy fills a field for the agent, with a keyboard that follows the focus.
+program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
+browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | cut -d' ' -f2)
+if screen use "$browser" controls >/dev/null 2>&1; then
+  for _ in {1..50}; do screen use "$browser" controls | grep -q '"Field"' && break; sleep 0.1; done
+  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..2000})" --no-changes >~/agent/stopped 2>&1 &
+  for _ in {1..100}; do screen windows | grep -q Typed && break; sleep 0.05; done
+  press y
+  wait $! && { echo "the agent went on:"; cat ~/agent/stopped; exit 1; }
+  grep "The person began" ~/agent/stopped || { cat ~/agent/stopped; exit 1; }
+else
+  press y
+fi
+# What the agent does elsewhere takes no key of the person, not even the first one.
+for n in {1..8}; do screen type "$hidden" "$n" >/dev/null; done &
+sleep 0.2
+press Shift_L y
+wait $!
+! timeout 3 ~/t1omarchy screen type "$window" "too early" || false
 screen hide
+screen type "$hidden" "
+" >/dev/null
 # It waits until the person has stopped.
 screen type "$window" " again
 " >/dev/null
+typed="agentyY again"
+if screen use "$browser" controls >/dev/null 2>&1; then
+  # An agent points on another workspace, and the person still types where they are.
+  screen show
+  screen ask "Type another letter" >/dev/null
+  screen use "$browser" click 200 300 >/dev/null
+  press z
+  press Return
+  typed+=$'\nz'
+fi
 sleep 0.5
-[[ $(<~/agent/watched.txt) == "agenty again" ]] || { cat ~/agent/watched.txt; exit 1; }
+[[ $(<~/agent/watched.txt) == "$typed" && $(<~/agent/hidden.txt) == 12345678 ]] || { cat ~/agent/watched.txt ~/agent/hidden.txt; exit 1; }
+screen hide
+screen close "$browser" >/dev/null
 END
 vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or could not help it"
 
@@ -158,7 +203,7 @@ if screen use "$window" press City --text "São José"; then
   becomes "Form for São José"
   screen use "$window" press City
   screen type "$window" " II" | grep "is in the window"
-  ! screen use "$window" press Code --text secret
+  ! screen use "$window" press Code --text secret || false
 else
   screen use "$window" controls 2>&1 | grep "This version of Omarchy"
   screen type "$window" "São José II"
@@ -172,7 +217,7 @@ screen hide
 screen ask "Write the city" >/dev/null
 screen show
 [[ $(hyprctl -j activewindow | jq -r .title) == Form* ]]
-! timeout 3 ~/t1omarchy screen type "$window" wrong
+! timeout 3 ~/t1omarchy screen type "$window" wrong || false
 screen hide
 # The window belongs to the workspace, so another agent cannot use it.
 ~/agent/codex -c "~/t1omarchy screen type $window wrong; true" 2>&1 | grep "not on a workspace of yours"

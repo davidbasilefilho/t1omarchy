@@ -48,13 +48,20 @@ pub fn Screen.open_browser(screen: Screen, address: str, workspace: Option<str>)
     let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
     launch("systemd-run --user --scope --collect --quiet --unit=t1omarchy-quiet ${shell_word(program)} screen quiet", "{}")?
     screen.expect(browser, workspace)?
+    let opened = try { screen.open_expected(browser, address)? }
+    if opened.is_err() { let _ = ask(screen, "unexpect", [])? }
+    opened?
+}
+
+priv fn Screen.open_expected(screen: Screen, browser: Browser, address: str) -> Window needs { Machine } fails { Error } {
     launch("${browser.command} --new-window ${shell_word(address)}", "{}")?
-    for _ in 0..100 {
+    // A busy disk makes it slow, and once the rule has ended a late window would come up in front of the person.
+    for _ in 0..300 {
         let id = ask(screen, "expected", [])?
         if !id.is_empty() && (screen.windows()?.find { window => window.id == id }) is .Some(opened) { return opened.clone() }
         std.time.sleep(std.time.millis(100))
     }
-    fail .Failed("No new window of the person's browser came up in ten seconds.")
+    fail .Failed("No new window of the person's browser came up in 30 seconds.")
 }
 
 /// How many windows of the browser are on the desktop.
@@ -63,10 +70,10 @@ priv fn Screen.count_windows(screen: Screen, browser: Browser) -> u64 needs { De
 }
 
 /// Makes the next window of the browser one of the agent.
-priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) needs { Desktop } fails { Error } {
-    // Another agent may open one at the moment, which takes 10 seconds at most.
-    for _ in 0..120 {
-        match ask(screen, "expect", [workspace.clone(), .Some(browser.class.clone())])? {
+priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) needs { Desktop, std.sys.Fs } fails { Error } {
+    // Another agent may open one at the moment, which takes 30 seconds at most.
+    for _ in 0..320 {
+        match ask(screen, "expect", [workspace.clone(), .Some(browser.class.clone()), .Some(myself()?)])? {
             "open" => return,
             "closed" => fail .Failed("The person's browser did not stay open."),
             _ => {},
