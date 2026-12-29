@@ -39,8 +39,9 @@ expect_agent_sudo() {
   vm "~/agent/claude -c 'bash -c \"sudo -k -n true; exit \\\$?\"; exit \$?'" && answer=yes
   [[ $answer == "$1" ]] || fail "an agent may use sudo: $answer and not $1"
   # More often than the wrong passwords that lock an account.
-  vm 'for _ in {1..12}; do sudo -k -n true && exit 1; sudo -k -u root -n true && exit 1; done; true' 2>/dev/null ||
+  vm 'for _ in {1..12}; do sudo -k -n true && exit 1; sudo -k --user root -n true && exit 1; done; true' 2>/dev/null ||
     fail "sudo asks for no password"
+  [[ $(vm 'sudo -k -n true' 2>&1) == *"password is required"* ]] || fail "sudo -n does not say that it needs a password"
   vm 'echo wrong | sudo -k -S true' 2>/dev/null && fail "sudo takes a wrong password"
   vm 'echo omarchy | sudo -k -S true' 2>/dev/null || fail "sudo does not take the password"
 }

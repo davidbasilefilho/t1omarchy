@@ -99,7 +99,7 @@ One cost of the headless mode: a machine that unlocks its disk by itself no long
 
 ### sudo keeps its password
 
-t3os gives everything on the machine `sudo` without a password. t1omarchy gives it only to agents, in the same way on both kinds of machine: `sudo` looks at the programs that started it, and goes on without a question when one of them is an agent. A person's own terminal still asks, and so does any other program.
+t3os gives everything on the machine `sudo` without a password. t1omarchy gives it only to agents, in the same way on both kinds of machine: `sudo` looks at the programs that started it, and goes on without a question when one of them is an agent. A person's own terminal still asks, and so does any other program. The one exception is a terminal in which an agent just used `sudo`: `sudo` remembers a terminal for a few minutes, as it does after a password.
 
 - **The agent never holds a password.** The installer of Omarchy uses one password for the account, for root and for the disk, so an agent must never get it. A second password would be one more secret that can leak.
 - **Nothing of Omarchy changes.** `sudo` has a setting for the PAM service of one user, so t1omarchy adds its own files and `undo` removes them.

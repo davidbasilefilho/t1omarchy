@@ -21,6 +21,10 @@ expect headless ready "${added[@]}" temporary-files disk-unlock
 
 vm curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:3773/ || fail "T3 Code does not answer after the restart"
 expect_agent_sudo yes
+# As after a setup that was cut short.
+vm 'sudo mv /usr/local/lib/t1omarchy/agent-sudo /usr/local/lib/t1omarchy/away'
+vm 'echo omarchy | sudo -k -S true' 2>/dev/null || fail "sudo locks everyone out when a file is missing"
+vm 'sudo mv /usr/local/lib/t1omarchy/away /usr/local/lib/t1omarchy/agent-sudo'
 
 echo "== a second run has nothing to do"
 second=$(vm ./t1omarchy setup headless) || true
