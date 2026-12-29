@@ -232,6 +232,9 @@ local FOLLOW = [[
     stop()
     monitor = hl.get_active_monitor()
     t1omarchy.home = monitor.active_workspace.id
+    -- Omarchy puts a special workspace away when the one under it changes.
+    t1omarchy.hides = hl.get_config("binds.hide_special_on_workspace_change")
+    hl.config({ binds = { hide_special_on_workspace_change = false } })
     hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy"))
   end
   local name = monitor.name
@@ -250,6 +253,7 @@ local FOLLOW = [[
       hl.on("workspace.special_active", function(_, on)
         if not on or on.name ~= name or is_up(on) then return end
         stop()
+        hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
         focus(t1omarchy.home)
         tell("screen.left()")
       end),
