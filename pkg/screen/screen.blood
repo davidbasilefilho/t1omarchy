@@ -534,17 +534,13 @@ priv const ASKS_FIRST: str = "needs your confirmation"
 /// Presses such a button through accessibility, as Omarchy's command presses any other. The agent has the word of the
 /// person already, from the conversation, and a question on the desktop would wait where nobody may be.
 priv fn Screen.press_plainly(screen: Screen, target: Target, options: Vec<str>) -> str needs { Machine } fails { Error } {
-    let role = ""
-    let named = ""
-    let is_role = false
-    for word in options {
-        if is_role { role = word.clone() } else if !word.starts_with("--") { named = word.clone() }
-        is_role = word == "--role"
-    }
+    let words = options.clone()
+    let role = take_option(mut words, "--role")
+    let named = (words.find { word => !word.starts_with("--") }) ?? ""
     // The numbers are those of the last list, and a name may be new since then.
     let number: Option<u64> = try { std.num.parse_u64(named)? }
-    if number.is_none() || !role.is_empty() { let _ = finished(screen.look(target, .Controls, [])?, target)? }
-    let answer = run(["bash", "-c", PRESS_PLAINLY, "press", target.address.clone(), target.process.clone(), named, role], screen.environment_of(target)?)?
+    if number.is_none() || role.is_some() { let _ = finished(screen.look(target, .Controls, [])?, target)? }
+    let answer = run(["bash", "-c", PRESS_PLAINLY, "press", target.address.clone(), target.process.clone(), named, role ?? ""], screen.environment_of(target)?)?
     if answer.status != .Code(0) { fail .Failed(answer.stderr.trim().clone()) }
     "${answer.stdout.trim()}\n`t1omarchy screen use ${target.window} controls` shows what changed.\n"
 }
@@ -663,15 +659,18 @@ priv fn finished(answer: std.sys.Output, target: Target) -> str fails { Error } 
     fail .Failed(said)
 }
 
+/// Takes an option and its value out of the words of a command, and gives the value.
+priv fn take_option(mut words: Vec<str>, name: str) -> Option<str> {
+    let .Some(place) = words.find_index { word => word == name } else { return .None }
+    let _ = words.remove(place) ?? ""
+    .Some(words.remove(place) ?? "")
+}
+
 /// Presses in a window that nobody sees and that must not get the focus. Omarchy fills such a field only
 /// when the program takes the text directly, which browsers do not, so the keyboard writes it.
 priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options: Vec<str>) -> str needs { Machine } fails { Error } {
     let press = options.clone()
-    let text: Option<str> = .None
-    if (press.find_index { option => option == "--text" }) is .Some(place) {
-        let _ = press.remove(place) ?? ""
-        text = .Some(press.remove(place) ?? "")
-    }
+    let text = take_option(mut press, "--text")
     let enter = press.contains("--enter")
     press.retain { option => option != "--enter" }
     let direct = press.clone()
