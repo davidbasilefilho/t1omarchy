@@ -3,6 +3,9 @@
 
 vm() { $VM "$@"; }
 fail() { echo "FAILED: $*" >&2; exit 1; }
+# A command that fails on its own stops the test, and nobody would know which one.
+set -E
+trap 'echo "FAILED with $?: $BASH_COMMAND (${BASH_SOURCE[0]}:$LINENO)" >&2' ERR
 
 # expect <mode> <status> <id...>
 expect() {
