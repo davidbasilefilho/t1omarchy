@@ -158,7 +158,7 @@ An agent in these apps acts as the person. That is why it is offered and never t
 
 - The screens use the graphics driver that Omarchy already installed. Without a graphics card, Omarchy's agent desktop does not start today, and Omarchy Cloud draws with the processor, which is slower. NVIDIA has to be tried.
 - Agents take pictures straight from their own Hyprland. That does not go through PipeWire, so nobody is asked which screen to share. An app that shares its screen in a call would still ask, on the agent's screen.
-- Sound is not separate in Omarchy's agent desktop, so an app there can probably be heard on the person's speakers. The screen has a silent output of its own, which goes away with it. A window of the person's own browser still plays on their speakers.
+- Sound is not separate in Omarchy's agent desktop, so an app there can probably be heard on the person's speakers. The screen has a silent output of its own, which goes away with it. An agent that understands sound hears it with `t1omarchy screen listen`, which records what plays there. A window of the person's own browser still plays on their speakers.
 
 **What the trials showed.** An empty screen starts in about 2 seconds, takes about 100 MB and leaves the processor and the graphics card idle. With a browser and a terminal it takes about 480 MB, so the apps are most of it. An action by name takes 0.1 to 0.3 seconds on a computer in use. The person's focus and pointer never moved. One question is open: in one of four runs in the virtual machine, what a script typed without a pause on the person's screen came out different, and the cause is not known.
 
