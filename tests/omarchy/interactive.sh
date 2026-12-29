@@ -9,11 +9,11 @@ protections=(awake crash-restart t3-code)
 
 echo "== a new computer gets only what was chosen"
 choose '\033'
-expect interactive missing linger temporary-files claude-code codex
+expect interactive missing linger temporary-files agent-sudo claude-code codex
 # The first line is linger.
 choose x
 expect interactive ready linger
-expect interactive missing temporary-files claude-code codex
+expect interactive missing temporary-files agent-sudo claude-code codex
 expect headless missing "${protections[@]}"
 vm ./t1omarchy undo
 expect interactive missing linger
@@ -33,8 +33,9 @@ state() {
     ls /var/lib/systemd/linger'
 }
 before=$(state)
-vm ./t1omarchy setup interactive --add temporary-files,claude-code
-expect interactive ready claude-code codex linger
+vm ./t1omarchy setup interactive --add temporary-files,claude-code,agent-sudo
+expect_agent_sudo yes
+expect interactive ready agent-sudo claude-code codex linger
 expect headless missing "${protections[@]}"
 [[ $(vm systemctl is-enabled tmp.mount || true) == masked ]] || fail "/tmp stays in memory"
 vm ./t1omarchy undo
