@@ -3,7 +3,7 @@
 set -euo pipefail
 source "$(dirname "$0")/machine.sh"
 
-added=(awake crash-restart linger codex claude-code)
+added=(awake crash-restart linger codex claude-code t3-code)
 # The image is encrypted and has Passwordless Login on.
 expect headless ready omarchy disk-unlock ssh file-watchers browser-sandbox
 expect headless missing "${added[@]}" temporary-files
@@ -19,6 +19,7 @@ restart
 expect headless ready "${added[@]}" temporary-files disk-unlock
 [[ $(vm 'sudo snapper -c root --csvout list | wc -l') -gt 1 ]] || fail "there is no snapshot"
 
+vm curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:3773/ || fail "T3 Code does not answer after the restart"
 vm sudo -k -n true && fail "sudo asks for no password"
 
 echo "== a second run has nothing to do"

@@ -61,6 +61,8 @@ On a machine that only agents use, write `headless` in place of `interactive`, a
 
 `sudo` keeps its password in both modes. A headless machine unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
 
+T3 Code runs as a service on a headless machine and listens only on the machine itself. Add the machine over SSH in the T3 Code of your computer, or run `t3 up` there to choose who else may reach it.
+
 ## 🔧 Development
 
 The contributing rules are in [AGENTS.md](AGENTS.md), and what comes next and why is in [the proposal](docs/proposal.md). It is written in [Blood](https://blood-lang.org), and building it needs Clang 16 or newer.

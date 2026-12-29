@@ -161,6 +161,20 @@ pub fn all() -> Vec<Requirement> {
             })
         },
         Requirement {
+            id: "t3-code"
+            title: "T3 Code runs as a service"
+            why: "nobody can give work to the agents from another device"
+            // On a person's computer, the window of T3 Code runs a server of its own and refuses to start
+            // beside a service.
+            interactive: .Untouched
+            check: .Succeeds(["systemctl", "--user", "is-enabled", "t3code.service"])
+            // It listens only on the machine itself. Who may reach it is for the person to choose, with `t3 up`.
+            setup: .Some(Setup {
+                run: r"{ command -v t3 >/dev/null || curl -fsSL https://t3.codes/install.sh | sh; } && PATH=$HOME/.local/bin:$PATH t3 service install"
+                undo: r"PATH=$HOME/.local/bin:$PATH t3 service uninstall"
+            })
+        },
+        Requirement {
             id: "agent-screens"
             title: "Agents can open a screen without a monitor"
             why: "agents change apps that they never see"
