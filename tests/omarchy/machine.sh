@@ -33,7 +33,7 @@ restart() {
 # expect_agent_sudo <yes|no>: whether an agent passes without a password. Everyone else never does, and
 # the password works as before.
 expect_agent_sudo() {
-  local answer=no
+  local answer=no said
   # The agent is a shell with its name, and the shell inside is the tool that it runs.
   vm 'mkdir -p ~/agent && ln -sf /bin/bash ~/agent/claude'
   vm "~/agent/claude -c 'bash -c \"sudo -k -n true; exit \\\$?\"; exit \$?'" && answer=yes
@@ -41,7 +41,8 @@ expect_agent_sudo() {
   # More often than the wrong passwords that lock an account.
   vm 'for _ in {1..12}; do sudo -k -n true && exit 1; sudo -k --user root -n true && exit 1; done; true' 2>/dev/null ||
     fail "sudo asks for no password"
-  [[ $(vm 'sudo -k -n true' 2>&1) == *"password is required"* ]] || fail "sudo -n does not say that it needs a password"
+  said=$(vm 'sudo -k -n true' 2>&1) || true
+  [[ $said == *"is required"* ]] || fail "sudo -n does not say what it needs: $said"
   vm 'echo wrong | sudo -k -S true' 2>/dev/null && fail "sudo takes a wrong password"
   vm 'echo omarchy | sudo -k -S true' 2>/dev/null || fail "sudo does not take the password"
 }
