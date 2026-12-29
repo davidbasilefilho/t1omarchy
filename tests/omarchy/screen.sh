@@ -79,11 +79,11 @@ vm "cat >~/agent/links" <<'END'
 set -ex
 # What the desktop starts for an app, as its portal, takes the same way.
 ~/t1omarchy screen open foot sh -c 'xdg-open "https://example.org/one?a=1&b=]])"; gio open https://example.org/two
-  busctl --user call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.OpenURI OpenURI "ssa{sv}" "" https://example.org/three 0; sleep 60' >~/agent/heard
-for _ in {1..50}; do ~/t1omarchy screen windows >>~/agent/heard; grep -q /three ~/agent/heard && break; sleep 0.2; done
+  busctl --user call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.OpenURI OpenURI "ssa{sv}" "" https://example.org/three 0; $(command -v chromium || echo google-chrome-stable) https://example.org/five; sleep 60' >~/agent/heard
+for _ in {1..50}; do ~/t1omarchy screen windows >>~/agent/heard; grep -q /five ~/agent/heard && break; sleep 0.2; done
 cat ~/agent/heard
-for address in "one?a=1&b=]])" two three; do grep -F "https://example.org/$address" ~/agent/heard; done
-! pgrep -af "example.org/(one|two|three)" | grep -E "chrom" || exit 1
+for address in "one?a=1&b=]])" two three five; do grep -F "https://example.org/$address" ~/agent/heard; done
+! pgrep -af "example.org/(one|two|three|five)" | grep -E "chrom" || exit 1
 ~/t1omarchy screen close "$(~/agent/the <~/agent/heard)"
 END
 vm 'cd ~/agent && ./claude links' || fail "a link of an app did not reach the agent"
@@ -145,7 +145,10 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   fi
   screen type "$sheet" $'one\t\t\ttwo\n'
   screen use "$sheet" read | grep 'A1: one | D1: two'
-  { screen key "$sheet" ctrl+1; screen use "$sheet" screenshot; } | grep 'soffice,Format Cells'
+  # A slow machine needs seconds for the first dialog, and then a later command names it.
+  screen key "$sheet" ctrl+1 >~/agent/dialog
+  for _ in {1..20}; do grep -q 'soffice,Format Cells' ~/agent/dialog && break; sleep 0.3; screen use "$sheet" screenshot >>~/agent/dialog; done
+  grep -A1 '^opened' ~/agent/dialog | grep 'soffice,Format Cells'
   pkill soffice
 fi
 screen close "$editor"

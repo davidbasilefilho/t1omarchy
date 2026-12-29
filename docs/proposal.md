@@ -149,6 +149,8 @@ An agent in these apps acts as the person. That is why it is offered and never t
 
 **The person never sees an empty screen.** It has no wallpaper, so without a window it would be a dark area on their desktop. So the window of the screen waits on a workspace that nobody sees and comes up only while the workspace that it shows has a window. Without one, the button and the shortcut say that nobody is there, and a person who is there goes back to their own workspaces.
 
+**A link of an app goes to the agent.** Omarchy opens every link in the browser of the person, in front of them, also when an app on the screen of the agents asks for it. So the screen has its own `xdg-open` and stands before the commands of Omarchy that start the browser and its web apps, which GTK programs and the portal of the screen use too, and before the command of every installed browser, by all its names. Nothing opens, and the next answer tells the agent the address. A program that starts the browser by the full path of its file still reaches the person.
+
 **The question before a step that cannot be undone belongs in the conversation.** Omarchy's command asks on the desktop before it presses a button that buys, sends or deletes. That question ended by itself before the person saw it, came again when the page asked too, and never reached a person who was away. It also stopped only the agents that follow the rules, because a key on the same button passed. So `press` presses such a button through accessibility, as Omarchy's command presses the others. The skill tells the agent to do what the person asked for and to ask in the conversation about anything else that cannot be undone.
 
 **The same screen in both modes.** Only what is under it changes:

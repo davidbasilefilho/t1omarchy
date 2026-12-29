@@ -1200,6 +1200,16 @@ for property in IsEnabled ScreenReaderEnabled; do
 done
 cd "$XDG_RUNTIME_DIR/t1omarchy"
 rm -f text-*
+# A program may also start a browser itself. Every one that is installed says that it opens web pages. Of a command such
+# as `env` or `flatpak run`, the first word starts other programs too, so it is left alone.
+IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+for folder in "${folders[@]}"; do grep -ls '^MimeType=.*x-scheme-handler/https' "$folder"/applications/*.desktop; done | while read -r entry; do
+  read -r program options < <(sed -n 's/^Exec=//p' "$entry" | head -n1 | sed 's/ *\(%[a-zA-Z]\|@@u\?\)//g; s/"//g')
+  [[ ! " $options" =~ \ [^-\ ] ]] && program=$(command -v "$program") || continue
+  # It may have more than one name, as google-chrome and google-chrome-stable.
+  find -L /usr/bin /usr/local/bin ~/.local/bin -maxdepth 1 -samefile "$program" -printf '%f\n' 2>/dev/null
+  echo "${program##*/}"
+done | sort -u | while read -r name; do [[ -e bin/$name ]] || cp browser "bin/$name"; done
 chmod +x bin/*
 printf '%s\n' "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE" "WAYLAND_DISPLAY=$WAYLAND_DISPLAY" \
   "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >screen.new
@@ -1261,6 +1271,14 @@ elif [[ ! $1 =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]; then
   exec /usr/bin/xdg-open "$@"
 fi
 exec "${0%/*}/omarchy-launch-browser" "$1"
+"#
+
+/// Stands before the command of every browser. One with a profile of its own, as for a test, is not theirs.
+priv const BROWSER: str = r#"#!/bin/bash
+case " $* " in
+  *" --user-data-dir"* | *" --version "* | *" --help "*) exec "$(type -aP "${0##*/}" | grep -vxF "$0" | head -n1)" "$@" ;;
+esac
+exec "${0%/*}/omarchy-launch-browser" "$@"
 "#
 
 /// Stands before the commands of Omarchy that open the browser of the person and its web apps, which every way to

@@ -113,6 +113,7 @@ pub fn start() -> Screen needs { Machine } fails { Error } {
     write(home, "bin/xdg-open", XDG_OPEN)?
     write(home, "bin/omarchy-launch-browser", LINK)?
     write(home, "bin/omarchy-launch-webapp", LINK)?
+    write(home, "browser", BROWSER)?
     // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
     // keeps the memory of all apps from filling the machine, which has other work too, and at the end takes
     // along what they left. An app that is ended for its memory does not take the others with it.
