@@ -4,10 +4,10 @@ namespace requirements
 /// numbers, which it shows unchanged until the person enters the screen of the agents.
 priv fn bar_files() -> Vec<(str, str)> {
     [
-        ("manifest.json", bar_manifest()),
+        ("manifest.json", BAR_MANIFEST),
         ("i18n/en.json", r#"{ "enter": "Enter the screen of the agents", "leave": "Leave", "leaveHint": "Go back to your own workspaces", "waits": "An agent waits for you. Click to go there", "empty": "No agent uses the screen now" }"#),
         ("i18n/pt-BR.json", r#"{ "enter": "Entrar na tela dos agentes", "leave": "Sair", "leaveHint": "Voltar aos seus workspaces", "waits": "Um agente espera por você. Clique para ir até lá", "empty": "Nenhum agente está usando a tela agora" }"#),
-        ("Workspaces.qml", bar_widget()),
+        ("Workspaces.qml", BAR_WIDGET),
     ]
 }
 
@@ -39,8 +39,7 @@ omarchy-plugin-enable "$plugin"
     script
 }
 
-priv fn bar_manifest() -> str {
-    r#"{
+priv const BAR_MANIFEST: str = r#"{
   "schemaVersion": 1,
   "id": "t1omarchy.workspaces",
   "name": "Workspaces with the screen of the agents",
@@ -57,10 +56,8 @@ priv fn bar_manifest() -> str {
   },
   "omarchy": { "clonedFrom": "omarchy.workspaces" }
 }"#
-}
 
-priv fn bar_widget() -> str {
-    r#"import QtQuick
+priv const BAR_WIDGET: str = r#"import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
@@ -187,4 +184,3 @@ BarWidget {
     }
   }
 }"#
-}

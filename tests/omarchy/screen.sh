@@ -167,14 +167,17 @@ vm 'kill $(<~/agent/stays.pid); sleep 0.5'
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
 [[ $held != *"Another agent has"* ]] || fail "a workspace stays taken: $held"
 
-echo "== the person hears nothing of the screen"
+echo "== the person hears nothing of the screen, and an agent can record it"
 vm "cat >~/agent/plays" <<'END'
-~/t1omarchy screen open foot sh -c "for player in paplay pw-play; do ffmpeg -v error -y -f lavfi -i anullsrc -t 20 /tmp/\$player.wav; \$player /tmp/\$player.wav & done; wait" >/dev/null
+~/t1omarchy screen open foot sh -c "for player in paplay pw-play; do ffmpeg -v error -y -f lavfi -i sine -t 20 /tmp/\$player.wav; \$player /tmp/\$player.wav & done; wait" >/dev/null
 sink=$(pactl list short sinks | awk '$2 == "t1omarchy" { print $1 }')
-for _ in {1..50}; do [[ $(pactl list short sink-inputs | cut -f2 | grep -cx "$sink") == 2 ]] && exit; sleep 0.2; done
-pactl list short sinks; pactl list short sink-inputs; pactl get-default-sink; exit 1
+for _ in {1..50}; do [[ $(pactl list short sink-inputs | cut -f2 | grep -cx "$sink") == 2 ]] && break; sleep 0.2; done
+[[ $(pactl list short sink-inputs | cut -f2 | grep -cx "$sink") == 2 ]] || { pactl list short sinks; pactl list short sink-inputs; pactl get-default-sink; exit 1; }
+timeout -s INT 3 pw-record --target t1omarchy -P '{ stream.capture.sink=true }' /tmp/heard.wav
+heard=$(ffmpeg -i /tmp/heard.wav -af volumedetect -f null - 2>&1 | grep max_volume)
+[[ $heard == *max_volume* && $heard != *"-91.0 dB"* ]] || { echo "recorded: $heard"; exit 1; }
 END
-vm 'cd ~/agent && ./claude plays' || fail "the person hears an agent"
+vm 'cd ~/agent && ./claude plays' || fail "the person hears an agent, or an agent cannot"
 
 echo "== the screen ends without a crash notice"
 vm './t1omarchy screen stop; for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done

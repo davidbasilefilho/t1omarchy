@@ -87,8 +87,8 @@ priv fn describe_window(window: screen.Window) -> str {
     "window ${window.id} on workspace ${window.workspace}: ${window.program}, ${window.title}\n"
 }
 
-/// Does what an agent asks and gives what it prints.
-priv fn act(action: ScreenAction) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { screen.Error } {
+/// Does what an agent asks, and prints the answer when there is one.
+priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     let running = match action {
         .Open { .. } | .Browser { .. } | .Claim { .. } => screen.start()?,
         _ => match screen.find()? {
@@ -97,23 +97,22 @@ priv fn act(action: ScreenAction) -> str needs { std.sys.Clock, std.sys.Env, std
         },
     }
     match action {
-        .Open { workspace, command } => describe_window(running.open(command, workspace)?),
-        .Browser { workspace, address } => describe_window(running.open_browser(address, workspace)?),
+        .Open { workspace, command } => std.sys.Stdio.write_out(describe_window(running.open(command, workspace)?))?,
+        .Browser { workspace, address } => std.sys.Stdio.write_out(describe_window(running.open_browser(address, workspace)?))?,
         .Windows => {
             let workspaces = std.text.join(running.workspaces()?, ", ")
             let windows = [describe_window(window) for window in running.windows()?]
-            "Your workspaces: ${if workspaces.is_empty() { "none" } else { workspaces }}\n${std.text.join(windows, "")}"
+            std.sys.Stdio.write_out("Your workspaces: ${if workspaces.is_empty() { "none" } else { workspaces }}\n${std.text.join(windows, "")}")?
         },
-        .Type { window, text } => if running.type_text(window, text)? {
+        .Type { window, text } => std.sys.Stdio.write_out(if running.type_text(window, text)? {
             "The text is in the window.\n"
         } else {
             "Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it.\n"
-        },
+        })?,
         .Key { window, shortcuts } => {
             let keys = ""
             for shortcut in shortcuts { keys.push(screen.shortcut(shortcut)?) }
             running.press_keys(window, keys)?
-            ""
         },
         .Use { window, command } => {
             let options = command.clone()
@@ -121,38 +120,17 @@ priv fn act(action: ScreenAction) -> str needs { std.sys.Clock, std.sys.Env, std
             let .Some(verb) = screen.Verb.from_name(name) else {
                 fail .Refused("'$name' is not one of controls, read, press and screenshot.")
             }
-            running.use_window(window, verb, options)?
+            std.sys.Stdio.write_out(running.use_window(window, verb, options)?)?
         },
-        .Claim { workspace } => "Workspace ${running.claim(workspace)?} is yours.\n",
-        .Release { workspace } => {
-            running.release(workspace)?
-            ""
-        },
-        .Move { window, workspace } => {
-            running.move_window(window, workspace)?
-            ""
-        },
-        .Close { window } => {
-            running.close(window)?
-            ""
-        },
-        .Ask { message, wait } => ask(running, message, wait)?,
-        .Show { workspace } => {
-            running.show(workspace)?
-            ""
-        },
-        .Hide => {
-            running.hide()?
-            ""
-        },
-        .Toggle => {
-            if running.is_shown()? { running.hide()? } else { running.show(.None)? }
-            ""
-        },
-        .Stop => {
-            running.stop()?
-            ""
-        },
+        .Claim { workspace } => std.sys.Stdio.write_out("Workspace ${running.claim(workspace)?} is yours.\n")?,
+        .Release { workspace } => running.release(workspace)?,
+        .Move { window, workspace } => running.move_window(window, workspace)?,
+        .Close { window } => running.close(window)?,
+        .Ask { message, wait } => std.sys.Stdio.write_out(ask(running, message, wait)?)?,
+        .Show { workspace } => running.show(workspace)?,
+        .Hide => running.hide()?,
+        .Toggle => if running.is_shown()? { running.hide()? } else { running.show(.None)? },
+        .Stop => running.stop()?,
     }
 }
 
@@ -179,12 +157,12 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
 
 /// The exit code is 1 when the screen or the machine says no.
 priv fn use_screen(action: ScreenAction) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    let text = act(action) catch {
+    act(action) catch {
         screen.Error.Refused(why) | screen.Error.Failed(why) => {
             std.sys.Stdio.eprintln(why)
             return 1
         },
+        _ => ?,
     }
-    std.sys.Stdio.write_out(text)?
     0
 }
