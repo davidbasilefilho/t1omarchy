@@ -206,6 +206,18 @@ The tasks are ours: short ones in real apps and pages, where a script looks at t
 
 `tests/speed.sh` measures how long an action takes, where an agent waits for it.
 
+### What made it lighter
+
+The run before 0.3.0, with a window of a browser on the screen for the numbers at rest:
+
+| Trial | Result | Kept |
+| ----- | ------ | ---- |
+| Ask the person's desktop for its windows once a second for all workspaces, not once for each | At rest 0.5 % of a core instead of 3.4 % | Yes |
+| Write to the [socket of Hyprland](https://wiki.hypr.land/ipc/) instead of starting `hyprctl` up to four times | `windows` takes 1.2 ms instead of 11, and `key` 52 instead of 65 | Yes |
+| Look for a new window or a text more often, because a look is cheap now | A program and its first window take 380 ms instead of 556, and `type` 17 to 27 instead of 28 to 41 | Yes |
+
+Weighed and not tried: one process that stays would save about 1 ms for each command now, and could hang or know old things. `key` waits 50 ms for a program to read the keys, so that it can tell which windows opened. Working a window by names takes 32 ms, nearly all of it in Omarchy's own command.
+
 Not tried yet: a site with the person's sign-in, a page that keeps moving, and an NVIDIA card.
 
 ## Why Omarchy
