@@ -59,7 +59,7 @@ On a machine that only agents use, write `headless` in place of `interactive`, a
 
 - **Tested on the real thing.** Every change is set up, restarted and taken back on the stable and the development Omarchy before it merges.
 
-`sudo` keeps its password in both modes. A headless machine unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
+With `agent-sudo`, agents use `sudo` without the password and never learn it, while your own terminal still asks. A program that pretends to be an agent passes too, so on your own computer it is a choice. A headless machine unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
 
 T3 Code runs as a service on a headless machine and listens only on the machine itself. Add the machine over SSH in the T3 Code of your computer, or run `t3 up` there to choose who else may reach it.
 

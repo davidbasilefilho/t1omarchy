@@ -125,6 +125,18 @@ pub fn all() -> Vec<Requirement> {
             })
         },
         Requirement {
+            id: "agent-sudo"
+            title: "Agents use sudo without the password"
+            why: "an agent stops at a password that it must never get"
+            interactive: .Optional
+            check: .Succeeds(["test", "-x", "/usr/local/lib/t1omarchy/agent-sudo"])
+            setup: .Some(Setup {
+                run: let_agents_use_sudo()
+                // The rule goes first, because sudo refuses everyone when its PAM service has no file.
+                undo: r"sudo sh -c 'rm -f /etc/sudoers.d/t1omarchy && rm -rf /etc/pam.d/t1omarchy-sudo /usr/local/lib/t1omarchy'"
+            })
+        },
+        Requirement {
             id: "file-watchers"
             title: "Dev servers can watch enough files"
             why: "several dev servers at once run out of file watchers"
@@ -194,6 +206,55 @@ priv fn passwordless_login(argument: str) -> str {
 /// Omarchy asks for a password in a window when it has no terminal, and over SSH there is no window.
 /// `script` gives it a terminal.
 priv fn agent(name: str) -> str { "script -qec 'omarchy-install-ai-cli $name' /dev/null" }
+
+/// `sudo` asks PAM who may go on, and here PAM first runs a program that looks for an agent among the
+/// programs that started `sudo`. Everyone else types the password as before. The program is the last
+/// file, so the check finds it only when the rest is there.
+priv fn let_agents_use_sudo() -> str {
+    r#"set -e
+sudo install -m 644 /dev/stdin /etc/pam.d/t1omarchy-sudo <<'END'
+#%PAM-1.0
+auth     sufficient pam_exec.so quiet quiet_log seteuid /usr/local/lib/t1omarchy/agent-sudo
+auth     requisite  pam_exec.so quiet quiet_log seteuid /usr/local/lib/t1omarchy/agent-sudo --can-ask
+auth     include    sudo
+account  include    sudo
+session  include    sudo
+END
+sudo install -m 440 /dev/stdin /etc/sudoers.d/t1omarchy <<END
+Defaults:$(id -un) pam_service=t1omarchy-sudo, pam_login_service=t1omarchy-sudo, pam_askpass_service=t1omarchy-sudo, noninteractive_auth
+END
+sudo install -D -m 755 /dev/stdin /usr/local/lib/t1omarchy/agent-sudo <<'END'
+#!/bin/bash -p
+# PAM runs this for sudo and lets an agent go on without a password. It runs as root, so it uses
+# nothing but Bash itself.
+
+# `sudo -n` must not ask, and PAM would count each one as a wrong password and lock the account.
+if [[ ${1:-} == --can-ask ]]; then
+  mapfile -d '' -t words <"/proc/$PPID/cmdline"
+  value_follows='[ugpCDRTUhrt]' none_yet='[^-ugpCDRTUhrt]*'
+  for ((i = 1; i < ${#words[@]}; i++)); do
+    [[ ${words[i]} == -* ]] || break
+    [[ ${words[i]} != --non-interactive && ! ${words[i]} =~ ^-${none_yet}n ]] || exit 1
+    [[ ! ${words[i]} =~ ^-${none_yet}${value_follows}$ ]] || ((i++))
+  done
+  exit 0
+fi
+
+pid=$PPID
+while ((pid > 1)); do
+  read -r name <"/proc/$pid/comm" || exit 1
+  case $name in
+    # The names that Omarchy gives its agents.
+    agy|amp|claude|codex|copilot|crush|cursor-agent|devin|dsh|freebuff|grok|kilo|kimi|mcode|muse|omp|opencode|ori|pi|qwen) exit 0 ;;
+  esac
+  while read -r key value; do
+    [[ $key != PPid: ]] || break
+  done <"/proc/$pid/status" || exit 1
+  pid=$value
+done
+exit 1
+END"#
+}
 
 /// What a finished command printed, trimmed, and whether it ended with exit code zero.
 priv struct Finished { ok: bool, stdout: str }

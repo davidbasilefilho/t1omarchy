@@ -13,7 +13,7 @@ There are two modes, and both start in the same release because they share most 
 
 ## What makes t3os t3os
 
-t3os is an ordinary Ubuntu changed so that agents find what they need and nothing waits for a person. [Its own explanation](https://github.com/pingdotgg/t3os/blob/main/docs/why.md) lists the failures that it removes. Headless t1omarchy has to remove the same ones, but it keeps the password of `sudo`, [as explained below](#sudo-keeps-its-password):
+t3os is an ordinary Ubuntu changed so that agents find what they need and nothing waits for a person. [Its own explanation](https://github.com/pingdotgg/t3os/blob/main/docs/why.md) lists the failures that it removes. Headless t1omarchy has to remove the same ones, but only agents use `sudo` without a password, [as explained below](#sudo-keeps-its-password):
 
 - **Nothing asks for permission.** The border is around the machine, not around each command, so `sudo` has no password and agents can run with full access: they run commands without asking and without a sandbox. t3os does not set this itself. T3 Code starts new threads in its Full access mode, and Claude Code or Codex opened over SSH still ask. This is safe only on a machine without private things.
 - **Every agent has its own screen,** with its own mouse and keyboard, and tools to look, click and type. A person can watch and take over.
@@ -89,7 +89,7 @@ The difference is what the machine holds. A headless machine has nothing private
 | Restart after a kernel crash or a hang            | Yes       | No                                                         |
 | Work that goes on after logout                    | Yes       | Offered                                                    |
 | Reaching the machine over SSH                     | Yes       | Offered                                                    |
-| `sudo` without a password                         | No        | No                                                         |
+| `sudo` without a password, only for agents        | Yes       | Offered                                                    |
 | Agents with full access                           | If chosen | As the person already has it                               |
 | Disk that unlocks by itself                       | Yes       | No                                                         |
 
@@ -99,15 +99,13 @@ One cost of the headless mode: a machine that unlocks its disk by itself no long
 
 ### sudo keeps its password
 
-t3os gives agents `sudo` without a password. t1omarchy does not, in either mode, but an agent on a headless machine should not have to stop for it either.
+t3os gives everything on the machine `sudo` without a password. t1omarchy gives it only to agents, in the same way on both kinds of machine: `sudo` looks at the programs that started it, and goes on without a question when one of them is an agent. A person's own terminal still asks, and so does any other program.
 
-Handing over the password of the person is not an option: the installer of Omarchy uses one password for the account, for root and for the disk. So the agents of a headless machine get an account of their own, still to be made and tried:
+- **The agent never holds a password.** The installer of Omarchy uses one password for the account, for root and for the disk, so an agent must never get it. A second password would be one more secret that can leak.
+- **Nothing of Omarchy changes.** `sudo` has a setting for the PAM service of one user, so t1omarchy adds its own files and `undo` removes them.
+- **There is a trace and a way back.** `sudo` writes each command to the journal of the system, and a snapshot comes before the setup.
 
-- **A long random password,** different on each machine and never the one of the person or the disk. `sudo` gets it by itself when an agent runs it (`SUDO_ASKPASS`), so nothing asks and nobody types.
-- **A way back:** a snapshot before the first change of the system on a day.
-- **A trace:** `sudo` writes down each command, and a person can take the right away from this one account without touching their own.
-
-This stops mistakes, programs that only try whether `sudo` is open, and the loss of the disk password. It does not stop a program that runs as the agents and looks for the password, because what an agent can read, that program can read too. So it is only for a machine without private things. On a computer that a person uses, the agent asks, goes on with other work, and the person types the password where the agent cannot read it.
+This stops programs that only try whether `sudo` is open, and it keeps the password of the disk away from agents. It does not stop a program that pretends to be an agent or that starts one, because it runs as the same user. An agent that is tricked can change the whole system. On a computer with private things, an agent can already read the files of the person, and this adds the system to what it can change, so there it is a choice in the list.
 
 ## A screen for the agents
 
