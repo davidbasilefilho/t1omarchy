@@ -1,0 +1,70 @@
+namespace screen
+
+/// One key of a US keyboard with what is held down, as the rules of the screen take it: `SHIFT:a;`.
+priv fn stroke(modifiers: str, key: str) -> str { "$modifiers:$key;" }
+
+/// The names of the keys that write something other than a letter or a digit, each after its character
+/// and after the one that Shift gives.
+priv fn symbols() -> Vec<(str, str, str)> {
+    [
+        ("`", "~", "grave"), ("-", "_", "minus"), ("=", "+", "equal"), ("[", "{", "bracketleft"),
+        ("]", "}", "bracketright"), ("\\", "|", "backslash"), (";", ":", "semicolon"),
+        ("'", "\"", "apostrophe"), (",", "<", "comma"), (".", ">", "period"), ("/", "?", "slash"),
+        ("1", "!", "1"), ("2", "@", "2"), ("3", "#", "3"), ("4", "$$", "4"), ("5", "%", "5"),
+        ("6", "^", "6"), ("7", "&", "7"), ("8", "*", "8"), ("9", "(", "9"), ("0", ")", "0"),
+        (" ", " ", "space"), ("\n", "\n", "Return"), ("\t", "\t", "Tab"),
+    ]
+}
+
+priv fn stroke_of(character: str) -> Option<str> {
+    let byte = character.byte(0)
+    if character.len() == 1 && byte >= 'a' && byte <= 'z' { return .Some(stroke("", character)) }
+    if character.len() == 1 && byte >= 'A' && byte <= 'Z' { return .Some(stroke("SHIFT", character.lower())) }
+    for (plain, shifted, key) in symbols() {
+        if character == plain { return .Some(stroke("", key)) }
+        if character == shifted { return .Some(stroke("SHIFT", key)) }
+    }
+    .None
+}
+
+/// The keys that write `text`. The keyboard has no key for a letter with an accent.
+pub fn strokes(text: str) -> str fails { Error } {
+    let keys = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let end = at + 1
+        while !text.is_char_boundary(end) { end += 1 }
+        let character = text[at..end]
+        let .Some(key) = stroke_of(character) else {
+            fail .Refused("The keyboard has no key for '$character'. Fill the field by name with `use <window> press <field> --text`.")
+        }
+        keys.push(key)
+        at = end
+    }
+    keys
+}
+
+/// The keys of a shortcut, such as `ctrl+shift+t` or `Return`.
+pub fn shortcut(combo: str) -> str fails { Error } {
+    let parts = combo.split("+")
+    let key = parts.pop() ?? ""
+    let modifiers = [part.upper() for part in parts]
+    if !(modifiers.all { modifier => is_modifier(modifier) }) || !is_key(key) {
+        fail .Refused("'$combo' is not a shortcut. Write it as in ctrl+shift+t or Return.")
+    }
+    stroke(std.text.join(modifiers, " "), key)
+}
+
+priv fn is_modifier(name: str) -> bool {
+    match name {
+        "CTRL" | "SHIFT" | "ALT" | "SUPER" => true,
+        _ => false,
+    }
+}
+
+/// A key goes into a command of the screen, so it holds nothing but what a name of a key has.
+priv fn is_key(key: str) -> bool {
+    !key.is_empty() && std.bytes.of_str(key).all { byte =>
+        (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_'
+    }
+}

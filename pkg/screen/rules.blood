@@ -1,0 +1,228 @@
+namespace screen
+
+/// How many workspaces the screen has. Each has an output of its own, because Hyprland draws only
+/// workspaces that are shown.
+priv const WORKSPACES: u64 = 10
+
+/// The settings of the screen, a Hyprland inside a window of the person's session. They hold who has
+/// which workspace, because Hyprland runs one command at a time and keeps the values of its settings
+/// between commands: it looks and acts in one step, and no agent can come between.
+///
+/// An answer comes back as an error, the only text that `hyprctl eval` returns. `=` starts an answer and
+/// `!` a refusal.
+priv fn rules() -> str {
+    r#"hl.config({
+  animations = { enabled = false },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
+  -- The commands know where each character is on this keyboard.
+  input = { kb_layout = "us" },
+})
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1, bitdepth = 8 })
+
+local count = @WORKSPACES@
+for n = 1, count do
+  hl.workspace_rule({ workspace = tostring(n), monitor = "agent-" .. n, default = true, persistent = true })
+end
+
+local holders = {} -- the name of a workspace -> "<process>:<when it started>" of its agent
+
+local function answer(text) error("=" .. text, 0) end
+local function refuse(text) error("!" .. text, 0) end
+
+-- A process number comes back for another program, so the time it started counts too.
+local function alive(agent)
+  local process, started = agent:match("^(%d+):(%d+)$")
+  local file = process and io.open("/proc/" .. process .. "/stat")
+  if not file then return false end
+  local fields = {}
+  for field in file:read("a"):match(".*%)%s+(.*)"):gmatch("%S+") do fields[#fields + 1] = field end
+  file:close()
+  return fields[1] ~= "Z" and fields[20] == started
+end
+
+local function holder(workspace)
+  local agent = holders[workspace]
+  return agent and alive(agent) and agent or nil
+end
+
+local function first_of(agent)
+  for n = 1, count do
+    if holders[tostring(n)] == agent then return tostring(n) end
+  end
+end
+
+local function windows_on(workspace) return hl.get_workspace_windows(workspace) or {} end
+
+local function claim(agent, wanted)
+  if wanted then
+    if not (tonumber(wanted) and tonumber(wanted) >= 1 and tonumber(wanted) <= count) then
+      refuse("The workspaces are 1 to " .. count .. ".")
+    end
+    if holder(wanted) and holder(wanted) ~= agent then refuse("Another agent has workspace " .. wanted .. ".") end
+    holders[wanted] = agent
+    return wanted
+  end
+  for n = 1, count do
+    local workspace = tostring(n)
+    -- The windows of an agent that ended stay until somebody asks for their workspace by number.
+    if not holder(workspace) and #windows_on(workspace) == 0 then
+      holders[workspace] = agent
+      return workspace
+    end
+  end
+  refuse("No workspace is free.")
+end
+
+local function own(agent, id)
+  -- Not by address: Hyprland gives the address of a closed window to the next one.
+  local window = hl.get_window("stableid:" .. id)
+  if not window or not window.workspace then refuse("There is no window " .. id .. ".") end
+  if holder(window.workspace.name) ~= agent then refuse("Window " .. id .. " is not on a workspace of yours.") end
+  return window
+end
+
+screen = {}
+
+function screen.claim(agent, workspace) answer(claim(agent, workspace)) end
+
+function screen.release(agent, workspace)
+  if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours.") end
+  if #windows_on(workspace) > 0 then refuse("Workspace " .. workspace .. " still has windows. Close or move them first.") end
+  holders[workspace] = nil
+end
+
+function screen.windows(agent)
+  local lines = {}
+  for _, window in ipairs(hl.get_windows()) do
+    if window.workspace and holder(window.workspace.name) == agent then
+      lines[#lines + 1] = table.concat({ window.stable_id, window.workspace.name, window.class, (window.title:gsub("%c", " ")) }, "\t")
+    end
+  end
+  answer(table.concat(lines, "\n"))
+end
+
+function screen.workspaces(agent)
+  local held = {}
+  for n = 1, count do
+    if holder(tostring(n)) == agent then held[#held + 1] = tostring(n) end
+  end
+  answer(table.concat(held, "\n"))
+end
+
+function screen.open(agent, workspace, command)
+  if workspace then
+    if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours. Claim it first.") end
+  else
+    workspace = first_of(agent) or claim(agent)
+  end
+  hl.exec_cmd("T1OMARCHY_AGENT=" .. agent .. " T1OMARCHY_WORKSPACE=" .. workspace .. " exec " .. command, { workspace = workspace .. " silent" })
+  answer(workspace)
+end
+
+function screen.keys(agent, id, strokes)
+  own(agent, id)
+  for modifiers, key in strokes:gmatch("([^:;]*):([^;]+);") do
+    for _, state in ipairs({ "down", "up" }) do
+      hl.dispatch(hl.dsp.send_key_state({ mods = modifiers, key = key, state = state, window = "stableid:" .. id }))
+    end
+  end
+end
+
+function screen.move(agent, id, workspace)
+  own(agent, id)
+  if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours. Claim it first.") end
+  hl.dispatch(hl.dsp.window.move({ workspace = workspace, follow = false, window = "stableid:" .. id }))
+end
+
+function screen.close(agent, id)
+  own(agent, id)
+  hl.dispatch(hl.dsp.window.close({ window = "stableid:" .. id }))
+end
+
+function screen.address(agent, id) answer(own(agent, id).address) end
+
+local silent = {} -- windows that show their text to nobody, as terminals
+
+function screen.silent(agent, id) silent[own(agent, id).stable_id] = true end
+
+function screen.is_silent(agent, id) answer(silent[own(agent, id).stable_id] and "yes" or "no") end
+
+-- A dialog, or a window that a program opens later, would come up wherever the focus is. It belongs with
+-- the other windows of its program, or else where the agent started the program.
+hl.on("window.open", function(window)
+  if not window.pid or window.pid <= 0 then return end
+  local target
+  for _, other in ipairs(hl.get_windows()) do
+    if other.pid == window.pid and other.stable_id ~= window.stable_id and other.workspace then target = other.workspace.name end
+  end
+  if not target then
+    local file = io.open("/proc/" .. window.pid .. "/environ", "rb")
+    if not file then return end
+    local environment = "\0" .. file:read("a")
+    file:close()
+    local agent = environment:match("%zT1OMARCHY_AGENT=([%d:]+)%z")
+    local started_on = environment:match("%zT1OMARCHY_WORKSPACE=(%d+)%z")
+    if not agent then return end
+    target = holder(started_on) == agent and started_on or first_of(agent)
+  end
+  if target and window.workspace and window.workspace.name ~= target then
+    hl.dispatch(hl.dsp.window.move({ workspace = target, follow = false, window = "stableid:" .. window.stable_id }))
+  end
+end)
+
+-- The portal of the screen crashes when Hyprland goes away first, and the person would get a notice of it.
+-- Omarchy ends its own agent desktop the same way.
+local function finish()
+  os.execute([[p=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+    GetConnectionUnixProcessID s org.freedesktop.impl.portal.desktop.hyprland 2>/dev/null) || exit 0
+    p=${p#u }; kill "$p"; for _ in $(seq 20); do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done]])
+  hl.dispatch(hl.dsp.exit())
+end
+
+-- After the answer, which a screen that is gone cannot give.
+local function soon() hl.timer(finish, { type = "oneshot", timeout = 1 }) end
+
+function screen.stop(agent)
+  for _, other in pairs(holders) do
+    if other ~= agent and alive(other) then refuse("Another agent still uses the screen.") end
+  end
+  soon()
+end
+
+-- The person closed the window of the screen, so nobody could see it any more.
+hl.on("monitor.removed", function(monitor)
+  if monitor and monitor.name:match("^WAYLAND") then soon() end
+end)
+
+-- Ten minutes after the last agent ended, the screen ends too.
+local minutes = 0
+hl.timer(function()
+  minutes = minutes + 1
+  for _, agent in pairs(holders) do
+    if alive(agent) then minutes = 0 end
+  end
+  if minutes >= 10 then finish() end
+end, { type = "repeat", timeout = 60000 })
+
+hl.on("hyprland.start", function() hl.exec_cmd("exec bash \"$XDG_RUNTIME_DIR/t1omarchy/ready.sh\"") end)
+"#.replace("@WORKSPACES@", "$WORKSPACES")
+}
+
+/// Runs inside the screen when it starts. Accessibility is on before any app opens, because an app looks
+/// for it only once. The last line tells the commands that they can go on.
+priv fn ready() -> str {
+    r#"dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP
+for n in {1..@WORKSPACES@}; do hyprctl output create headless "agent-$n"; done
+/usr/lib/at-spi-bus-launcher --launch-immediately &
+until busctl --user --timeout=1 status org.a11y.Bus; do sleep 0.05; done
+/usr/lib/at-spi2-registryd &
+for property in IsEnabled ScreenReaderEnabled; do
+  busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status "$property" b true
+done
+cd "$XDG_RUNTIME_DIR/t1omarchy"
+printf '%s\n' "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE" "WAYLAND_DISPLAY=$WAYLAND_DISPLAY" \
+  "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >screen.new
+mv screen.new screen
+wait
+"#.replace("@WORKSPACES@", "$WORKSPACES")
+}

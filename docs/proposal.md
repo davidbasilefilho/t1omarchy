@@ -218,10 +218,10 @@ Each agent was in its own workspace and its own browser. What they share is the 
 It showed three things that the screen has to do:
 
 - **Know a window by its `stableId`, not by its address.** Hyprland gives the address of a closed window to the next one: 40 windows opened one after another had one address. An agent that remembers an address could type into the window of another one.
-- **Check that the text arrived before closing a window.** Both lost lines were typed about 20 ms before their window was closed.
+- **Check that the text arrived.** Both lost lines were typed about 20 ms before their window was closed. So `type` looks for the text in the window before it answers, and tells the agent when the window does not show it, as a terminal does not. An app knows nothing of the agent and confirms nothing itself, so looking is enough and a further step would add nothing.
 - **Fill in text with accents by name.** Keys are for the rest.
 
-The claims were files that the system unlocks when their program ends. Claims kept in Hyprland itself still have to be tried this way.
+The claims were files that the system unlocks when their program ends. `t1omarchy screen` keeps them in Hyprland itself, and `tests/omarchy/screen.sh` tries them with four agents at once.
 
 What the trials showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
 

@@ -208,6 +208,11 @@ priv fn passwordless_login(argument: str) -> str {
 /// `script` gives it a terminal.
 priv fn agent(name: str) -> str { "script -qec 'omarchy-install-ai-cli $name' /dev/null" }
 
+/// The programs that are agents, by the names that Omarchy gives them.
+pub fn agents() -> Vec<str> {
+    "agy amp claude codex copilot crush cursor-agent devin dsh freebuff grok kilo kimi mcode muse omp opencode ori pi qwen".split(" ")
+}
+
 /// `sudo` asks PAM who may go on, and here PAM first runs a program that looks for an agent among the
 /// programs that started `sudo`. Everyone else types the password as before, also when the program is
 /// missing, so a setup that was cut short locks nobody out. `false` ends `sudo -n` at once, where
@@ -264,8 +269,7 @@ pid=$PPID
 while ((pid > 1)); do
   read -r name <"/proc/$pid/comm" || exit 1
   case $name in
-    # The names that Omarchy gives its agents.
-    agy|amp|claude|codex|copilot|crush|cursor-agent|devin|dsh|freebuff|grok|kilo|kimi|mcode|muse|omp|opencode|ori|pi|qwen) exit 0 ;;
+    @AGENTS@) exit 0 ;;
   esac
   while read -r key value; do
     [[ $key != PPid: ]] || break
@@ -277,7 +281,7 @@ done
 exit 1
 END
 mv /usr/local/lib/t1omarchy/agent-sudo.new /usr/local/lib/t1omarchy/agent-sudo
-SETUP"#
+SETUP"#.replace("@AGENTS@", std.text.join(agents(), "|"))
 }
 
 /// What a finished command printed, trimmed, and whether it ended with exit code zero.
