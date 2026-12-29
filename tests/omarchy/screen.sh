@@ -34,7 +34,7 @@ for n in {1..20}; do
   fi
 done
 touch ~/agent/$name.done
-[[ $name != stays ]] || sleep 60
+[[ $name != stays ]] || sleep 600
 END
 
 echo "== agents that start at once share one screen and never a window"
