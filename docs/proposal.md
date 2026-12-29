@@ -190,7 +190,11 @@ The commands were Omarchy's own, and the browser was one that Omarchy's agent br
 | Both agents use the keyboard    | Without turns, one lost a line and one a field, because filling a field also uses the keyboard    |
 | A dialog, 0.1 s after it opened | The command said that it pressed OK, and the dialog stayed open. The rest of the page was not reached |
 
-Each agent was in its own workspace and its own browser. What they share is the one keyboard of the screen, so filling a field needs a turn like typing does, and a press has to check that it worked and try again. The names of the controls are in the language of the person, so nothing of ours may look for an English one.
+Each agent was in its own workspace and its own browser. What they share is the one keyboard of the screen, which went to the window in front.
+
+**Keys can go to one window instead.** Hyprland can send a key to a window without giving it the focus (`send_key_state`). Two agents typed 121 keys each at the same time in two terminals, in under a second, and nothing was lost or moved. So this is how the screen types, and nobody waits for a turn. Still to be tried are fields of a page, accents and the pointer. Filling a field through accessibility, without any key, is not possible in Helium. A press also has to check that it worked and try again, and the names of the controls are in the language of the person, so nothing of ours may look for an English one.
+
+**The person's own browser works.** On the same computer, Helium was opened again with `--force-renderer-accessibility`. A new window of it, with the person's profile, opened on a hidden workspace of their desktop, and its list and buttons were used by name there while the person stayed where they were. What failed is the search for the window: Omarchy's commands find it by its title, and lose it when the title changes and the browser has a second window. Ours have to remember the window itself.
 
 What the trials showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
 
@@ -211,7 +215,7 @@ The tasks are ours: short ones in real apps and pages, where a script looks at t
 
 The speed of the code itself is measured where a person or an agent waits for it, which today is nowhere: the program starts other commands and ends. The screen changes that, so 0.3.0 brings a `blood bench` for the time of an action.
 
-Not tried yet: the person's sign-ins, an app that is already open, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
+Not tried yet: a site with the person's sign-in, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
 
 ## Why Omarchy
 
