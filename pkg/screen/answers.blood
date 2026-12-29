@@ -1,0 +1,94 @@
+namespace screen
+
+/// A button, a field or another control, as Omarchy's command writes it in one line:
+/// `14 entry "City" = "Rio" [focused editable] in "Address"`.
+@derive(Eq, Show)
+priv struct Control { number: str, role: str, name: str, value: str, states: str, place: str }
+
+priv fn read_control(line: str) -> Option<Control> {
+    let start = line.find(" \"") catch { NotFound => return .None }
+    let before = line[0..start].clone()
+    let words = before.split(" ")
+    let number = words.remove(0) ?? ""
+    if words.is_empty() || (try { std.num.parse_u64(number)? }.ok()).is_none() { return .None }
+    let (name, rest) = unquoted(line[start + 1..line.len()].clone())
+    let control = Control { number, role: std.text.join(words, " "), name, value: "", states: "", place: "" }
+    if rest.starts_with(" = \"") {
+        let (value, after) = unquoted(rest[3..rest.len()].clone())
+        control.value = value
+        rest = after
+    }
+    if rest.starts_with(" [") {
+        let end = rest.find("]") catch { NotFound => return .None }
+        control.states = rest[2..end].clone()
+        rest = rest[end + 1..rest.len()].clone()
+    }
+    if rest.starts_with(" in \"") { control.place = unquoted(rest[4..rest.len()].clone()).0 }
+    .Some(control)
+}
+
+/// The text in the quotes that `text` starts with, and what comes after them.
+priv fn unquoted(text: str) -> (str, str) {
+    let end: u64 = 1
+    while end < text.len() && text.byte(end) != '"' { end += if text.byte(end) == '\\' { 2 } else { 1 } }
+    if end >= text.len() { return (text.clone(), "") }
+    let words = text[0..end + 1]
+    let read: Option<str> = try { std.json.decode<str>(words)? }.ok()
+    (read ?? text[1..end].clone(), text[end + 1..text.len()].clone())
+}
+
+/// JSON as TOON, in which agents read every answer.
+pub fn toon_of(json: str) -> str { "${toon.encode(toon.Value.from_json(json) ?? .Null)}\n" }
+
+/// What Omarchy's command said, as TOON: the title of the window, its controls as a table that leaves out what none
+/// of them has, and every other line as a note.
+priv fn in_toon(text: str) -> str {
+    let answer: Map<str, toon.Value> = Map.new()
+    let controls: Vec<Control> = []
+    let notes: Vec<toon.Value> = []
+    for line in text.lines() {
+        if read_control(line) is .Some(control) {
+            controls.push(control)
+        } else if title_of(line) is .Some((title, news)) {
+            answer.insert("title", .Text(title))
+            if !news.is_empty() { notes.push(.Text(news)) }
+        } else if line.starts_with("/") && (try { line.find(" ")? }.ok()) is .Some(end) {
+            answer.insert("image", .Text(line[0..end].clone()))
+            notes.push(.Text(line[end + 1..line.len()].clone()))
+        } else if !line.trim().is_empty() {
+            notes.push(.Text(line.replace("\"", "'")))
+        }
+    }
+    if !controls.is_empty() { answer.insert("controls", table(controls)) }
+    if !notes.is_empty() { answer.insert("notes", .Array(notes)) }
+    "${toon.encode(.Object(answer))}\n"
+}
+
+/// The title in a line such as `now chromium "Example": 2 new or changed`, and the rest of the line.
+priv fn title_of(line: str) -> Option<(str, str)> {
+    let start = line.find(" \"") catch { NotFound => return .None }
+    let before = line[0..start].clone()
+    let words = before.split(" ")
+    if words.len() > 2 || (words.len() == 2 && words[0] != "now") || words[0].ends_with(":") { return .None }
+    let (title, rest) = unquoted(line[start + 1..line.len()].clone())
+    if !rest.is_empty() && !rest.starts_with(":") { return .None }
+    .Some((title, rest.replace(":", "").trim().clone()))
+}
+
+priv fn table(controls: Vec<Control>) -> toon.Value {
+    let has_value = controls.any { control => !control.value.is_empty() }
+    let has_states = controls.any { control => !control.states.is_empty() }
+    let has_place = controls.any { control => !control.place.is_empty() }
+    let rows: Vec<toon.Value> = []
+    for control in controls {
+        let row: Map<str, toon.Value> = Map.new()
+        row.insert("n", .Number(std.num.parse_f64(control.number) ?? 0.0))
+        row.insert("role", .Text(control.role.clone()))
+        row.insert("name", .Text(control.name.clone()))
+        if has_value { row.insert("value", .Text(control.value.clone())) }
+        if has_states { row.insert("states", .Text(control.states.clone())) }
+        if has_place { row.insert("in", .Text(control.place.clone())) }
+        rows.push(.Object(row))
+    }
+    .Array(rows)
+}

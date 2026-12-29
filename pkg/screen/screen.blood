@@ -507,8 +507,36 @@ priv fn Verb.name(verb: Verb) -> str {
     }
 }
 
-/// Works a window of the agent by names or with the pointer, and gives what Omarchy's command printed.
+/// Works a window of the agent by names or with the pointer, and gives what Omarchy's command printed as TOON.
 pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
+    let said = screen.work(window, verb, options)?
+    if verb == .Read { toon_of(std.json.encode(Shown { text: said.trim().clone() })) } else { in_toon(said) }
+}
+
+@derive(std.Json)
+priv struct Shown { text: str }
+
+/// The controls of a window that just opened, as TOON with its title, once they stay the same. Nothing for a window
+/// that has none to tell, as a terminal.
+pub fn Screen.first_look(screen: Screen, window: str) -> str needs { Machine } fails { Error } {
+    let target = screen.target(window, false)?
+    let text = std.path.join(folder()?, "text-${target.process}")
+    if std.sys.Fs.exists(text) catch { std.sys.IoError { .. } => false } { return "" }
+    let last = ""
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < 3000 {
+        let answer = screen.look_once(target, .Controls, [])?
+        // A hidden window tells its title late, and for one that keeps the title of another nobody should wait here.
+        if answer.stderr.contains(SAME_TITLE) && timer.elapsed_ms() < 500 { continue }
+        // A page that still loads has the controls of the browser alone at first.
+        if answer.status != .Code(0) || answer.stdout == last { break }
+        last = answer.stdout.clone()
+        std.time.sleep(std.time.millis(150))
+    }
+    if last.is_empty() { "" } else { in_toon(as_here(last, target)) }
+}
+
+priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
     if (options.any { option => option.starts_with("--window") }) { fail .Refused("The window is the one before '${verb.name()}'.") }
     if verb == .Click || verb == .Drag || verb == .Scroll { return screen.use_pointer(window, verb, options)? }
     let target = screen.target(window, verb == .Press)?
@@ -542,7 +570,10 @@ priv fn Screen.press_plainly(screen: Screen, target: Target, options: Vec<str>) 
     if number.is_none() || role.is_some() { let _ = finished(screen.look(target, .Controls, [])?, target)? }
     let answer = run(["bash", "-c", PRESS_PLAINLY, "press", target.address.clone(), target.process.clone(), named, role ?? ""], screen.environment_of(target)?)?
     if answer.status != .Code(0) { fail .Failed(answer.stderr.trim().clone()) }
-    "${answer.stdout.trim()}\n`t1omarchy screen use ${target.window} controls` shows what changed.\n"
+    // What the button did takes a moment, and it may also close the window.
+    std.time.sleep(std.time.millis(300))
+    let after = screen.look(target, .Controls, [])?
+    "${answer.stdout.trim()}\n${if after.status == .Code(0) { as_here(after.stdout, target) } else { "" }}\n"
 }
 
 /// Finds a control by its number or name in the list that Omarchy's command keeps, follows its place in the tree of

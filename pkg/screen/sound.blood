@@ -1,21 +1,78 @@
 namespace screen
 
-/// Records what the programs on the screen play, which the person does not hear, and gives the path of the
-/// recording. `.None` when nothing sounded. The sound of all agents comes together in it.
-pub fn Screen.listen(screen: Screen, seconds: u64) -> Option<str> needs { std.sys.Env, std.sys.Process } fails { Error } {
+/// The sound of an agent's windows, in a file.
+pub struct Heard {
+    pub path: str,
+    /// Another agent has a window of the same browser, which plays all its windows as one program.
+    pub is_shared: bool,
+}
+
+/// Records what the windows of the agent play, which the person does not hear. `.None` when nothing sounded.
+pub fn Screen.listen(screen: Screen, seconds: u64) -> Option<Heard> needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
     if seconds == 0 || seconds > 300 { fail .Refused("Listen for 1 to 300 seconds.") }
-    // Silence is nothing but zeros after the head of the file. Recordings take memory, so old ones go.
-    // Without its target, PipeWire would record what the person hears. When the target is the only output,
-    // it would forget the name and follow the default one, unless it may not move the recording.
-    let script = r#"pactl list short sinks | cut -f2 | grep -qx t1omarchy || { echo "the silent output of the screen is gone" >&2; exit 1; }
-find "$1" -name 'sound-*.wav' -mmin +60 -delete
-file=$(mktemp "$1/sound-XXXXXX.wav") || exit
-timeout -s INT "$2" pw-record --target t1omarchy -P '{ stream.capture.sink=true node.dont-fallback=true node.dont-move=true }' --format s16 "$file"
+    let browsers = [line.split("\t") for line in ask(screen, "browsers", [])?.lines()]
+    let processes = std.text.join([browser[0].clone() for browser in browsers], " ")
+    let answer = run(["bash", "-c", LISTEN, "listen", folder()?, "$seconds", screen.agent.clone(), processes], screen.environment)?
+    if answer.status != .Code(0) { fail .Failed("The sound could not be recorded: ${answer.stderr.trim()}") }
+    let path = answer.stdout.trim()
+    if path.is_empty() { return .None }
+    .Some(Heard { path: path.clone(), is_shared: browsers.any { browser => browser.contains("shared") } })
+}
+
+/// Records from an output of its own, which gets what the programs of one agent play beside where it goes already.
+/// A program that the agent started carries its name, and the browser of the person is known by its process. Its sound
+/// counts only once it goes to the silent output, because until then it may be the person's.
+priv const LISTEN: str = r#"folder=$1 seconds=$2 agent=$3 browsers=" $4 " own=t1omarchy-listen-$$
+pactl list short sinks | cut -f2 | grep -qx t1omarchy || { echo "the silent output of the screen is gone" >&2; exit 1; }
+# Recordings take memory, so old ones go, and so does the output of a command that was cut short.
+find "$folder" -name 'sound-*.wav' -mmin +60 -delete
+pactl list short modules | sed -n 's/^\([0-9]*\)\t.*sink_name=t1omarchy-listen-\([0-9]*\).*/\1 \2/p' | while read -r module process; do
+  [[ -e /proc/$process ]] || pactl unload-module "$module"
+done
+module=$(pactl load-module module-null-sink sink_name=$own sink_properties="node.description=Agents priority.session=0") || exit
+trap 'pactl unload-module $module; kill $(jobs -p) 2>/dev/null' EXIT
+
+belongs() {
+  local parent
+  tr '\0' '\n' <"/proc/$1/environ" | grep -qxF "T1OMARCHY_AGENT=$agent" && return
+  parent=$(sed 's/.*) //' "/proc/$1/stat" | cut -d' ' -f2)
+  [[ $2 == true && ($browsers == *" $1 "* || $browsers == *" $parent "*) ]]
+} 2>/dev/null
+# A sound that plays already counts too.
+connect() {
+  local stream process silent
+  while read -r sink stream process silent; do
+    belongs "$process" "$silent" && pw-link "$stream" "$sink" 2>/dev/null
+  done < <(pw-dump | jq -r --arg own "$own" '
+    (map({ key: "\(.id)", value: .info.props? }) | from_entries) as $props
+    | (first(.[] | select(.info.props?["node.name"] == $own)).id) as $sink
+    | [.[] | select(.type == "PipeWire:Interface:Link").info | [."output-node-id", ."input-node-id"]] as $links
+    | .[] | select(.info.props?["media.class"] == "Stream/Output/Audio") | .id as $id | .info.props as $node
+    | select($links | index([[$id, $sink]]) | not)
+    | ($props["\($node["client.id"])"] // {}) as $client
+    | [$sink, $id, ($node["application.process.id"] // $client["application.process.id"] // $client["pipewire.sec.pid"]),
+       ($links | any(.[0] == $id and $props["\(.[1])"]["node.name"] == "t1omarchy"))] | join(" ")')
+}
+follow() {
+  connect
+  # After an event it looks a few times more, because the sound of a browser goes to the silent output a moment later.
+  local more=0
+  pactl subscribe | while true; do
+    if read -r -t "$( ((more > 0)) && echo 0.15 || echo 5)" event; then
+      [[ $event == *"'new' on sink-input"* ]] || continue
+      more=8
+    elif (($? <= 128)); then break
+    elif ((more == 0)); then continue
+    fi
+    more=$((more - 1))
+    connect
+  done
+}
+follow &
+file=$(mktemp "$folder/sound-XXXXXX.wav") || exit
+# Without its target, PipeWire would record what the person hears. When the target is the only output,
+# it would forget the name and follow the default one, unless it may not move the recording.
+timeout -s INT "$seconds" pw-record --target $own -P '{ stream.capture.sink=true node.dont-fallback=true node.dont-move=true }' --format s16 "$file"
 # Without a single piece of sound, not even silence, something went wrong, and PipeWire has said what.
 [[ $(stat -c %s "$file") -gt 4096 ]] || { rm "$file"; exit 1; }
 if [[ $(tail -c +4097 "$file" | tr -d '\0' | head -c1 | wc -c) == 0 ]]; then rm "$file"; else echo "$file"; fi"#
-    let answer = run(["bash", "-c", script, "listen", folder()?, "$seconds"], screen.environment)?
-    if answer.status != .Code(0) { fail .Failed("The sound could not be recorded: ${answer.stderr.trim()}") }
-    let path = answer.stdout.trim()
-    if path.is_empty() { .None } else { .Some(path.clone()) }
-}

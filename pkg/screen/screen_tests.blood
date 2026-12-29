@@ -52,3 +52,19 @@ test "a place in a window becomes one on the screen, and no other number gets th
         assert (try { on_screen(.Click, wrong.split(" "), window)? }).is_err()
     }
 }
+
+test "what Omarchy's command says becomes a table without the columns that nothing has" {
+    let said = r#"pressed button "Go" [focused] via action:press
+now chromium "Form \"2\"": 2 new or changed, 1 gone
+14 entry "City, state" = "Rio" [focused editable]
+15 check box "Tick"
+gone: button "Old"
+"#
+    assert in_toon(said) == r#"title: "Form \"2\""
+controls[2]{n,role,name,value,states}:
+  14,entry,"City, state",Rio,focused editable
+  15,check box,Tick,"",""
+notes[3]: "pressed button 'Go' [focused] via action:press","2 new or changed, 1 gone","gone: button 'Old'"
+"#
+    assert in_toon("/run/shot.png 10x20 (scale 1)\n") == "image: /run/shot.png\nnotes[1]: 10x20 (scale 1)\n"
+}

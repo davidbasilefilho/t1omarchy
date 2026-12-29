@@ -680,6 +680,21 @@ function screen.tabs()
   ]]))
 end
 
+-- The browsers in which the agent has a window, by their process, and whether another agent has one in it too.
+function screen.browsers(agent)
+  local found = {}
+  for id, window in pairs(describe_guests()) do
+    local browser = found[window.pid] or {}
+    browser[holder(guests[id]) == agent and "own" or "shared"] = true
+    found[window.pid] = browser
+  end
+  local lines = {}
+  for pid, browser in pairs(found) do
+    if browser.own then lines[#lines + 1] = pid .. "\t" .. (browser.shared and "shared" or "own") end
+  end
+  answer(table.concat(lines, "\n"))
+end
+
 -- What a program needs to reach the desktop of the person.
 function screen.desktop()
   answer(desktop(GUESTS .. [[
