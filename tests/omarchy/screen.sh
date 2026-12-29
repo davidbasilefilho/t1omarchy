@@ -290,35 +290,36 @@ under() { hyprctl -j monitors | jq -r '.[0].activeWorkspace.name'; }
 bar() { sleep 0.5; jq -r "$1" "$XDG_RUNTIME_DIR/t1omarchy-bar.json"; }
 # A key goes through the shortcuts here, not to a window. This keyboard has its keys in other places.
 export WAYLAND_DISPLAY=$(hyprctl instances -j | jq -r --arg it "$HYPRLAND_INSTANCE_SIGNATURE" '.[] | select(.instance == $it) | .wl_socket')
+# Takes over what the agents before left, and walks on two in a row with an empty one after them.
+free=" "
+for n in {1..10}; do screen claim "$n" >/dev/null 2>&1 && free+="$n "; done
+for window in $(screen windows | sed -n 's/^window \([^ ]*\) .*/\1/p'); do screen close "$window"; done
+for n in {1..8}; do [[ $free == *" $n $((n + 1)) $((n + 2)) "* ]] && break; done
 hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
-  hl.bind("ALT + 3", hl.dsp.focus({ workspace = "9" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
+  hl.bind("ALT + 3", hl.dsp.focus({ workspace = "'$n'" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
 set -ex
 home=$(under)
-screen open foot >/dev/null
-# The agents from before have the others.
-for n in 9 10; do
-  screen claim "$n"
-  windows+=("$(screen open --workspace "$n" foot | cut -d' ' -f2)")
-done
+screen open --workspace "$n" foot >/dev/null
+last=$(screen open --workspace $((n + 1)) foot | cut -d' ' -f2)
 dark() { hyprctl -j clients | jq -r '.[] | select(.class == "aquamarine") | .workspace.name'; }
 [[ $(dark) == special:t1omarchy-rest ]]
 screen show
 [[ $(dark) == special:t1omarchy ]]
 [[ $(bar .inside) == true ]]
 wtype -M alt -k 3 -m alt
-[[ $(bar .shown) == 9 ]]
+[[ $(bar .shown) == "$n" ]]
 wtype -M alt -k n -m alt
-[[ $(bar .shown) == 10 ]]
+[[ $(bar .shown) == $((n + 1)) ]]
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
-[[ $(bar .inside) == false && $(under) == 11 && $(dark) == special:t1omarchy-rest ]]
+[[ $(bar .inside) == false && $(under) == $((n + 2)) && $(dark) == special:t1omarchy-rest ]]
 hyprctl dispatch "hl.dsp.focus({ workspace = '$home' })"
 # The last window of a workspace closes in front of the person.
-screen show 10
-screen close "${windows[1]}"
+screen show $((n + 1))
+screen close "$last"
 [[ $(bar .inside) == false && $(under) == "$home" && $(dark) == special:t1omarchy-rest ]]
-screen show 9
-[[ $(bar .shown) == 9 ]]
+screen show "$n"
+[[ $(bar .shown) == "$n" ]]
 # What the button does.
 hyprctl --instance "$(bar .screen)" eval 'screen.hide()'
 [[ $(bar .inside) == false && $(under) == "$home" ]]
