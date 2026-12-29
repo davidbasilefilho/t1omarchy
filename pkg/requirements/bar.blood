@@ -174,7 +174,8 @@ BarWidget {
         width: parent.width - Style.space(2)
         height: Math.min(parent.height, Style.space(20))
         radius: Math.max(Style.cornerRadius, Style.space(4))
-        color: root.waits && !root.inside ? Commons.Color.urgent : Commons.Color.accent
+        // An older Omarchy has no color for warnings.
+        color: root.inside ? Commons.Color.urgent : root.waits ? Commons.Color.warning || Commons.Color.urgent : Commons.Color.accent
         visible: root.used || root.inside
       }
     }
