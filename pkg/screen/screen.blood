@@ -338,7 +338,7 @@ pub fn Screen.type_text(screen: Screen, window: str, text: str) -> Arrival needs
     }
     let earlier = without_spaces(old)
     let timer = std.time.Timer.start()
-    while timer.elapsed_ms() < 1500 {
+    while timer.elapsed_ms() < 3000 {
         if screen.text_of(window, target)? is .Some(shown) {
             let now = without_spaces(shown)
             // The same text may have been there before.
