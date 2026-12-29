@@ -11,13 +11,20 @@ pub enum ScreenAction {
         @cli.Command(positional: true, trailing_var_arg: true, help: "The program and its arguments")
         command: Vec<str>,
     },
+    @cli.Command(help: "Open a window of the person's own browser, where they are signed in. It stays hidden, and you use it as any other window")
+    Browser {
+        @cli.Command(help: "Which of your workspaces, instead of the first one")
+        workspace: Option<str>,
+        @cli.Command(positional: true, help: "The address of a page")
+        address: str,
+    },
     @cli.Command(help: "List your workspaces and your windows")
     Windows,
     @cli.Command(help: "Write text in a window with the keyboard. It works while other agents write too, and without the window in front")
     Type {
         @cli.Command(positional: true, help: "The number of the window")
         window: str,
-        @cli.Command(positional: true, allow_hyphen_values: true, help: "The text, without letters that a US keyboard lacks")
+        @cli.Command(positional: true, allow_hyphen_values: true, help: "The text")
         text: str,
     },
     @cli.Command(help: "Press shortcuts in a window, such as ctrl+l or Return")
@@ -81,7 +88,7 @@ priv fn describe_window(window: screen.Window) -> str {
 /// Does what an agent asks and gives what it prints.
 priv fn act(action: ScreenAction) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { screen.Error } {
     let running = match action {
-        .Open { .. } | .Claim { .. } => screen.start()?,
+        .Open { .. } | .Browser { .. } | .Claim { .. } => screen.start()?,
         _ => match screen.find()? {
             .Some(found) => move found,
             .None => fail .Refused("The screen does not run. `t1omarchy screen open` starts it."),
@@ -89,6 +96,7 @@ priv fn act(action: ScreenAction) -> str needs { std.sys.Clock, std.sys.Env, std
     }
     match action {
         .Open { workspace, command } => describe_window(running.open(command, workspace)?),
+        .Browser { workspace, address } => describe_window(running.open_browser(address, workspace)?),
         .Windows => {
             let workspaces = std.text.join(running.workspaces()?, ", ")
             let windows = [describe_window(window) for window in running.windows()?]

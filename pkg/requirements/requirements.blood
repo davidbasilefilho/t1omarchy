@@ -188,6 +188,17 @@ pub fn all() -> Vec<Requirement> {
             })
         },
         Requirement {
+            id: "own-browser"
+            title: "Agents can read the pages in your own browser"
+            why: "agents see only pictures of the sites where you are signed in"
+            interactive: .Optional
+            check: .Succeeds(["bash", "-c", show_pages("check")])
+            setup: .Some(Setup {
+                run: "${show_pages("run")}\necho 'Your browser does this from the next time that it starts.'"
+                undo: show_pages("undo")
+            })
+        },
+        Requirement {
             id: "agent-screens"
             title: "Agents can open a screen without a monitor"
             why: "agents change apps that they never see"
@@ -207,6 +218,39 @@ priv fn passwordless_login(argument: str) -> str {
 /// Omarchy asks for a password in a window when it has no terminal, and over SSH there is no window.
 /// `script` gives it a terminal.
 priv fn agent(name: str) -> str { "script -qec 'omarchy-install-ai-cli $name' /dev/null" }
+
+/// Browsers based on Chromium tell accessibility what is on a page only with this option, which each reads
+/// from a file of its own. Firefox and the browsers based on it need nothing. `action` is `check`, `run` or
+/// `undo`, and undo looks in every file, because the default browser may be another one by then.
+priv fn show_pages(action: str) -> str {
+    r#"flag=--force-renderer-accessibility
+cd "${XDG_CONFIG_HOME:-$HOME/.config}" || exit 1
+case $(omarchy-cmd-default-browser) in
+  chromium.desktop) file=chromium-flags.conf ;;
+  google-chrome.desktop | com.google.Chrome.desktop) file=chrome-flags.conf ;;
+  brave-browser.desktop) file=brave-flags.conf ;;
+  brave-origin*.desktop) file=brave-origin-flags.conf ;;
+  microsoft-edge.desktop) file=microsoft-edge-stable-flags.conf ;;
+  helium.desktop) file=helium-browser-flags.conf ;;
+  *) file= ;;
+esac
+case @ACTION@ in
+  check) [ -z "$file" ] || grep -qx -e "$flag" "$file" ;;
+  run)
+    [ -z "$file" ] || grep -qxs -e "$flag" "$file" || {
+      # The last line may lack its end.
+      [ ! -s "$file" ] || [ -z "$(tail -c1 "$file")" ] || echo >>"$file"
+      echo "$flag" >>"$file"
+    }
+    ;;
+  undo)
+    for file in chromium chrome brave brave-origin microsoft-edge-stable helium-browser; do
+      [ ! -f "$file-flags.conf" ] || sed -i "/^$flag\$/d" "$file-flags.conf"
+      [ -s "$file-flags.conf" ] || rm -f "$file-flags.conf"
+    done
+    ;;
+esac"#.replace("@ACTION@", action)
+}
 
 /// The programs that are agents, by the names that Omarchy gives them.
 pub fn agents() -> Vec<str> {

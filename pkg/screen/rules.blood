@@ -54,7 +54,55 @@ local function first_of(agent)
   end
 end
 
-local function windows_on(workspace) return hl.get_workspace_windows(workspace) or {} end
+-- The desktop of the person is another Hyprland, which answers in the same way.
+local function desktop(code)
+  local pipe = io.popen("hyprctl --instance \"$T1OMARCHY_DESKTOP\" eval '" .. code:gsub("'", "'\\''") .. "'")
+  local text = pipe:read("a"):gsub("\n$", "")
+  pipe:close()
+  if text ~= "ok" and not text:match("^error: =") then refuse("The desktop said: " .. text) end
+  return (text:match("^error: =(.*)$"))
+end
+
+-- A browser keeps all its windows on the desktop where it started, so a window of the person's own browser
+-- cannot come here. It stays on a hidden workspace of the desktop and belongs to a workspace of the screen
+-- all the same: its name here, "p" and Hyprland's number -> the name of the workspace.
+local guests = {}
+
+-- The desktop forgets the rules when it reads its settings again, so they go along every time. The windows
+-- keep drawing, never take the focus, and take no click while the person only watches.
+local GUESTS = [[
+  hl.window_rule({ name = "t1omarchy-guest", match = { tag = "t1omarchy-guest" }, render_unfocused = true, focus_on_activate = false })
+  hl.window_rule({ name = "t1omarchy-watched", match = { tag = "t1omarchy-watched" }, no_focus = true })
+  local function answer(text) error("=" .. text, 0) end
+]]
+
+local function describe_guests()
+  local found = {}
+  if not next(guests) then return found end
+  local text = desktop(GUESTS .. [[
+    local lines = {}
+    for _, window in ipairs(hl.get_windows()) do
+      lines[#lines + 1] = table.concat({ "p" .. window.stable_id, window.class, (window.title:gsub("%c", " ")), window.address, window.pid }, "\t")
+    end
+    answer(table.concat(lines, "\n"))
+  ]])
+  for line in text:gmatch("[^\n]+") do
+    local id, class, title, address, pid = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.-)$")
+    if guests[id] then found[id] = { class = class, title = title, address = address, pid = pid } end
+  end
+  for id in pairs(guests) do
+    if not found[id] then guests[id] = nil end
+  end
+  return found
+end
+
+local function is_empty(workspace)
+  describe_guests()
+  for _, place in pairs(guests) do
+    if place == workspace then return false end
+  end
+  return #(hl.get_workspace_windows(workspace) or {}) == 0
+end
 
 local function claim(agent, wanted)
   if wanted then
@@ -68,7 +116,7 @@ local function claim(agent, wanted)
   for n = 1, count do
     local workspace = tostring(n)
     -- The windows of an agent that ended stay until somebody asks for their workspace by number.
-    if not holder(workspace) and #windows_on(workspace) == 0 then
+    if not holder(workspace) and is_empty(workspace) then
       holders[workspace] = agent
       return workspace
     end
@@ -82,6 +130,7 @@ local asked = {} -- the name of a workspace -> true while its agent waits for th
 local acted = {} -- the name of a workspace -> when its agent last did something there
 local last = {} -- an agent -> the workspace where it last did something
 local last_of_all
+local windows = {} -- the name of a workspace -> the window there that its agent used last
 
 -- An agent that thinks before its next step still works, and a person who reads still uses.
 local AGENT_WORKS, PERSON_USES = 20, 10
@@ -95,6 +144,28 @@ end
 local KEYBOARD, MOUSE = { inclusive = true, list = { "wl_keyboard" } }, "wl_pointer"
 
 local mode, notice
+
+-- The windows on the desktop come and go with the screen when they belong to the workspace that it shows.
+local function place_guests()
+  if not next(guests) then return end
+  local code = { GUESTS, [[
+    local function put(id, workspace, tag)
+      local window = hl.get_window("stableid:" .. id)
+      if not window then return end
+      hl.dispatch(hl.dsp.window.tag({ tag = tag, window = "stableid:" .. id }))
+      if window.workspace and window.workspace.name ~= workspace then
+        hl.dispatch(hl.dsp.window.move({ workspace = workspace, follow = false, window = "stableid:" .. id }))
+      end
+    end
+  ]] }
+  for id, workspace in pairs(guests) do
+    code[#code + 1] = ("put(%q, %q, %q)"):format(id:sub(2),
+      workspace == shown and "special:t1omarchy" or "special:t1omarchy-apart",
+      mode == "use" and "-t1omarchy-watched" or "+t1omarchy-watched")
+  end
+  desktop(table.concat(code, "\n"))
+end
+
 -- The person only watches while the agent works.
 local function refresh()
   local wanted = shown and not works(shown) and "use" or "watch"
@@ -102,6 +173,7 @@ local function refresh()
   mode = wanted
   hl.device({ name = MOUSE, enabled = mode == "use" })
   hl.dispatch(hl.dsp.submap(mode))
+  place_guests()
   if not shown then return end
   local text = mode == "use" and "Workspace " .. shown .. ": you can use it. Ctrl+Alt+1 to 0 shows another one"
     or "Workspace " .. shown .. ": its agent is working, so you only watch. 1 to 0 shows another one, Esc leaves"
@@ -109,14 +181,33 @@ local function refresh()
   notice = hl.notification.create({ text = text, timeout = 4000, font_size = 16 })
 end
 
-local function act(workspace)
-  if workspace == shown and mode == "use" and os.time() - touched < PERSON_USES then
+-- The screen does not hear what the person presses in a window on the desktop.
+local function person_is_in_guest(workspace)
+  if not next(guests) then return false end
+  local id = desktop(GUESTS .. [[ local window = hl.get_active_window() answer(window and window.stable_id or "") ]])
+  return guests["p" .. id] == workspace
+end
+
+local function act(workspace, id)
+  if workspace == shown and mode == "use" and (os.time() - touched < PERSON_USES or person_is_in_guest(workspace)) then
     refuse("The person is using workspace " .. workspace .. ". Try again when they stop.")
   end
   acted[workspace] = os.time()
+  windows[workspace] = id or windows[workspace]
   last[holder(workspace)], last_of_all = workspace, workspace
   asked[workspace] = nil
   refresh()
+end
+
+-- Puts the person in the window where the agent stopped, so that they can type at once.
+local function focus()
+  local id = windows[shown]
+  if mode ~= "use" or not id then return end
+  if guests[id] then
+    desktop(GUESTS .. ("hl.dispatch(hl.dsp.focus({ window = %q }))"):format("stableid:" .. id:sub(2)))
+  elseif hl.get_window("stableid:" .. id) then
+    hl.dispatch(hl.dsp.focus({ window = "stableid:" .. id }))
+  end
 end
 
 local function show(workspace)
@@ -127,9 +218,14 @@ local function show(workspace)
   hl.dispatch(hl.dsp.focus({ workspace = workspace }))
   shown, touched, mode = workspace, -math.huge, nil
   refresh()
+  focus()
 end
 
 local function own(agent, id)
+  if guests[id] then
+    if holder(guests[id]) ~= agent then refuse("Window " .. id .. " is not on a workspace of yours.") end
+    return { guest = describe_guests()[id] or refuse("There is no window " .. id .. "."), workspace = { name = guests[id] } }
+  end
   -- Not by address: Hyprland gives the address of a closed window to the next one.
   local window = hl.get_window("stableid:" .. id)
   if not window or not window.workspace then refuse("There is no window " .. id .. ".") end
@@ -143,7 +239,7 @@ function screen.claim(agent, workspace) answer(claim(agent, workspace)) end
 
 function screen.release(agent, workspace)
   if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours.") end
-  if #windows_on(workspace) > 0 then refuse("Workspace " .. workspace .. " still has windows. Close or move them first.") end
+  if not is_empty(workspace) then refuse("Workspace " .. workspace .. " still has windows. Close or move them first.") end
   holders[workspace] = nil
 end
 
@@ -155,6 +251,9 @@ function screen.show(_, wanted)
   end
   show(wanted or next(asked) or last_of_all or "1")
 end
+
+-- After the screen came up, which gives the focus to the window of the screen.
+function screen.focus() focus() end
 
 function screen.ask(agent)
   local workspace = holder(last[agent] or "") == agent and last[agent] or first_of(agent)
@@ -171,6 +270,9 @@ function screen.windows(agent)
       lines[#lines + 1] = table.concat({ window.stable_id, window.workspace.name, window.class, (window.title:gsub("%c", " ")) }, "\t")
     end
   end
+  for id, window in pairs(describe_guests()) do
+    if holder(guests[id]) == agent then lines[#lines + 1] = table.concat({ id, guests[id], window.class, window.title }, "\t") end
+  end
   answer(table.concat(lines, "\n"))
 end
 
@@ -182,45 +284,139 @@ function screen.workspaces(agent)
   answer(table.concat(held, "\n"))
 end
 
-function screen.open(agent, workspace, command)
-  if workspace then
-    if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours. Claim it first.") end
-  else
-    workspace = first_of(agent) or claim(agent)
-  end
+-- The workspace for a new window of the agent.
+local function workspace_for(agent, workspace)
+  if workspace and holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours. Claim it first.") end
+  workspace = workspace or first_of(agent) or claim(agent)
   act(workspace)
+  return workspace
+end
+
+function screen.open(agent, workspace, command)
+  workspace = workspace_for(agent, workspace)
   hl.exec_cmd("T1OMARCHY_AGENT=" .. agent .. " T1OMARCHY_WORKSPACE=" .. workspace .. " exec " .. command, { workspace = workspace .. " silent" })
   answer(workspace)
 end
 
-function screen.keys(agent, id, strokes)
-  act(own(agent, id).workspace.name)
+local expected -- the window of the person's browser that an agent is opening
+
+local FIND = [[
+  local open = false
+  for _, window in ipairs(hl.get_windows()) do open = open or window.class:lower() == class end
+]]
+
+local function for_browser(class, code) return desktop(GUESTS .. ("local class = (%q):lower()"):format(class) .. FIND .. code) end
+
+function screen.browser_is_open(_, class) answer(for_browser(class, "answer(open and 'open' or 'closed')")) end
+
+-- The next window of the browser opens hidden and becomes a guest. Says "closed" when the browser has no
+-- window yet, because the first one belongs to the person.
+function screen.expect(agent, workspace, class)
+  if expected and expected.agent ~= agent and alive(expected.agent) and os.time() < expected.until_then then
+    refuse("Another agent is opening a window of this browser. Try again in a few seconds.")
+  end
+  workspace = workspace_for(agent, workspace)
+  local state = for_browser(class, [[
+    if not open then answer("closed") end
+    local rule = hl.window_rule({ name = "t1omarchy-new", match = { class = "(?i)^\\Q" .. class .. "\\E$" },
+      workspace = "special:t1omarchy-apart silent", no_initial_focus = true, focus_on_activate = false, render_unfocused = true })
+    rule:set_enabled(true)
+    t1omarchy_new = ""
+    local listener
+    local function finish()
+      rule:set_enabled(false)
+      listener:remove()
+    end
+    listener = hl.on("window.open", function(window)
+      if window.class:lower() ~= class then return end
+      t1omarchy_new = window.stable_id
+      hl.dispatch(hl.dsp.window.tag({ tag = "+t1omarchy-guest", window = "stableid:" .. window.stable_id }))
+      finish()
+    end)
+    hl.timer(function() if t1omarchy_new == "" then finish() end end, { type = "oneshot", timeout = 10000 })
+    answer("open")
+  ]])
+  if state == "open" then expected = { agent = agent, workspace = workspace, until_then = os.time() + 10 } end
+  answer(state)
+end
+
+-- The window that screen.expect waits for, or nothing yet.
+function screen.expected(agent)
+  if not expected or expected.agent ~= agent then refuse("No window is expected.") end
+  local id = desktop(GUESTS .. "answer(t1omarchy_new)")
+  if id ~= "" then
+    id = "p" .. id
+    guests[id], windows[expected.workspace], expected = expected.workspace, id, nil
+    place_guests()
+  end
+  answer(id)
+end
+
+-- What a program needs to reach the desktop of the person.
+function screen.desktop()
+  answer(desktop(GUESTS .. [[
+    answer("HYPRLAND_INSTANCE_SIGNATURE=" .. os.getenv("HYPRLAND_INSTANCE_SIGNATURE") .. "\nWAYLAND_DISPLAY=" .. os.getenv("WAYLAND_DISPLAY"))
+  ]]))
+end
+
+-- Presses keys in a window that has no focus. The keys mean what the keyboard that was used last says, so
+-- it has to be the one of `wtype` for the text of `wtype`, and any other one for the rest.
+local SEND = [[
+  local typist, id, strokes = ...
+  for _, device in ipairs(hl.get_devices()) do
+    if device.type == "keyboard" and device.main and (device.name:match("wtype") ~= nil) ~= typist then return "wait" end
+  end
   for modifiers, key in strokes:gmatch("([^:;]*):([^;]+);") do
     for _, state in ipairs({ "down", "up" }) do
       hl.dispatch(hl.dsp.send_key_state({ mods = modifiers, key = key, state = state, window = "stableid:" .. id }))
     end
   end
+  return "sent"
+]]
+
+-- Answers "wait" when the keyboard is another one at the moment.
+function screen.keys(agent, id, strokes, typist)
+  local window = own(agent, id)
+  act(window.workspace.name, id)
+  if not window.guest then answer(load(SEND)(typist ~= nil, id, strokes)) end
+  answer(desktop(GUESTS .. ("answer((function(...) %s end)(%s, %q, %q))"):format(SEND, tostring(typist ~= nil), id:sub(2), strokes)))
 end
 
 function screen.move(agent, id, workspace)
-  act(own(agent, id).workspace.name)
+  local window = own(agent, id)
+  act(window.workspace.name, id)
   if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours. Claim it first.") end
+  if window.guest then
+    guests[id] = workspace
+    return place_guests()
+  end
   hl.dispatch(hl.dsp.window.move({ workspace = workspace, follow = false, window = "stableid:" .. id }))
 end
 
+local function close_guest(id)
+  desktop(GUESTS .. ("hl.dispatch(hl.dsp.window.close({ window = %q }))"):format("stableid:" .. id:sub(2)))
+end
+
 function screen.close(agent, id)
-  act(own(agent, id).workspace.name)
+  local window = own(agent, id)
+  act(window.workspace.name, id)
+  if window.guest then return close_guest(id) end
   hl.dispatch(hl.dsp.window.close({ window = "stableid:" .. id }))
 end
 
 local silent = {} -- windows that show their text to nobody, as most terminals
 
-function screen.silence(agent, id) silent[own(agent, id).stable_id] = true end
+function screen.silence(agent, id)
+  own(agent, id)
+  silent[id] = true
+end
 
 function screen.target(agent, id, acts)
   local window = own(agent, id)
-  if acts then act(window.workspace.name) end
-  answer(table.concat({ window.address, window.pid, silent[window.stable_id] and "silent" or "open" }, "\t"))
+  if acts then act(window.workspace.name, id) end
+  local place = window.guest and "desktop" or "screen"
+  window = window.guest or window
+  answer(table.concat({ window.address, window.pid, silent[id] and "silent" or "open", place }, "\t"))
 end
 
 -- A dialog, or a window that a program opens later, would come up wherever the focus is. It belongs with
@@ -249,6 +445,9 @@ end)
 -- The portal of the screen crashes when Hyprland goes away first, and the person would get a notice of it.
 -- Omarchy ends its own agent desktop the same way.
 local function finish()
+  pcall(function()
+    for id in pairs(describe_guests()) do close_guest(id) end
+  end)
   os.execute([[p=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
     GetConnectionUnixProcessID s org.freedesktop.impl.portal.desktop.hyprland 2>/dev/null) || exit 0
     p=${p#u }; kill "$p"; for _ in $(seq 20); do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done]])

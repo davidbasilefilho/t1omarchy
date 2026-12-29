@@ -27,21 +27,64 @@ priv fn stroke_of(character: str) -> Option<str> {
     .None
 }
 
-/// The keys that write `text`. The keyboard has no key for a letter with an accent.
-pub fn strokes(text: str) -> str fails { Error } {
-    let keys = ""
+priv fn characters(text: str) -> Vec<str> {
+    let found: Vec<str> = []
     let at: u64 = 0
     while at < text.len() {
         let end = at + 1
         while !text.is_char_boundary(end) { end += 1 }
-        let character = text[at..end]
-        let .Some(key) = stroke_of(character) else {
-            fail .Refused("The keyboard has no key for '$character'. Fill the field by name with `use <window> press <field> --text`.")
-        }
-        keys.push(key)
+        found.push(text[at..end].clone())
         at = end
     }
-    keys
+    found
+}
+
+/// The keys of a US keyboard that write `text`, and `.None` when it lacks a letter.
+priv fn strokes(text: str) -> Option<str> {
+    let keys = ""
+    for character in characters(text) {
+        let .Some(key) = stroke_of(character) else { return .None }
+        keys.push(key)
+    }
+    .Some(keys)
+}
+
+/// The letters that `wtype` makes a keyboard of, and the keys that write a part of a text on it.
+@derive(Eq, Show)
+priv struct Part { letters: str, keys: str }
+
+/// `wtype` numbers the letters from 9 on, in the order in which each comes up first, and the number is a
+/// place on a real keyboard. Browsers look at the place too: a letter on the one of Escape or Backspace is
+/// lost. So letters only get places where a real keyboard writes something, from the 1 to the space bar,
+/// and the other places get a character that no text has.
+priv fn parts(text: str) -> Vec<Part> {
+    let found: Vec<Part> = []
+    let letters: Vec<str> = []
+    let keys = ""
+    for character in characters(text) {
+        let is_full = letters.len() + 9 > 65 && !letters.contains(character)
+        if is_full || keys.len() >= 5000 {
+            found.push(Part { letters: std.text.join(letters, ""), keys: std.mem.take(mut keys) })
+            letters.clear()
+        }
+        if !letters.contains(character) {
+            while !writes(letters.len() + 9) { letters.push(std.text.from_scalar(0x10ff00 + letters.len().to_u32())) }
+            letters.push(character.clone())
+        }
+        let place: u64 = 0
+        while letters[place] != character { place += 1 }
+        keys.push(stroke("", "code:${place + 9}"))
+    }
+    if !keys.is_empty() { found.push(Part { letters: std.text.join(letters, ""), keys }) }
+    found
+}
+
+/// Whether the key at this place of a keyboard writes a character, and not Escape, Tab, Enter, Shift and such.
+priv fn writes(place: u64) -> bool {
+    match place {
+        9 | 22 | 23 | 36 | 37 | 50 | 62 | 63 | 64 => false,
+        _ => true,
+    }
 }
 
 /// The keys of a shortcut, such as `ctrl+shift+t` or `Return`.
