@@ -16,7 +16,7 @@ pub enum Mode {
 @cli.Command(
     name: "t1omarchy",
     about: "Omarchy ready for coding agents",
-    version: "0.3.3",
+    version: "0.3.4",
     after_help: "Exit code: 0 when everything needed is ready, 1 when something needed is missing or could not be checked, 2 when the command is wrong.",
 )
 pub enum Action {

@@ -199,10 +199,10 @@ pub fn all() -> Vec<Requirement> {
             title: "Agents can read the pages in your own browser"
             why: "agents see only pictures of the sites where you are signed in"
             interactive: .Optional
-            check: .Succeeds(["bash", "-c", show_pages(.Check)])
+            check: .Succeeds(["bash", "-c", "{ ${show_pages(.Check)}\n} && { ${t3_browser(.Check)}\n}"])
             setup: .Some(Setup {
-                run: "${show_pages(.Run)}\necho 'Your browser does this from the next time that it starts.'\n${for_the_skill()}"
-                undo: show_pages(.Undo)
+                run: "${show_pages(.Run)}\n${t3_browser(.Run)}\necho 'Your browser does this from the next time that it starts.'\n${for_the_skill()}"
+                undo: "${show_pages(.Undo)}\n${t3_browser(.Undo)}"
             })
         },
         Requirement {
@@ -291,6 +291,36 @@ case @ACTION@ in
       sed -i "/^$flag\$/d" "$file"
       [ -s "$file" ] || rm -f "$file"
     done
+    ;;
+esac"#.replace("@ACTION@", word_of(action))
+}
+
+/// T3 Code tells its agents to use a browser of its own, which has no sign-in of the person, so they would not come to
+/// this one. Its setting for that is on unless it says otherwise, and `undo` brings back what was there.
+priv fn t3_browser(action: Action) -> str {
+    r#"settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json" state="${XDG_STATE_HOME:-$HOME/.local/state}/t1omarchy"
+before="$state/t3-browser"
+# T3 Code reads the file again as soon as it changes, so it never sees half of one.
+change() {
+  file=$(realpath "$settings")
+  { [ -s "$file" ] && cat "$file" || echo '{}'; } | (umask 077 && jq "$1" >"$file.t1omarchy") && mv "$file.t1omarchy" "$file" ||
+    { rm -f "$file.t1omarchy"; echo "The settings of T3 Code could not be changed: $file" >&2; exit 1; }
+}
+is_off() { jq -e '.enableAgentBrowserAccess == false' "$settings" >/dev/null 2>&1; }
+case @ACTION@ in
+  check) [ ! -d "${settings%/*}" ] || is_off ;;
+  run)
+    if [ -d "${settings%/*}" ] && ! is_off; then
+      mkdir -p "$state"
+      if [ -s "$settings" ]; then jq .enableAgentBrowserAccess "$settings"; else echo null; fi >"$before" || exit 1
+      change '.enableAgentBrowserAccess = false'
+    fi
+    ;;
+  undo)
+    if [ -e "$before" ]; then
+      ! is_off || if grep -qx true "$before"; then change '.enableAgentBrowserAccess = true'; else change 'del(.enableAgentBrowserAccess)'; fi
+      rm -f "$before"
+    fi
     ;;
 esac"#.replace("@ACTION@", word_of(action))
 }
