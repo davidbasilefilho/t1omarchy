@@ -193,26 +193,42 @@ end
 local KEYBOARD, MOUSE = { inclusive = true, list = { "wl_keyboard" } }, "wl_pointer"
 
 local mode
-local placed -- the mode that the windows on the desktop have
+local up = false -- whether the person has the screen in front of them, or is about to
+local placed -- what the desktop was told last about its windows
 
--- The windows on the desktop come and go with the screen when they belong to the workspace that it shows.
-local function place_guests()
-  if not next(guests) then return end
-  local code = { GUESTS, [[
-    local function put(id, workspace, tag)
+-- The window of the screen on the desktop has the process of this Hyprland.
+local process = io.open("/proc/self/stat"):read("n")
+
+local function has_windows(workspace) return #(hl.get_workspace_windows(workspace) or {}) > 0 end
+
+-- Of the windows on the desktop, the person sees only those of the workspace that the screen shows. The window of
+-- the screen is one of them while something is in it, because it would be a dark area without. The rest waits on
+-- workspaces that nobody sees.
+local function place()
+  local function where(seen, apart) return up and seen and "special:t1omarchy" or apart end
+  local code = { GUESTS, ("local process, tag = %d, %q"):format(process, mode == "use" and "-t1omarchy-watched" or "+t1omarchy-watched"), [[
+    local function put(window, workspace)
+      if not window or not window.workspace or window.workspace.name == workspace then return end
+      hl.dispatch(hl.dsp.window.move({ workspace = workspace, follow = false, window = "stableid:" .. window.stable_id }))
+    end
+    local function put_guest(id, workspace)
       local window = hl.get_window("stableid:" .. id)
       if not window then return end
       hl.dispatch(hl.dsp.window.tag({ tag = tag, window = "stableid:" .. id }))
-      if window.workspace and window.workspace.name ~= workspace then
-        hl.dispatch(hl.dsp.window.move({ workspace = workspace, follow = false, window = "stableid:" .. id }))
+      put(window, workspace)
+    end
+    local function put_screen(workspace)
+      for _, window in ipairs(hl.get_windows()) do
+        if window.pid == process then put(window, workspace) end
       end
     end
   ]] }
   for id, workspace in pairs(guests) do
-    code[#code + 1] = ("put(%q, %q, %q)"):format(id:sub(2),
-      workspace == shown and "special:t1omarchy" or "special:t1omarchy-apart",
-      mode == "use" and "-t1omarchy-watched" or "+t1omarchy-watched")
+    code[#code + 1] = ("put_guest(%q, %q)"):format(id:sub(2), where(workspace == shown, "special:t1omarchy-apart"))
   end
+  -- What comes goes first, because the desktop puts a workspace away when its last window goes.
+  local seen = shown and has_windows(shown)
+  table.insert(code, up and seen and 4 or #code + 1, ("put_screen(%q)"):format(where(seen, "special:t1omarchy-rest")))
   desktop(table.concat(code, "\n"))
 end
 
@@ -225,9 +241,10 @@ local function refresh()
     hl.dispatch(hl.dsp.submap(mode))
   end
   -- Apart, so that it is tried again when the desktop did not answer.
-  if placed ~= mode then
-    place_guests()
-    placed = mode
+  local wants = mode .. tostring(up) .. tostring(shown and has_windows(shown))
+  if placed ~= wants then
+    place()
+    placed = wants
   end
 end
 
@@ -315,7 +332,7 @@ local FOLLOW = [[
       end),
       -- A shortcut that moves the window in front would take the screen itself along.
       hl.on("window.move_to_workspace", function(window, workspace)
-        if window and window.initial_class == "aquamarine" and workspace.name ~= "special:t1omarchy" then
+        if window and window.pid == process and workspace.name ~= "special:t1omarchy" and workspace.name ~= "special:t1omarchy-rest" then
           hl.dispatch(hl.dsp.window.move({ workspace = "special:t1omarchy", follow = false, window = "stableid:" .. window.stable_id }))
         end
       end),
@@ -325,7 +342,7 @@ local FOLLOW = [[
 ]]
 
 local function follow()
-  home = desktop(GUESTS .. ("local screen, shown, home = %q, %d, %d\n"):format(os.getenv("HYPRLAND_INSTANCE_SIGNATURE"), shown, home) .. FOLLOW)
+  home = desktop(GUESTS .. ("local screen, process, shown, home = %q, %d, %d, %d\n"):format(os.getenv("HYPRLAND_INSTANCE_SIGNATURE"), process, shown, home) .. FOLLOW)
 end
 
 local function show(workspace)
@@ -339,22 +356,31 @@ local function show(workspace)
   refresh()
 end
 
--- Tells the person with the short notice of Omarchy whether they can use what they see. It cuts a longer text.
-local SAYS = {
-  en = { watch = "Agent at work", use = "You can use it" },
-  pt = { watch = "Agente trabalhando", use = "Pode usar" },
-}
+-- Tells the person what they see, or why they see nothing.
+local function notice(what) desktop(("hl.exec_cmd(%q)"):format("bash \"$XDG_RUNTIME_DIR/t1omarchy/notice.sh\" " .. what)) end
+
 local said
 
 local function say()
   local now = inside and shown .. mode
-  if now and now ~= said then
-    local pipe = io.popen("omarchy-language")
-    local text = SAYS[pipe:read("a"):match("^%a+")] or SAYS.en
-    pipe:close()
-    desktop(("hl.exec_cmd(%q)"):format("omarchy-osd -i 󱎴 -d 2000 -m '" .. text[mode] .. "'"))
-  end
+  if now and now ~= said then notice(mode) end
   said = now
+end
+
+local PUT_AWAY = [[ for _, monitor in ipairs(hl.get_monitors()) do
+  local up = monitor.active_special_workspace
+  if up and up.name == "special:t1omarchy" then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
+end ]]
+
+-- A workspace without windows is nothing to see, so the person goes back to their own ones: to the number that they
+-- went to, or to where they came from when the last window closed in front of them.
+local function leave(stays)
+  if stays then
+    desktop("if t1omarchy then t1omarchy.moves = true end" .. PUT_AWAY .. "if t1omarchy then t1omarchy.moves = nil end")
+  else
+    desktop(PUT_AWAY)
+  end
+  notice("nobody")
 end
 
 local function look()
@@ -367,11 +393,18 @@ local function look()
     end
     answer("")
   ]]):match("^(.-)\t(%d+)\t(%a+)$")
+  if name then describe_guests() end
+  if name and is_empty(number) then
+    leave(number ~= shown)
+    name = nil
+  end
   inside, monitor = name ~= nil, name or ""
+  up = inside
   if inside then
     show(number)
     if follows == "false" then follow() end
   end
+  refresh()
   say()
 end
 
@@ -404,7 +437,7 @@ function screen.release(agent, workspace)
   holders[workspace] = nil
 end
 
--- What the bar of the person shows, as JSON in a file that it watches. The bar starts first, and it cannot
+-- What the bar of the person shows, which is every workspace with something to see, as JSON in a file that it watches. The bar starts first, and it cannot
 -- watch a file in a folder that is not there yet.
 local told
 local function tell()
@@ -412,7 +445,7 @@ local function tell()
   describe_guests()
   for n = 1, count do
     local workspace = tostring(n)
-    if holder(workspace) or not is_empty(workspace) then
+    if not is_empty(workspace) then
       parts[#parts + 1] = ('{"number":%d,"works":%s,"asks":%s}'):format(n, tostring(works(workspace) or false), tostring(asked[workspace] and holder(workspace) and true or false))
     end
   end
@@ -433,12 +466,19 @@ local function asking()
   end
 end
 
--- Puts the screen in front of the person, with one workspace: the one that is named, or one whose agent waits, or the
--- one where something happened last.
+-- Puts the screen in front of the person, with one workspace that has windows: the one that is named, or one whose
+-- agent waits, or the one where something happened last, or any. Without one they only hear that nobody is here.
 function screen.show(_, wanted)
   if wanted then check_name(wanted) end
+  describe_guests()
+  local function filled(workspace) return workspace and not is_empty(workspace) and workspace end
+  local workspace = filled(wanted) or filled(asking()) or filled(last_of_all)
+  for n = 1, count do workspace = workspace or filled(tostring(n)) end
+  if not workspace then return notice("nobody") end
   pcall(dress)
-  show(wanted or asking() or last_of_all or "1")
+  up = true
+  show(workspace)
+  refresh()
   follow()
   look()
   focus()
@@ -452,10 +492,7 @@ function screen.look()
 end
 
 function screen.hide()
-  desktop([[ for _, monitor in ipairs(hl.get_monitors()) do
-    local up = monitor.active_special_workspace
-    if up and up.name == "special:t1omarchy" then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
-  end ]])
+  desktop(PUT_AWAY)
   screen.look()
 end
 
@@ -470,8 +507,11 @@ function screen.is_shown()
 end
 
 function screen.ask(agent)
-  local workspace = holder(last[agent] or "") == agent and last[agent] or first_of(agent)
-  if not workspace then refuse("You have no workspace to show. Open something first.") end
+  describe_guests()
+  local function shows(workspace) return holder(workspace) == agent and not is_empty(workspace) and workspace end
+  local workspace = shows(last[agent] or "")
+  for n = 1, count do workspace = workspace or shows(tostring(n)) end
+  if not workspace then refuse("You have no window to show. Open something first.") end
   asked[workspace] = true
   refresh()
   tell()
@@ -533,21 +573,44 @@ local function for_browser(class, code) return desktop(GUESTS .. ("local class =
 
 function screen.browser_windows(_, class) answer(for_browser(class, "answer(open)")) end
 
--- While the browser of the person starts, all the windows that it brings back open together on a workspace that
--- was empty, without the focus. A rule for the command itself would hold only for the first of them.
+-- While the browser of the person starts, all the windows that it opens go where nobody sees them, without the
+-- focus. A rule for the command itself would hold only for the first of them. The desktop brings them out by itself
+-- when the agent that waits for them ends too early.
 function screen.browser_starts(_, class)
   for_browser(class, [[
-    local active = hl.get_active_monitor().active_workspace.id
-    local empty = active
-    while empty == active or #(hl.get_workspace_windows(tostring(empty)) or {}) > 0 do empty = empty + 1 end
-    t1omarchy_starts = hl.window_rule({ name = "t1omarchy-starts", match = { class = "(?i)^\\Q" .. class .. "\\E$" },
-      workspace = empty .. " silent", no_initial_focus = true, focus_on_activate = false })
-    t1omarchy_starts:set_enabled(true)
-    hl.timer(function() t1omarchy_starts:set_enabled(false) end, { type = "oneshot", timeout = 30000 })
+    local rule = hl.window_rule({ name = "t1omarchy-starts", match = { class = "(?i)^\\Q" .. class .. "\\E$" },
+      workspace = "special:t1omarchy-rest silent", no_initial_focus = true, focus_on_activate = false })
+    rule:set_enabled(true)
+    t1omarchy_started = function() rule:set_enabled(false) end
+    t1omarchy_bring = function(blank)
+      t1omarchy_started()
+      t1omarchy_bring = nil
+      local started = {}
+      for _, window in ipairs(hl.get_windows()) do
+        if window.class:lower() == class and window.workspace and window.workspace.name == "special:t1omarchy-rest" then started[#started + 1] = "stableid:" .. window.stable_id end
+      end
+      if blank and #started == 1 then return hl.dispatch(hl.dsp.window.close({ window = started[1] })) end
+      local active = hl.get_active_monitor().active_workspace.id
+      local empty = active
+      while empty == active or #(hl.get_workspace_windows(tostring(empty)) or {}) > 0 do empty = empty + 1 end
+      for _, window in ipairs(started) do hl.dispatch(hl.dsp.window.move({ workspace = tostring(empty), follow = false, window = window })) end
+    end
+    hl.timer(function() if t1omarchy_bring then t1omarchy_bring() end end, { type = "oneshot", timeout = 60000 })
   ]])
 end
 
-function screen.browser_started() desktop("t1omarchy_starts:set_enabled(false)") end
+-- The process of the browser, once it has started.
+function screen.browser_started(_, class)
+  answer(for_browser(class, [[
+    t1omarchy_started()
+    for _, window in ipairs(hl.get_windows()) do
+      if window.class:lower() == class then answer(window.pid) end
+    end
+  ]]))
+end
+
+-- Gives the person what their browser brought back. A single window that is `blank` was not there before, so it closes.
+function screen.browser_bring(_, blank) desktop("if t1omarchy_bring then t1omarchy_bring(" .. tostring(blank ~= nil) .. ") end") end
 
 -- The next window of the browser opens hidden and becomes a guest. Says "closed" when the browser has no
 -- window yet, because the first one belongs to the person, and "wait" while another agent opens one.
@@ -589,7 +652,7 @@ function screen.expected(agent)
   if id ~= "" then
     id = "p" .. id
     guests[id], windows[expected.workspace], expected = expected.workspace, id, nil
-    place_guests()
+    place()
   end
   answer(id)
 end
@@ -848,7 +911,7 @@ function screen.move(agent, id, workspace)
   if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours. Claim it first.") end
   if window.guest then
     guests[id] = workspace
-    return place_guests()
+    return place()
   end
   hl.dispatch(hl.dsp.window.move({ workspace = workspace, follow = false, window = "stableid:" .. id }))
 end
@@ -903,6 +966,11 @@ hl.on("window.open", function(window)
     hl.dispatch(hl.dsp.window.move({ workspace = target, follow = false, window = "stableid:" .. window.stable_id }))
   end
 end)
+
+-- The person sees at once what comes, and nothing empty when the last window goes.
+for _, event in ipairs({ "window.open", "window.close" }) do
+  hl.on(event, function() if inside then after(20, screen.look) end end)
+end
 
 -- The portal of the screen crashes when Hyprland goes away first, and the person would get a notice of it.
 -- Omarchy ends its own agent desktop the same way.
@@ -992,6 +1060,18 @@ printf '%s\n' "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE" "WAYLAN
   "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >screen.new
 mv screen.new screen
 wait
+"#
+
+/// Says one of three things to the person with the short notice of Omarchy, which cuts a longer text.
+priv const NOTICE: str = r#"case $(omarchy-language):$1 in
+  pt*:watch) text="Agente trabalhando" ;;
+  pt*:use) text="Pode usar" ;;
+  pt*:nobody) text="Nenhum agente aqui" ;;
+  *:watch) text="Agent at work" ;;
+  *:use) text="You can use it" ;;
+  *:nobody) text="No agent here" ;;
+esac
+exec omarchy-osd -i 󱎴 -d 2000 -m "$text"
 "#
 
 /// The shortcut that makes a terminal of the screen write down what it shows.

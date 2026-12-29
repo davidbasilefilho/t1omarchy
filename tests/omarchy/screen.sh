@@ -66,7 +66,7 @@ vm 'cd ~/agent && ./claude fails' || fail "an agent does not hear what happened"
 
 echo "== an agent points at what has no name, and saves with a shortcut, while the person's pointer stays"
 vm "cat >~/agent/spot.html" <<'END'
-<!doctype html><title>Spot</title><input aria-label=Field oninput="document.title = 'Typed ' + value.length"><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script>
+<!doctype html><title>Spot</title><input aria-label=Field oninput="document.title = 'Typed ' + value.length"><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script><button onclick="document.title = 'Bought'">Buy now</button>
 END
 vm "cat >~/agent/points" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
@@ -106,6 +106,9 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   becomes "Typed 300"
   screen use "$browser" click 200 300 --button right
   becomes Right
+  # Omarchy's command would ask on the desktop before this one.
+  screen use "$browser" press "Buy now"
+  becomes Bought
   ! screen use "$browser" click 200 30000 || false
   ! screen key "$other" Retrun || false
   [[ $(hyprctl cursorpos) == "$pointer" ]]
@@ -186,6 +189,9 @@ vm './t1omarchy setup interactive --add own-browser --no-snapshot >/dev/null'
 vm "cat >~/agent/plays.html" <<'END'
 <!doctype html><title>Plays</title><script>onkeydown = () => { const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination); o.start() }</script>
 END
+vm "cat >~/agent/shop.html" <<'END'
+<!doctype html><title>Shop</title><button onclick="document.title = 'Ordered'">Place order</button>
+END
 vm "cat >~/agent/page.html" <<'END'
 <!doctype html><meta charset=utf-8><title>Form</title>
 <label>City <input autofocus oninput="document.title = 'Form for ' + value"></label> <label>Code <input type=password></label>
@@ -212,6 +218,8 @@ becomes "Form for São José II"
 [[ $(hyprctl -j activewindow | jq -r .class) == person ]]
 screen show
 [[ $(where) == special:t1omarchy ]]
+# It has the whole space, because the window of the screen is empty and stays away.
+[[ $(hyprctl -j clients | jq '[.[] | select(.workspace.name == "special:t1omarchy")] | length') == 1 ]]
 screen hide
 # The person comes to help, with the browser in front, and the agent waits meanwhile.
 screen ask "Write the city" >/dev/null
@@ -234,12 +242,22 @@ pw-dump | jq -e '. as $all | [.[] | select(.info.props?["media.class"] == "Strea
     $all[] | select(.id == $sink).info.props["node.name"]] | unique == ["t1omarchy"]'
 screen close "$window"
 sleep 1
+window=$(screen browser "file://$HOME/agent/shop.html" | cut -d' ' -f2)
+if screen use "$window" controls >/dev/null 2>&1; then
+  screen use "$window" press "Place order"
+  becomes Ordered
+fi
+screen close "$window"
+sleep 1
+# The browser was closed before, and nothing of it stays with the person.
 persons() { hyprctl -j clients | jq -r '.[] | select(.class | test("chrom")) | .workspace.name'; }
-[[ $(persons | wc -l) == 1 ]]
+[[ -z $(persons) ]]
 # All the windows that the browser brings back stay out of the way of the person.
 program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
-hyprctl dispatch 'hl.dsp.exec_cmd("'"$program"' --new-window about:blank", { workspace = "9 silent", no_initial_focus = true })'
-for _ in {1..50}; do [[ $(persons | wc -l) == 2 ]] && break; sleep 0.2; done
+for n in 1 2; do
+  hyprctl dispatch 'hl.dsp.exec_cmd("'"$program"' --new-window about:blank", { workspace = "9 silent", no_initial_focus = true })'
+  for _ in {1..50}; do [[ $(persons | wc -l) == "$n" ]] && break; sleep 0.2; done
+done
 process=$(hyprctl -j clients | jq '[.[] | select(.class | test("chrom"))][0].pid')
 kill "$process"
 while kill -0 "$process" 2>/dev/null; do sleep 0.2; done
@@ -275,12 +293,29 @@ hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
 set -ex
 home=$(under)
 screen open foot >/dev/null
+for n in 3 4; do
+  screen claim "$n"
+  windows+=("$(screen open --workspace "$n" foot | cut -d' ' -f2)")
+done
+dark() { hyprctl -j clients | jq -r '.[] | select(.class == "aquamarine") | .workspace.name'; }
+[[ $(dark) == special:t1omarchy-rest ]]
 screen show
+[[ $(dark) == special:t1omarchy ]]
 [[ $(bar .inside) == true ]]
 wtype -M alt -k 3 -m alt
 [[ $(bar .shown) == 3 ]]
 wtype -M alt -k n -m alt
 [[ $(bar .shown) == 4 ]]
+# Nobody is on the next one, so it is the person's own.
+wtype -M alt -k n -m alt
+[[ $(bar .inside) == false && $(under) == 5 && $(dark) == special:t1omarchy-rest ]]
+hyprctl dispatch "hl.dsp.focus({ workspace = '$home' })"
+# The last window of a workspace closes in front of the person.
+screen show 4
+screen close "${windows[1]}"
+[[ $(bar .inside) == false && $(under) == "$home" && $(dark) == special:t1omarchy-rest ]]
+screen show 3
+[[ $(bar .shown) == 3 ]]
 # What the button does.
 hyprctl --instance "$(bar .screen)" eval 'screen.hide()'
 [[ $(bar .inside) == false && $(under) == "$home" ]]
@@ -321,7 +356,7 @@ pkill paplay; pkill pw-play
 END
 vm 'cd ~/agent && ./claude plays' || fail "the person hears an agent, or an agent cannot"
 
-echo "== the person opens the screen when no agent uses it, as the button does"
+echo "== the button opens the screen only when an agent is there"
 vm "cat >~/agent/opens" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
 up() { hyprctl -j monitors | jq -r '.[0].specialWorkspace.name == "special:t1omarchy"'; }
@@ -331,11 +366,16 @@ set -ex
 for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
 # On its own, without the program that started it.
 (setsid --fork bash -c '~/t1omarchy screen toggle &')
+sleep 2
+[[ $(up) == false ]]
+! systemctl --user is-active --quiet t1omarchy-screen.scope
+~/t1omarchy screen open foot
+(setsid --fork bash -c '~/t1omarchy screen toggle &')
 becomes true
 (setsid --fork bash -c '~/t1omarchy screen toggle &')
 becomes false
 END
-vm 'cd ~/agent && ./claude opens' || fail "the button does not open the screen without an agent"
+vm 'cd ~/agent && ./claude opens' || fail "the button opened an empty screen, or none"
 
 echo "== the screen ends without a crash notice"
 vm './t1omarchy screen stop; for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done

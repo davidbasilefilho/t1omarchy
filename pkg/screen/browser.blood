@@ -43,13 +43,18 @@ priv fn value_of(lines: Vec<str>, key: str) -> Option<str> {
 pub fn Screen.open_browser(screen: Screen, address: str, workspace: Option<str>) -> Window needs { Machine } fails { Error } {
     if address.starts_with("-") { fail .Refused("'$address' is not an address.") }
     let browser = default_browser()?
-    if screen.count_windows(browser)? == 0 { screen.start_browser(browser)? }
+    let started = screen.count_windows(browser)? == 0
+    let blank = started && screen.start_browser(browser)?
     // Before the window, because a page may play at once. While one runs, systemd refuses another.
     let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
     launch("systemd-run --user --scope --collect --quiet --unit=t1omarchy-quiet ${shell_word(program)} screen quiet", "{}")?
-    screen.expect(browser, workspace)?
-    let opened = try { screen.open_expected(browser, address)? }
+    let opened = try {
+        screen.expect(browser, workspace)?
+        screen.open_expected(browser, address)?
+    }
     if opened.is_err() { let _ = ask(screen, "unexpect", [])? }
+    // Only now, because a browser ends with its last window.
+    if started { let _ = ask(screen, "browser_bring", [if blank { .Some("blank") } else { .None }])? }
     opened?
 }
 
@@ -83,9 +88,9 @@ priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) 
     fail .Failed("Other agents kept opening windows of this browser. Try again.")
 }
 
-/// Starts the browser as the person would, on an empty workspace and without the focus. A browser brings
-/// back the windows of last time when it starts, and those belong to the person.
-priv fn Screen.start_browser(screen: Screen, browser: Browser) needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
+/// Starts the browser as the person would, hidden and without the focus, and gives whether what it opened is only
+/// the empty window of a browser that brings nothing back. The windows of last time belong to the person.
+priv fn Screen.start_browser(screen: Screen, browser: Browser) -> bool needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
     // Before it starts, because a program looks for it only once.
     let _ = run(["busctl", "--user", "set-property", "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true"], desktop_environment(screen)?)?
     let _ = ask(screen, "browser_starts", [.Some(browser.class.clone())])?
@@ -103,9 +108,15 @@ priv fn Screen.start_browser(screen: Screen, browser: Browser) needs { Desktop, 
             calm = std.time.Timer.start()
         }
         if open > 0 && calm.elapsed_ms() > 2000 {
-            let _ = ask(screen, "browser_started", [])?
-            return
+            let process = ask(screen, "browser_started", [.Some(browser.class.clone())])?
+            return run(["bash", "-c", BRINGS_NOTHING, "brings", process], [])?.status == .Code(0)
         }
     }
     fail .Failed("The person's browser did not start in 20 seconds.")
 }
+
+/// Whether the settings of a Chromium browser, whose process it gets, say to open an empty window or fixed pages and
+/// not the windows of last time. The files that the browser has open lead to its profile. Without an answer the
+/// windows count as those of the person.
+priv const BRINGS_NOTHING: str = r#"settings=$(find "/proc/$1/fd" -type l -printf '%l\n' 2>/dev/null | grep -oPm1 '^/.*/(Default|Profile \d+)(?=/)')/Preferences
+[[ -r $settings ]] && jq -e '.session.restore_on_startup | . != 1 and . != 6' "$settings" >/dev/null"#

@@ -107,6 +107,7 @@ pub fn start() -> Screen needs { Machine } fails { Error } {
     let home = folder()?
     write(home, "screen.lua", RULES)?
     write(home, "ready.sh", READY)?
+    write(home, "notice.sh", NOTICE)?
     write(home, "bin/foot", FOOT)?
     write(home, "bin/ghostty", GHOSTTY)?
     write(home, "bin/xdg-open", XDG_OPEN)?
@@ -116,7 +117,7 @@ pub fn start() -> Screen needs { Machine } fails { Error } {
     // When the unit is stopped from outside, the shell outlives the Hyprland, which writes for the bar until it ends.
     let inside = "trap : TERM; T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; while pgrep -xf \"Hyprland --config $home/screen.lua\" >/dev/null; do sleep 0.1; done; rm -f $home-bar.json; pactl list short modules | grep sink_name=t1omarchy | cut -f1 | xargs -r pactl unload-module; systemctl --user stop t1omarchy-screen.scope"
     let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=35% --property=OOMPolicy=continue env --unset=NOTIFY_SOCKET sh -c '$inside'"
-    let rule = r#"{ workspace = "special:t1omarchy silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000, border_size = 0 }"#
+    let rule = r#"{ workspace = "special:t1omarchy-rest silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000, border_size = 0 }"#
     // More than once, because the unit of a screen that just ended may still be there.
     for _ in 0..5 {
         launch(screen, rule)?
@@ -154,6 +155,11 @@ pub fn Screen.hide(screen: Screen) needs { Desktop } fails { Error } { let _ = a
 
 /// Shows the screen, or takes it away when the person has it in front of them.
 pub fn Screen.toggle(screen: Screen) needs { Desktop } fails { Error } { let _ = ask(screen, "toggle", [])? }
+
+/// Tells the person that no agent is here, when the screen does not run.
+pub fn say_nobody() needs { std.sys.Process } fails { Error } {
+    if run(["bash", "-c", NOTICE, "notice", "nobody"], [])?.status != .Code(0) { fail .Failed("No agent uses the screen.") }
+}
 
 /// Lets the person use the workspace where the agent was last, until the agent goes on, and gives its number.
 pub fn Screen.wait_for_person(screen: Screen) -> str needs { Desktop } fails { Error } { ask(screen, "ask", [])? }
@@ -280,7 +286,7 @@ priv fn Screen.wait_for_focus(screen: Screen, window: str) needs { Desktop } fai
     }
 }
 
-/// How long to wait for the keyboard and the pointer. A command of another agent may ask the person first.
+/// How long to wait for the keyboard and the pointer.
 priv const TURN_MS: u64 = 30000
 priv const BUSY: str = "Another agent has been using the keyboard or the pointer of the screen for 30 seconds. Go on with something else, or try again later."
 
@@ -506,10 +512,70 @@ pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<s
     if (options.any { option => option.starts_with("--window") }) { fail .Refused("The window is the one before '${verb.name()}'.") }
     if verb == .Click || verb == .Drag || verb == .Scroll { return screen.use_pointer(window, verb, options)? }
     let target = screen.target(window, verb == .Press)?
+    // Omarchy's own question on the desktop, which an agent may know from there. The skill says who is asked here.
+    let words = [option.clone() for option in options if option != "--confirm"]
     if verb == .Read && screen.terminal_text(window, target)? is .Some(text) { return text.clone() }
-    if verb == .Press && target.is_on_desktop { return screen.press_guest(window, target, options)? }
-    finished(screen.look(target, verb, options)?, target)?
+    if verb == .Press && target.is_on_desktop { return screen.press_guest(window, target, words)? }
+    let answer = screen.look(target, verb, words)?
+    if verb == .Press && answer.stderr.contains(ASKS_FIRST) {
+        if !words.contains("--text") { return screen.press_plainly(target, words)? }
+        // Here it is the Return after the text that Omarchy asks about.
+        words.retain { option => option != "--enter" }
+        let printed = finished(screen.look(target, .Press, words)?, target)?
+        screen.press_keys(window, shortcut("Return")?)?
+        return "$printed\nPressed Return.\n"
+    }
+    finished(answer, target)?
 }
+
+/// Omarchy's command leaves a button that buys, sends or deletes to a question on the desktop.
+priv const ASKS_FIRST: str = "needs your confirmation"
+
+/// Presses such a button through accessibility, as Omarchy's command presses any other. The agent has the word of the
+/// person already, from the conversation, and a question on the desktop would wait where nobody may be.
+priv fn Screen.press_plainly(screen: Screen, target: Target, options: Vec<str>) -> str needs { Machine } fails { Error } {
+    let role = ""
+    let named = ""
+    let is_role = false
+    for word in options {
+        if is_role { role = word.clone() } else if !word.starts_with("--") { named = word.clone() }
+        is_role = word == "--role"
+    }
+    // The numbers are those of the last list, and a name may be new since then.
+    let number: Option<u64> = try { std.num.parse_u64(named)? }
+    if number.is_none() || !role.is_empty() { let _ = finished(screen.look(target, .Controls, [])?, target)? }
+    let answer = run(["bash", "-c", PRESS_PLAINLY, "press", target.address.clone(), target.process.clone(), named, role], screen.environment_of(target)?)?
+    if answer.status != .Code(0) { fail .Failed(answer.stderr.trim().clone()) }
+    "${answer.stdout.trim()}\n`t1omarchy screen use ${target.window} controls` shows what changed.\n"
+}
+
+/// Finds a control by its number or name in the list that Omarchy's command keeps, follows its place in the tree of
+/// the window, and presses it when it still has the same name there.
+priv const PRESS_PLAINLY: str = r#"fail() { echo "$1" >&2; exit 1; }
+list=$XDG_RUNTIME_DIR/omarchy-computer/controls.$1.json
+found=$(jq -c --arg named "$3" --arg role "$4" '.frame as $frame
+  | [.elements[] | select($role == "" or .role == $role)] as $all
+  | (if $role == "" and ($named | test("^[0-9]+$")) then [$all[] | select(.n == ($named | tonumber))]
+     else [$all[] | select(.name | ascii_downcase == ($named | ascii_downcase))] as $same
+       | if $same == [] then [$all[] | select(.name | ascii_downcase | contains($named | ascii_downcase))] else $same end end)[]
+  | { name, role, path: ([$frame] + .path) }' "$list" 2>/dev/null)
+[[ -n $found ]] || fail "\"$3\" is not in the list of this window. \`controls\` shows what is."
+[[ $(wc -l <<<"$found") == 1 ]] || fail "More than one control has the name \"$3\". Press it by its number from \`controls\`."
+bus=$(busctl --user --json=short call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress | jq -r '.data[0]')
+ask() { busctl --address="$bus" --json=short "$@" 2>/dev/null; }
+at=org.a11y.atspi.Accessible
+while read -r app path; do
+  [[ $(ask call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s "$app" | jq '.data[0]') == "$2" ]] || continue
+  for index in $(jq '.path[]' <<<"$found"); do
+    read -r app path < <(ask call "$app" "$path" $at GetChildAtIndex i "$index" | jq -r '.data[0] | join(" ")')
+  done
+  [[ -n $path && $(ask get-property "$app" "$path" $at Name | jq -r .data) == "$(jq -r .name <<<"$found")" ]] || continue
+  [[ $(ask call "$app" "$path" org.a11y.atspi.Action DoAction i 0 | jq '.data[0]') == true ]] || fail "The control took no press."
+  jq -r '"pressed \(.role) \"\(.name)\""' <<<"$found"
+  exit
+done < <(ask call org.a11y.atspi.Registry /org/a11y/atspi/accessible/root $at GetChildren | jq -r '.data[0][] | join(" ")')
+fail "The control is not where it was. List the controls again."
+"#
 
 /// Points at places in a window, for what has no name, such as a drawing. The places count from the top left of the
 /// window, as in its screenshot.
@@ -611,6 +677,7 @@ priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options:
     let direct = press.clone()
     if text is .Some(words) { direct.append_move(["--text", words.clone()]) }
     let answer = screen.look(target, .Press, direct)?
+    if text.is_none() && answer.stderr.contains(ASKS_FIRST) { return screen.press_plainly(target, press)? }
     let printed = if text is .Some(words) && answer.stderr.contains("takes no text directly") {
         let focus = press.clone()
         focus.push("--no-changes")
@@ -649,16 +716,19 @@ priv fn Screen.look_once(screen: Screen, target: Target, verb: Verb, options: Ve
     command.append_cloned(options)
     // Its `--foreground` is the screen that the settings lead to: this one, or the desktop of the person.
     command.append_move(["--foreground", "--window", target.address.clone()])
-    let environment = if target.is_on_desktop { desktop_environment(screen)? } else { screen.environment.clone() }
+    let environment = screen.environment_of(target)?
     environment.push("OMARCHY_PATH=/usr/share/omarchy")
-    // Omarchy asks the person before some buttons, as one that buys, and the screen shows no notifications.
-    if std.sys.Env.var_non_empty("DBUS_SESSION_BUS_ADDRESS") is .Some(bus) { environment.push("OMARCHY_AGENT_HOST_BUS=$bus") }
     if verb != .Press || target.is_on_desktop { return run(command, environment)? }
     // It fills a field of a browser with a keyboard that follows the focus.
     let _ = screen.take_turn(target.window, options.contains("--text"))?
     let answer = try { run(command, environment)? }
     screen.give_turn()?
     answer?
+}
+
+/// What a program needs to reach a window, as `KEY=VALUE`.
+priv fn Screen.environment_of(screen: Screen, target: Target) -> Vec<str> needs { Desktop } fails { Error } {
+    if target.is_on_desktop { desktop_environment(screen)? } else { screen.environment.clone() }
 }
 
 /// What a program needs to reach the desktop of the person, as `KEY=VALUE`.

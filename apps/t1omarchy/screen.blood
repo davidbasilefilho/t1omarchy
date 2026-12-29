@@ -103,9 +103,10 @@ priv fn may_use_browser() -> bool needs { std.sys.Env, std.sys.Fs } {
 priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     if action is .Quiet { return screen.keep_quiet()? }
     let running = match action {
-        .Open { .. } | .Browser { .. } | .Claim { .. } | .Show { .. } | .Toggle => screen.start()?,
+        .Open { .. } | .Browser { .. } | .Claim { .. } => screen.start()?,
         _ => match screen.find()? {
             .Some(found) => move found,
+            .None if action is .Show { .. } || action is .Toggle => return screen.say_nobody()?,
             .None => fail .Refused("The screen does not run. `t1omarchy screen open` starts it."),
         },
     }
