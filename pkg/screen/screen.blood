@@ -853,9 +853,15 @@ priv fn Screen.leave_field(screen: Screen, window: str, target: Target, options:
     let text = take_option(mut words, "--text") ?? ""
     screen.press_keys(window, shortcut("Tab")?)?
     screen.settle_to_look(.Some(window.clone()))?
-    let listed = finished(screen.look(target, .Controls, [])?, target)?
-    let rows = [control for line in listed.lines() if read_control(line) is .Some(control)]
-    let filled = rows.any { row => (row.number == words[0] || row.name == words[0]) && row.value == text }
+    // Chrome tells the new number a moment after its page has it.
+    let filled = false
+    let timer = std.time.Timer.start()
+    while !filled && timer.elapsed_ms() < 1000 {
+        let listed = finished(screen.look(target, .Controls, [])?, target)?
+        let rows = [control for line in listed.lines() if read_control(line) is .Some(control)]
+        filled = rows.any { row => (row.number == words[0] || row.name == words[0]) && row.value == text }
+        if !filled { std.time.sleep(std.time.millis(50)) }
+    }
     if !filled { return finished(answer, target)? }
     if words.contains("--enter") { screen.press_keys(window, shortcut("Return")?)? }
     "filled '${words[0]}' = '$text'\n"
