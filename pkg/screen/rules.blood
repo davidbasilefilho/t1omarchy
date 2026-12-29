@@ -426,12 +426,19 @@ local function tell()
   told = text
 end
 
+-- An agent that ended waits for nobody any more.
+local function asking()
+  for workspace in pairs(asked) do
+    if holder(workspace) then return workspace end
+  end
+end
+
 -- Puts the screen in front of the person, with one workspace: the one that is named, or one whose agent waits, or the
 -- one where something happened last.
 function screen.show(_, wanted)
   if wanted then check_name(wanted) end
   pcall(dress)
-  show(wanted or next(asked) or last_of_all or "1")
+  show(wanted or asking() or last_of_all or "1")
   follow()
   look()
   focus()
