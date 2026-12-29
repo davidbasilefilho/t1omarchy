@@ -222,14 +222,20 @@ priv fn Screen.send_keys(screen: Screen, window: str, keys: str) needs { std.sys
 /// only waits, and the rules press the keys of its keyboard in the window. One keyboard counts at a time, so
 /// agents take turns.
 priv fn Screen.write_letters(screen: Screen, window: str, desktop: bool, text: str) needs { std.sys.Env, std.sys.Process } fails { Error } {
+    // Whoever else uses the keyboard in this moment, as the person or an input method, makes theirs the one
+    // that counts, so a new one comes up when it does not count at once.
     let script = r#"exec 9>"$1"; flock 9
-LC_ALL=C.UTF-8 WAYLAND_DISPLAY=${2:-$WAYLAND_DISPLAY} wtype -m shift -s 10000 -- "$3" 9>&- &
-typist=$!
-trap 'kill $typist' EXIT
-for _ in {1..200}; do
-  answer=$(hyprctl eval "$4") && break
+[[ -z $2 ]] || export WAYLAND_DISPLAY=$2
+for _ in {1..20}; do
+  # It would type to the person's window after its hour, so it gets two seconds, whatever happens here.
+  LC_ALL=C.UTF-8 timeout 2 wtype -s 3600000 -- "$3" 9>&- &
+  for _ in {1..10}; do
+    sleep 0.01
+    answer=$(hyprctl eval "$4")
+    [[ $answer == "error: =wait" ]] || break
+  done
+  kill $!
   [[ $answer == "error: =wait" ]] || break
-  sleep 0.01
 done
 printf '%s\n' "$answer"
 exit 1"#

@@ -102,7 +102,7 @@ if screen use "$window" press City --text "São José"; then
   screen type "$window" " II" | grep "is in the window"
   ! screen use "$window" press Code --text secret
 else
-  [[ $(screen use "$window" controls 2>&1) == "This version of Omarchy"* ]]
+  screen use "$window" controls 2>&1 | grep "This version of Omarchy"
   screen type "$window" "São José II"
 fi
 becomes "Form for São José II"
@@ -117,8 +117,7 @@ screen show
 ! screen type "$window" wrong
 screen hide
 # The window belongs to the workspace, so another agent cannot use it.
-other=$(~/agent/codex -c "~/t1omarchy screen type $window wrong; true" 2>&1)
-[[ $other == *"not on a workspace of yours"* ]]
+~/agent/codex -c "~/t1omarchy screen type $window wrong; true" 2>&1 | grep "not on a workspace of yours"
 screen close "$window"
 sleep 1
 [[ -z $(where) ]]
