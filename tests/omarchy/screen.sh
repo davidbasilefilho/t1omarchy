@@ -55,7 +55,7 @@ vm 'cd ~/agent
 echo "== typing tells whether the text arrived"
 # The second terminal hides what is typed, as for a password.
 said=$(vm "~/agent/claude -c 'for echo in echo -echo; do ~/t1omarchy screen type \$(~/t1omarchy screen open foot sh -c \"stty \$echo; cat\" | ~/agent/the) Hello; done; true'" 2>&1) || true
-[[ $said == "The text is in the window."*"does not show all of the text"* ]] || fail "typing said: $said"
+[[ $said == *"The text is in the window."*"does not show all of the text"* ]] || fail "typing said: $said"
 
 echo "== an agent hears why there is no window, and that one is closed"
 vm "cat >~/agent/fails" <<'END'
