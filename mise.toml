@@ -29,6 +29,18 @@ run = "blood lint"
 description = "Check the GitHub Actions workflows with arbitre"
 run = "arbitre --shellcheck= --pyflakes="
 
+[tasks."lint:title"]
+description = "Check the title of a commit message file"
+run = """
+#!/usr/bin/env bash
+title=$(head -n 1 "$1")
+kinds=':tada: (feat|perf|release)|:wrench: fix|:blue_book: docs|:broom: (chore|refactor|test|ci|build|style|revert)'
+[[ $title =~ ^(($kinds)(\\([a-z0-9-]+\\))?!?:\\ [^\\ ]|Merge\\ |(fixup|squash|amend)!\\ ) ]] || {
+  echo "The title is not <emoji> <type>(<scope>): <summary>, as in ':wrench: fix: keep the password'. AGENTS.md lists the emojis." >&2
+  exit 1
+}
+"""
+
 [tasks.test]
 description = "Run the tests"
 run = "blood test"
