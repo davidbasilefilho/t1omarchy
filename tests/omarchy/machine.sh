@@ -25,9 +25,10 @@ restart() {
   for _ in {1..60}; do
     sleep 1
     now=$(vm -o ConnectTimeout=1 cat /proc/sys/kernel/random/boot_id 2>/dev/null) || continue
-    [[ $now == "$before" ]] || { sign_in true; return; }
+    # It lets people in before all of it has started.
+    [[ $now == "$before" ]] || ! sign_in true || return 0
   done
-  fail "the machine did not come back"
+  fail "the machine did not come back, or takes no password"
 }
 
 # expect_agent_sudo <yes|no>: whether an agent passes without a password. Everyone else never does, and
