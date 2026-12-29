@@ -67,9 +67,9 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     write(home, "bin/xdg-open", xdg_open())?
     // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
     // keeps the memory of all apps from filling the machine, and at the end takes along what they left.
-    let inside = "T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; systemctl --user stop t1omarchy-screen.scope"
+    let inside = "T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; rm -f $home-bar.json; systemctl --user stop t1omarchy-screen.scope"
     let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=75% env --unset=NOTIFY_SOCKET sh -c '$inside'"
-    let rule = r#"{ workspace = "special:t1omarchy silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true }"#
+    let rule = r#"{ workspace = "special:t1omarchy silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000 }"#
     // More than once, because the unit of a screen that just ended may still be there.
     for _ in 0..5 {
         let _ = desktop("dispatch", "hl.dsp.exec_cmd([==[$screen]==], $rule)")?
@@ -91,26 +91,16 @@ priv fn desktop(command: str, argument: str) -> str needs { std.sys.Env, std.sys
 }
 
 /// Whether the person has the screen in front of them.
-pub fn is_shown() -> bool needs { std.sys.Env, std.sys.Process } fails { Error } {
-    desktop("-j", "monitors")?.contains(r#""name": "special:t1omarchy""#)
-}
+pub fn Screen.is_shown(screen: Screen) -> bool needs { std.sys.Process } fails { Error } { ask(screen, "is_shown", [])? == "true" }
 
 /// Puts the screen in front of the person, with a workspace that they see but cannot disturb while its
 /// agent works. Without `workspace` it is one that waits for the person, or where something happened last.
-pub fn Screen.show(screen: Screen, workspace: Option<str>) needs { std.sys.Env, std.sys.Process } fails { Error } {
+pub fn Screen.show(screen: Screen, workspace: Option<str>) needs { std.sys.Process } fails { Error } {
     let _ = ask(screen, "show", [workspace.clone()])?
-    if !is_shown()? { toggle()? }
-    let _ = ask(screen, "focus", [])?
 }
 
 /// Takes the screen away from the person. The agents go on.
-pub fn hide() needs { std.sys.Env, std.sys.Process } fails { Error } {
-    if is_shown()? { toggle()? }
-}
-
-priv fn toggle() needs { std.sys.Env, std.sys.Process } fails { Error } {
-    let _ = desktop("dispatch", r#"hl.dsp.workspace.toggle_special("t1omarchy")"#)?
-}
+pub fn Screen.hide(screen: Screen) needs { std.sys.Process } fails { Error } { let _ = ask(screen, "hide", [])? }
 
 /// Lets the person use the workspace where the agent was last, until the agent goes on, and gives its number.
 pub fn Screen.wait_for_person(screen: Screen) -> str needs { std.sys.Process } fails { Error } { ask(screen, "ask", [])? }

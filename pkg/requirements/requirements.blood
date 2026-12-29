@@ -199,6 +199,17 @@ pub fn all() -> Vec<Requirement> {
             })
         },
         Requirement {
+            id: "bar-button"
+            title: "The bar has a button for the screen of the agents"
+            why: "you watch and help the agents only through a command"
+            interactive: .Optional
+            check: .Succeeds(["bash", "-c", bar_button("check")])
+            setup: .Some(Setup {
+                run: bar_button("run")
+                undo: bar_button("undo")
+            })
+        },
+        Requirement {
             id: "agent-screens"
             title: "Agents can open a screen without a monitor"
             why: "agents change apps that they never see"
