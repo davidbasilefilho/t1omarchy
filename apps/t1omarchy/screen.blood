@@ -100,7 +100,7 @@ priv fn may_use_browser() -> bool needs { std.sys.Env, std.sys.Fs } {
 /// Does what an agent asks, and prints the answer when there is one.
 priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix } fails { screen.Error, std.sys.IoError } {
     let running = match action {
-        .Open { .. } | .Browser { .. } | .Claim { .. } => screen.start()?,
+        .Open { .. } | .Browser { .. } | .Claim { .. } | .Show { .. } | .Toggle => screen.start()?,
         _ => match screen.find()? {
             .Some(found) => move found,
             .None => fail .Refused("The screen does not run. `t1omarchy screen open` starts it."),
@@ -158,7 +158,7 @@ priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         .Ask { message, wait } => std.sys.Stdio.write_out(ask(running, message, wait)?)?,
         .Show { workspace } => running.show(workspace)?,
         .Hide => running.hide()?,
-        .Toggle => if running.is_shown()? { running.hide()? } else { running.show(.None)? },
+        .Toggle => running.toggle()?,
         .Stop => running.stop()?,
     }
 }
@@ -169,8 +169,12 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
     let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
     // A text that starts with a dash would be read as an option.
     let text = if message.starts_with("-") { " $message" } else { message.clone() }
+    let asked = std.sys.command("omarchy-language")
+    asked.stderr = .Capture
+    let language = try { std.sys.Process.run_status(asked)?.stdout }.ok() ?? ""
+    let headline = if language.starts_with("pt") { "Um agente precisa de você" } else { "An agent needs you" }
     let cmd = std.sys.command("omarchy-notification-send")
-    for word in ["--app-name", "t1omarchy", "--sticky", "An agent needs you", text, "--exec", program, "screen", "show", workspace.clone()] { std.sys.arg(mut cmd, word) }
+    for word in ["--app-name", "t1omarchy", "--sticky", headline, text, "--exec", program, "screen", "show", workspace.clone()] { std.sys.arg(mut cmd, word) }
     let sent = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("The notification could not be sent.") }
     if sent.status != .Code(0) { fail .Failed("The notification could not be sent.") }
     let .Some(seconds) = wait else { return "Asked. The person can use workspace $workspace until you go on. Say it in your reply too, because they may be away from this computer.\n" }

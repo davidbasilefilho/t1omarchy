@@ -167,6 +167,24 @@ wtype -M alt -k n -m alt
 # What the button does.
 hyprctl --instance "$(bar .screen)" eval 'screen.hide()'
 [[ $(bar .inside) == false && $(under) == "$home" ]]
+# The bar says where the person is, also when a click comes before the last one is done or the desktop reads
+# its settings again.
+up() { hyprctl -j monitors | jq -r '.[0].specialWorkspace.name == "special:t1omarchy"'; }
+screen show & screen hide & wait %1 %2
+[[ $(bar .inside) == "$(up)" ]]
+screen show
+hyprctl reload
+sleep 1.5
+wtype -M alt -k 3 -m alt || true
+screen hide
+[[ $(bar .inside) == false && $(up) == false && $(under) == "$home" ]]
+# It opens without an agent too.
+screen stop
+for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
+screen toggle
+[[ $(bar .inside) == true && $(up) == true ]]
+screen toggle
+[[ $(bar .inside) == false && $(up) == false ]]
 END
 vm 'cd ~/agent && ./claude walks' || fail "the shortcuts of the person did not move them in the screen"
 vm ./t1omarchy undo
