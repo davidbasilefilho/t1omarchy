@@ -85,19 +85,27 @@ echo "== an agent works in the person's own browser, which stays where it is"
 vm './t1omarchy setup interactive --add own-browser --no-snapshot >/dev/null'
 vm "cat >~/agent/page.html" <<'END'
 <!doctype html><meta charset=utf-8><title>Form</title>
-<label>City <input oninput="document.title = 'Form for ' + value"></label> <label>Code <input type=password></label>
+<label>City <input autofocus oninput="document.title = 'Form for ' + value"></label> <label>Code <input type=password></label>
 END
 vm "cat >~/agent/browses" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
 screen() { ~/t1omarchy screen "$@"; }
 where() { hyprctl -j clients | jq -r '.[] | select(.title | startswith("Form")) | .workspace.name'; }
+becomes() { for _ in {1..30}; do hyprctl -j clients | grep -q "\"title\": \"$1" && return; sleep 0.1; done; false; }
 set -ex
 window=$(screen browser "file://$HOME/agent/page.html" | cut -d' ' -f2)
 [[ $(where) == special:t1omarchy-apart ]]
-screen use "$window" press City --text "São José" | grep '"City" = "São José"'
-screen use "$window" press City
-screen type "$window" " II" | grep "is in the window"
-! screen use "$window" press Code --text secret
+# The stable Omarchy 4.6 cannot work a window by name.
+if screen use "$window" press City --text "São José"; then
+  becomes "Form for São José"
+  screen use "$window" press City
+  screen type "$window" " II" | grep "is in the window"
+  ! screen use "$window" press Code --text secret
+else
+  [[ $(screen use "$window" controls 2>&1) == "This version of Omarchy"* ]]
+  screen type "$window" "São José II"
+fi
+becomes "Form for São José II"
 [[ $(hyprctl -j activewindow | jq -r .class) == person ]]
 screen show
 [[ $(where) == special:t1omarchy ]]

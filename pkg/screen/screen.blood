@@ -223,7 +223,7 @@ priv fn Screen.send_keys(screen: Screen, window: str, keys: str) needs { std.sys
 /// agents take turns.
 priv fn Screen.write_letters(screen: Screen, window: str, desktop: bool, text: str) needs { std.sys.Env, std.sys.Process } fails { Error } {
     let script = r#"exec 9>"$1"; flock 9
-WAYLAND_DISPLAY=${2:-$WAYLAND_DISPLAY} wtype -m shift -s 10000 -- "$3" 9>&- &
+LC_ALL=C.UTF-8 WAYLAND_DISPLAY=${2:-$WAYLAND_DISPLAY} wtype -m shift -s 10000 -- "$3" 9>&- &
 typist=$!
 trap 'kill $typist' EXIT
 for _ in {1..200}; do
@@ -363,6 +363,10 @@ priv fn finished(answer: std.sys.Output, target: Target) -> str fails { Error } 
     let said = "${answer.stdout}${answer.stderr.trim()}"
     if target.desktop && said.contains("accessibility tree") {
         fail .Failed("The person's browser started without the option that shows its pages to you. `screenshot`, `type` and `key` work. For the rest, ask the person to run `t1omarchy setup interactive --add own-browser` and to open the browser again.")
+    }
+    // The stable Omarchy 4.6 calls every word that it does not know an argument for its agent prompt.
+    if said.contains("Unexpected argument: computer") {
+        fail .Refused("This version of Omarchy has no `omarchy agent computer`, so there are no names and pictures of a window. `type`, `key` and the text of a terminal work.")
     }
     if said.contains(SAME_TITLE) {
         fail .Failed("Another window of this browser has the same title, so its buttons and fields cannot be told apart. Go to another page with `key ctrl+l`, `type` and `key Return`, or use `screenshot`.")
