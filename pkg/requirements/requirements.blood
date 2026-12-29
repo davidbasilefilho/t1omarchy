@@ -22,6 +22,15 @@ pub enum Check {
     RunsAfterLogout,
 }
 
+/// What a script for a requirement is for.
+@derive(Copy, Eq)
+priv enum Action { Check, Run, Undo }
+
+/// The word for it inside a script.
+priv fn word_of(action: Action) -> str {
+    match action { .Check => "check", .Run => "run", .Undo => "undo" }
+}
+
 /// How a machine gets something, as Bash scripts that run in the terminal of the person. They ask
 /// `sudo` for what needs it, may run again after they were done or cut short, and use the command of
 /// Omarchy wherever it has one.
@@ -64,8 +73,8 @@ pub fn all() -> Vec<Requirement> {
             interactive: .Untouched
             check: .UnlocksItsDisk
             setup: .Some(Setup {
-                run: passwordless_login("always")
-                undo: passwordless_login("--disable")
+                run: passwordless_login(.Run)
+                undo: passwordless_login(.Undo)
             })
         },
         Requirement {
@@ -130,11 +139,11 @@ pub fn all() -> Vec<Requirement> {
             title: "Agents use sudo without the password"
             why: "an agent stops at a password that it must never get"
             interactive: .Optional
-            check: .Succeeds(["bash", "-c", "test -x /usr/local/lib/t1omarchy/agent-sudo && ${sudo_note("check")}"])
+            check: .Succeeds(["bash", "-c", "test -x /usr/local/lib/t1omarchy/agent-sudo && ${sudo_note(.Check)}"])
             setup: .Some(Setup {
-                run: "${let_agents_use_sudo()}\n${sudo_note("run")}"
+                run: "${let_agents_use_sudo()}\n${sudo_note(.Run)}"
                 // The rule goes first, because sudo refuses everyone when its PAM service has no file.
-                undo: "sudo sh -c 'rm -f /etc/sudoers.d/t1omarchy /etc/sudoers.d/t1omarchy.new && rm -rf /etc/pam.d/t1omarchy-sudo /etc/pam.d/t1omarchy-sudo.new /usr/local/lib/t1omarchy' && ${sudo_note("undo")}"
+                undo: "sudo sh -c 'rm -f /etc/sudoers.d/t1omarchy /etc/sudoers.d/t1omarchy.new && rm -rf /etc/pam.d/t1omarchy-sudo /etc/pam.d/t1omarchy-sudo.new /usr/local/lib/t1omarchy' && ${sudo_note(.Undo)}"
             })
         },
         Requirement {
@@ -190,10 +199,10 @@ pub fn all() -> Vec<Requirement> {
             title: "Agents can read the pages in your own browser"
             why: "agents see only pictures of the sites where you are signed in"
             interactive: .Optional
-            check: .Succeeds(["bash", "-c", show_pages("check")])
+            check: .Succeeds(["bash", "-c", show_pages(.Check)])
             setup: .Some(Setup {
-                run: "${show_pages("run")}\necho 'Your browser does this from the next time that it starts.'\n${for_the_skill()}"
-                undo: show_pages("undo")
+                run: "${show_pages(.Run)}\necho 'Your browser does this from the next time that it starts.'\n${for_the_skill()}"
+                undo: show_pages(.Undo)
             })
         },
         Requirement {
@@ -202,10 +211,10 @@ pub fn all() -> Vec<Requirement> {
             why: "you watch and help the agents only through a command"
             interactive: .Optional
             for_person: true
-            check: .Succeeds(["bash", "-c", bar_button("check")])
+            check: .Succeeds(["bash", "-c", bar_button(.Check)])
             setup: .Some(Setup {
-                run: bar_button("run")
-                undo: bar_button("undo")
+                run: bar_button(.Run)
+                undo: bar_button(.Undo)
             })
         },
         Requirement {
@@ -213,10 +222,10 @@ pub fn all() -> Vec<Requirement> {
             title: "Agents know how to use apps on a screen of their own"
             why: "agents use the skills of Omarchy, which need your screen or a browser without your sign-ins"
             interactive: .Optional
-            check: .Succeeds(["bash", "-c", screen_skill("check")])
+            check: .Succeeds(["bash", "-c", screen_skill(.Check)])
             setup: .Some(Setup {
-                run: screen_skill("run")
-                undo: screen_skill("undo")
+                run: screen_skill(.Run)
+                undo: screen_skill(.Undo)
             })
         },
         Requirement {
@@ -232,9 +241,9 @@ pub fn all() -> Vec<Requirement> {
 
 /// Omarchy asks for the password of the disk itself. The stable Omarchy 4.6 has the command by another
 /// name, and it also wants to know for how long.
-priv fn passwordless_login(argument: str) -> str {
-    let newer = if argument == "always" { "" } else { argument }
-    "if command -v omarchy-security-passwordless-login >/dev/null; then omarchy-security-passwordless-login $newer; else omarchy-setup-security-passwordless-login $argument; fi"
+priv fn passwordless_login(action: Action) -> str {
+    let (newer, stable) = if action == .Undo { ("--disable", "--disable") } else { ("", "always") }
+    "if command -v omarchy-security-passwordless-login >/dev/null; then omarchy-security-passwordless-login $newer; else omarchy-setup-security-passwordless-login $stable; fi"
 }
 
 /// Omarchy asks for a password in a window when it has no terminal, and over SSH there is no window.
@@ -255,9 +264,8 @@ fi
 
 /// Browsers based on Chromium tell accessibility what is on a page only with this option. The command that
 /// starts such a browser reads its options from a file, and the command itself tells the name of the file.
-/// `action` is `check`, `run` or `undo`, and undo looks in every file, because the default browser may be
-/// another one by then.
-priv fn show_pages(action: str) -> str {
+/// Undo looks in every file, because the default browser may be another one by then.
+priv fn show_pages(action: Action) -> str {
     r#"flag=--force-renderer-accessibility
 IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 entries=("${folders[@]/%//applications/$(omarchy-cmd-default-browser)}")
@@ -284,7 +292,7 @@ case @ACTION@ in
       [ -s "$file" ] || rm -f "$file"
     done
     ;;
-esac"#.replace("@ACTION@", action)
+esac"#.replace("@ACTION@", word_of(action))
 }
 
 /// The programs that are agents, by the names that Omarchy gives them.
@@ -316,6 +324,8 @@ mv /etc/pam.d/t1omarchy-sudo.new /etc/pam.d/t1omarchy-sudo
 install -m 440 /dev/stdin /etc/sudoers.d/t1omarchy.new <<END
 Defaults:$SUDO_USER pam_service=t1omarchy-sudo, pam_login_service=t1omarchy-sudo, pam_askpass_service=t1omarchy-sudo, noninteractive_auth
 END
+# A file that sudo cannot read would leave nobody a way to become root.
+visudo -cqf /etc/sudoers.d/t1omarchy.new
 mv /etc/sudoers.d/t1omarchy.new /etc/sudoers.d/t1omarchy
 mkdir -p /usr/local/lib/t1omarchy
 install -m 755 /dev/stdin /usr/local/lib/t1omarchy/agent-sudo.new <<'END'
@@ -369,7 +379,7 @@ priv struct Finished { ok: bool, stdout: str }
 /// Runs a command without a terminal. `.None` when the command cannot be started.
 priv fn run(command: [str]) -> Option<Finished> needs { std.sys.Process } {
     let cmd = std.sys.command(command[0])
-    for argument in command[1..command.len()] { std.sys.arg(mut cmd, argument) }
+    cmd.args = [argument.clone() for argument in command[1..command.len()]]
     cmd.stderr = .Null
     let output = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None }
     .Some(Finished { ok: output.status == .Code(0), stdout: output.stdout.trim().clone() })

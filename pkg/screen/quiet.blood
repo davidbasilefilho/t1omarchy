@@ -12,7 +12,7 @@ priv struct Tab { is_guest: bool, process: str, title: str }
 /// Moves what the windows of agents in the person's browser play to the silent output, until the last of them is
 /// gone. All windows of a browser play as one program, so its sound cannot be told apart by looking at the sound.
 /// But the name of a window that plays holds a sign, which comes right after the sound starts.
-pub fn keep_quiet() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { Error } {
+pub fn keep_quiet() needs { Machine } fails { Error } {
     let cmd = std.sys.command("pactl")
     std.sys.arg(mut cmd, "subscribe")
     let events = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }) catch {
@@ -22,7 +22,7 @@ pub fn keep_quiet() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net,
     follow(mut events)?
 }
 
-priv fn follow(mut events: std.sys.IoChild) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { Error } {
+priv fn follow(mut events: std.sys.IoChild) needs { Machine } fails { Error } {
     // What plays already is the person's.
     let seen = [stream.id.clone() for stream in streams()?]
     let diverted: Vec<str> = []
@@ -33,7 +33,7 @@ priv fn follow(mut events: std.sys.IoChild) needs { std.sys.Clock, std.sys.Env, 
         let playing = streams()?
         let fresh = [stream.id.clone() for stream in playing if !seen.contains(stream.id) && stream.is_from(tabs)]
         seen = [stream.id.clone() for stream in playing]
-        diverted = diverted.filter { stream => seen.contains(stream) }
+        diverted.retain { stream => seen.contains(stream) }
         if !fresh.is_empty() && belongs_to_agents(screen, tabs, fresh.len(), diverted.len())? {
             for stream in fresh {
                 divert(stream)?
@@ -42,7 +42,6 @@ priv fn follow(mut events: std.sys.IoChild) needs { std.sys.Clock, std.sys.Env, 
         }
         let news = std.bytes.Bytes.new()
         while !(std.text.from_utf8_slice(news.view_of()) ?? "").contains("'new' on sink-input") {
-            news.clear()
             let read = events.read_stdout_within(mut news, 5_000_000_000) catch {
                 std.sys.IoError { kind: .TimedOut, .. } => break,
                 std.sys.IoError { .. } => return,
@@ -54,7 +53,7 @@ priv fn follow(mut events: std.sys.IoChild) needs { std.sys.Clock, std.sys.Env, 
 
 /// Whether `count` new sounds of a browser come from windows of agents. When it is not clear, they do not, so that
 /// the person never misses a sound of their own.
-priv fn belongs_to_agents(screen: Screen, tabs: Vec<Tab>, count: u64, diverted: u64) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { Error } {
+priv fn belongs_to_agents(screen: Screen, tabs: Vec<Tab>, count: u64, diverted: u64) -> bool needs { Desktop, std.sys.Process } fails { Error } {
     let bus = accessibility_bus()?
     let before = players(bus, tabs)?
     let timer = std.time.Timer.start()
@@ -120,7 +119,7 @@ priv fn accessibility_bus() -> str needs { std.sys.Process } fails { Error } {
 }
 
 /// The windows of every browser that has one of an agent.
-priv fn Screen.tabs(screen: Screen) -> Vec<Tab> needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } {
+priv fn Screen.tabs(screen: Screen) -> Vec<Tab> needs { Desktop } fails { Error } {
     let rows = [line.split("\t") for line in ask(screen, "tabs", [])?.lines()]
     [Tab { is_guest: row[0] == "guest", process: row[1].clone(), title: row[2].clone() } for row in rows if row.len() == 3]
 }

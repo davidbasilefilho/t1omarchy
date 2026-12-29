@@ -64,6 +64,38 @@ screen close "$window" | grep "^Closed"
 END
 vm 'cd ~/agent && ./claude fails' || fail "an agent does not hear what happened"
 
+echo "== an agent points at what has no name, and saves with a shortcut, while the person's pointer stays"
+vm "cat >~/agent/spot.html" <<'END'
+<!doctype html><title>Spot</title><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script>
+END
+vm "cat >~/agent/points" <<'END'
+export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
+screen() { ~/t1omarchy screen "$@"; }
+becomes() { for _ in {1..50}; do screen windows | grep -q "$1" && return; sleep 0.1; done; screen windows; false; }
+set -ex
+# Omarchy's editor takes ctrl+s only in the window with the focus. Another window has it here.
+editor=$(screen open omawrite ~/agent/saved.md | cut -d' ' -f2)
+browser=$(screen open chromium --user-data-dir="$HOME/agent/own" --no-first-run "file://$HOME/agent/spot.html" | cut -d' ' -f2)
+screen type "$editor" "São José" | grep "is in the window"
+screen key "$editor" ctrl+s
+for _ in {1..50}; do grep -qs "São José" ~/agent/saved.md && break; sleep 0.1; done
+grep "São José" ~/agent/saved.md
+becomes Spot
+# The stable Omarchy 4.6 has no pointer for agents.
+if screen use "$browser" controls >/dev/null 2>&1; then
+  pointer=$(hyprctl cursorpos)
+  screen use "$browser" click 200 300
+  becomes Left
+  screen use "$browser" click 200 300 --button right
+  becomes Right
+  ! screen use "$browser" click 200 30000
+  [[ $(hyprctl cursorpos) == "$pointer" ]]
+fi
+screen close "$editor"
+screen close "$browser"
+END
+vm 'cd ~/agent && ./claude points' || fail "an agent could not point or save, or moved the person's pointer"
+
 echo "== the person watches an agent that works, and can type when it asks"
 vm "cat >~/agent/watched" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
@@ -147,7 +179,21 @@ pw-dump | jq -e '. as $all | [.[] | select(.info.props?["media.class"] == "Strea
     $all[] | select(.id == $sink).info.props["node.name"]] | unique == ["t1omarchy"]'
 screen close "$window"
 sleep 1
-[[ $(hyprctl -j clients | jq '[.[] | select(.class | test("chrom"))] | length') == 1 ]]
+persons() { hyprctl -j clients | jq -r '.[] | select(.class | test("chrom")) | .workspace.name'; }
+[[ $(persons | wc -l) == 1 ]]
+# All the windows that the browser brings back stay out of the way of the person.
+hyprctl dispatch 'hl.dsp.exec_cmd("chromium --new-window about:blank", { workspace = "9 silent", no_initial_focus = true })'
+for _ in {1..50}; do [[ $(persons | wc -l) == 2 ]] && break; sleep 0.2; done
+pkill -o -TERM chromium
+while pgrep chromium >/dev/null; do sleep 0.2; done
+preferences=~/.config/chromium/Default/Preferences
+jq -c '.session.restore_on_startup = 1' "$preferences" >preferences.new && mv preferences.new "$preferences"
+here=$(hyprctl -j activeworkspace | jq -r .name)
+window=$(screen browser "file://$HOME/agent/page.html" | cut -d' ' -f2)
+screen close "$window"
+sleep 1
+[[ $(persons | wc -l) == 2 && $(persons | sort -u | wc -l) == 1 && $(persons | sort -u) != "$here" ]]
+[[ $(hyprctl -j activewindow | jq -r .class) == person ]]
 END
 vm 'cd ~/agent && ln -sf /bin/bash codex && ./claude browses' || fail "an agent could not use the person's browser, or disturbed the person"
 

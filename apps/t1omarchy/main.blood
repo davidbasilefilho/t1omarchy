@@ -118,7 +118,7 @@ priv fn mode_of(named: Option<Mode>) -> Option<Mode> needs { std.sys.Env, std.sy
     mode
 }
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+pub fn main() -> u8 needs { screen.Machine, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let action = cli.parse<Action>(std.os.args()) catch { usage => return cli.report(usage) }
     provide { std.tasks.PoolTasks } {
         match action {
