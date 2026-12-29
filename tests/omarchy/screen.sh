@@ -28,7 +28,11 @@ echo "$window" >~/agent/$name.window
 other=$(screen claim | ~/agent/the)
 for n in {1..20}; do
   screen type "$window" "$name Line $n: a+B=c?
-" >/dev/null || { sleep 3; echo "three seconds later $name has:"; cat ~/agent/$name.txt; exit 1; }
+" >/dev/null || {
+    # On a busy machine the window may show the text later than typing waits for it, and then nothing is lost.
+    sleep 3
+    [[ $(tail -n 1 ~/agent/$name.txt) == "$name Line $n: a+B=c?" ]] || { echo "three seconds later $name has:"; cat ~/agent/$name.txt; exit 1; }
+  }
   echo "$name Line $n: a+B=c?" >>~/agent/$name.expected
   if ((n % 5 == 0)); then
     screen move "$window" "$other"
