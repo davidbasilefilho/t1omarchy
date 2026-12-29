@@ -838,6 +838,13 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
 priv const NO_FOCUS: str = "did not take focus"
 priv const AMBIGUOUS: str = "is ambiguous"
 
+/// Whether all that a name could mean is one menu that the program lists more than once, as LibreOffice does with
+/// each. Two buttons with one name may do different things, so these stay a question.
+priv fn is_same_menu(said: str) -> bool {
+    let matches = [line.trim().clone() for line in said.lines() if line.starts_with("  ")]
+    !matches.is_empty() && matches[0].starts_with("menu") && matches.all { line => line == matches[0] }
+}
+
 /// Omarchy's command looks at once whether a field has its text, and some programs, as Chrome for a number, take it a
 /// moment later.
 priv const NOT_FILLED: str = "after filling it, not the text given"
@@ -1044,11 +1051,19 @@ priv const SAME_TITLE: str = "and none is clearly"
 
 priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Machine } fails { Error } {
     let answer = screen.look_once(target, verb, options)?
-    // A number that is also a part of a name, as 8 of "8-bit", is the one of the list.
-    if verb == .Press && answer.stderr.contains(AMBIGUOUS) && !options.contains("--role") && !options.is_empty() && (try { std.num.parse_u64(options[0])? }.ok()).is_some() {
+    if verb == .Press && answer.stderr.contains(AMBIGUOUS) && !options.is_empty() {
         let listed = options.clone()
-        listed.push("--listed")
-        answer = screen.look_once(target, verb, listed)?
+        // A number that is also a part of a name, as 8 of "8-bit", is the one of the list.
+        let is_number = (try { std.num.parse_u64(options[0])? }.ok()).is_some()
+        if !is_number && is_same_menu(answer.stderr) {
+            let found = screen.look_once(target, .Controls, ["--find", options[0].clone()])?.stdout.lines()
+            let rows = [control for line in found if read_control(line) is .Some(control)]
+            if rows.find({ row => row.role.starts_with("menu") && row.name == options[0] }) is .Some(row) { listed[0] = row.number.clone() }
+        }
+        if is_number || listed[0] != options[0] {
+            listed.push("--listed")
+            answer = screen.look_once(target, verb, listed)?
+        }
     }
     for _ in 0..40 {
         if !answer.stderr.contains(SAME_TITLE) && !answer.stdout.contains(SAME_TITLE) { break }

@@ -151,6 +151,10 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   fi
   screen type "$sheet" $'one\t\t\ttwo\n'
   screen use "$sheet" read | grep 'A1: one | D1: two'
+  # It lists each menu twice, and a way through one is a single command.
+  screen use "$sheet" press Format Columns "Width..." >~/agent/dialog
+  for _ in {1..20}; do screen windows | grep -q 'soffice,Column Width' && break; sleep 0.3; done
+  screen use "$(screen windows | grep -oP '^  \K\w+(?=.*soffice,Column Width)')" press Cancel --no-changes
   # A slow machine needs seconds for the first dialog, and then a later command names it.
   screen key "$sheet" ctrl+1 >~/agent/dialog
   for _ in {1..20}; do grep -q 'soffice,Format Cells' ~/agent/dialog && break; sleep 0.3; screen use "$sheet" screenshot >>~/agent/dialog; done
