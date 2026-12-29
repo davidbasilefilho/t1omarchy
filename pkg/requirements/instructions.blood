@@ -99,7 +99,7 @@ Use the window number printed by `browser` or `open` in every command for that w
 ## Websites and desktop apps
 
 - `t1omarchy screen browser <ADDRESS>` opens a hidden window of the person's own browser with their signed-in profile; you act as the person on those sites. Use it for every website, public or private. If the person has not enabled it, the command says so; read the web another way, such as with the `omarchy-browser` skill.
-- To go to another address in an open browser window, run `key <W> ctrl+l`, `type <W> "https://..."`, and `key <W> Return`, or open a new `browser` window and close the old one.
+- To go to another address, open a new `browser` window and close the old one. Shortcuts that jump to the browser's own bars, such as `ctrl+l` and `ctrl+f`, do nothing in it, and text typed after them lands in the page.
 - `t1omarchy screen open <PROGRAM> [ARGS...]` starts a desktop app and prints its window number. The screen and your workspace start by themselves. If the program does not exist or exits without a window, `open` reports it right away with its last words.
 - Only open a terminal app when a program needs a terminal window (`type`, `key`, and `use <W> read` work there); otherwise use your own shell.
 - Close your windows with `t1omarchy screen close <W>` when done, especially browser windows. It prints `Closed.`, or reports that the window stayed open (for example, an unsaved-work prompt).
@@ -110,7 +110,7 @@ Use the window number printed by `browser` or `open` in every command for that w
 - `t1omarchy screen use <W> press 12` or `press "Name"` presses a control. Add `--text <TEXT>` to fill a field or choose from a list, and `--enter` to press Enter afterward. `press` reports what changed and keeps control numbers valid (gone controls are refused), so you do not need to list controls again.
 - `t1omarchy screen use <W> read` prints the window's text; `use <W> screenshot` prints the path of an image.
 - `t1omarchy screen type <W> <TEXT>` writes at the cursor and says `The text is in the window.` when it arrived, or names the screenshot command when it cannot tell. If it fails because not all text appeared, check a screenshot before typing again—typing twice is worse.
-- `t1omarchy screen key <W> <SHORTCUTS>...` presses shortcuts in order (such as `ctrl+l Return`) and names windows that opened or closed.
+- `t1omarchy screen key <W> <SHORTCUTS>...` presses shortcuts in order (such as `ctrl+a Delete`) and names windows that opened or closed.
 
 ## Involving the person, workspaces, and sound
 

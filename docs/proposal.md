@@ -168,10 +168,11 @@ The screen has one keyboard, which goes to the window in front. Without turns, t
 
 **The person's own browser works.** On the same computer, Helium was opened again with `--force-renderer-accessibility`. A new window of it, with the person's profile, opened on a hidden workspace of their desktop, and its list and buttons were used by name there while the person stayed where they were. What failed is the search for the window: Omarchy's commands find it by its title, and lose it when the title changes and the browser has a second window.
 
-`t1omarchy screen` does this now, tried on a desktop that nobody saw and with a test profile. A hidden window tells its new title late, so the commands wait for it. Four limits are known:
+`t1omarchy screen` does this now, tried on a desktop that nobody saw and with a test profile. A hidden window tells its new title late, so the commands wait for it. Five limits are known:
 
 - The stable Omarchy 4.6 has no `omarchy agent computer` yet, so there an agent can type and press keys, but not use names or take pictures. The development version has it.
 - Two windows of the browser with the same title cannot be told apart by name. The agent is told to go to another page.
+- The address bar and the search bar of the browser cannot be reached with the keyboard: the browser goes there only while its window keeps the focus, and that would take it from the person. `browser` opens another address instead.
 - A window that a page opens by itself, as some sign-ins do, comes up on the person's workspace and not on the agent's.
 - Each key that an agent sends to this window takes the focus from the person's window for an instant and gives it back. No key of the person gets lost, but an app that acts on losing the focus notices.
 
