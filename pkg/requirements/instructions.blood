@@ -1,7 +1,7 @@
 namespace requirements
 
 /// Teaches agents to use their screen, and takes away the instructions of Omarchy for the same work, whose
-/// commands stay. Every agent reads its skills from a folder of its own. Omarchy links its skills into each of
+/// commands stay. Those for a browser stay too until agents may use the one of the person. Every agent reads its skills from a folder of its own. Omarchy links its skills into each of
 /// them again with some updates, but leaves a link of someone else by the same name alone, so a link to an
 /// empty folder keeps each of the two away. `action` is `check`, `run` or `undo`.
 priv fn screen_skill(action: str) -> str {
@@ -10,10 +10,14 @@ skill="$skills/t1omarchy-screen" nothing="$skills/none"
 # The folders of omarchy-agent-skills-link.
 folders=(~/.agents/skills ~/.claude/skills ~/.codex/skills ~/.pi/agent/skills ~/.gemini/config/skills ~/.hermes/skills)
 for profile in ~/.hermes/profiles/*/; do [[ ! -d $profile ]] || folders+=("${profile}skills"); done
-# replace <from> <to>: the two skills of Omarchy, wherever they are linked.
+replaced=(omarchy-computer) state="${XDG_STATE_HOME:-$HOME/.local/state}/t1omarchy"
+if [[ @ACTION@ == undo ]] || grep -qxs own-browser "$state/added" || grep -qs headless "$state/mode"; then replaced+=(omarchy-browser); fi
+# replace <from> <to>: the skills of Omarchy, wherever they are linked.
 replace() {
-  for link in "${folders[@]/%//omarchy-computer}" "${folders[@]/%//omarchy-browser}"; do
-    [[ $(readlink "$link") != $1 ]] || ln -sfn "$2${3:+/${link##*/}}" "$link" || exit 1
+  for name in "${replaced[@]}"; do
+    for link in "${folders[@]/%//$name}"; do
+      [[ $(readlink "$link") != $1 ]] || ln -sfn "$2${3:+/$name}" "$link" || exit 1
+    done
   done
 }
 case @ACTION@ in
@@ -23,7 +27,7 @@ case @ACTION@ in
 END
     for folder in "${folders[@]}"; do
       [[ $(readlink "$folder/t1omarchy-screen") == "$skill" ]] || exit 1
-      [[ $(readlink "$folder"/omarchy-{computer,browser}) != */default/agents/skills/* ]] || exit 1
+      [[ $(readlink "${replaced[@]/#/$folder/}") != */default/agents/skills/* ]] || exit 1
     done
     ;;
   run)
@@ -41,6 +45,13 @@ END
     rm -f "${skill:?}/SKILL.md"
     ;;
 esac"#.replace("@SKILL@", skill().trim()).replace("@ACTION@", action)
+}
+
+/// Once agents may use the browser of the person, what they know has to change too.
+priv fn for_the_skill() -> str {
+    r#"if [[ -e "${XDG_DATA_HOME:-$HOME/.local/share}/t1omarchy/skills/t1omarchy-screen/SKILL.md" ]]; then
+@RUN@
+fi"#.replace("@RUN@", screen_skill("run"))
 }
 
 /// Tells every agent that `sudo` works, in the file that Omarchy links into each of them.

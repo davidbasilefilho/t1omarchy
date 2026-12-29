@@ -82,12 +82,12 @@ T3 Code runs as a service on a headless machine, and on your computer if you cho
 
 ## 🖥️ A screen for the agents
 
-Agents use apps and websites on a screen that you do not see, each on workspaces of its own. They never move your mouse, take your keyboard or change the window that you are in, and you hear nothing of it. It also works while the computer is locked, and on a machine without a monitor.
+Agents use apps and websites on a screen that you do not see, each on workspaces of its own. They never move your mouse, take your keyboard or change the window that you are in, and you hear nothing of it. Only a window in your own browser is different: it plays on your speakers, a window that a page opens by itself comes up in front of you, and each key that the agent presses takes the focus from your window for an instant. It also works while the computer is locked, and on a machine without a monitor.
 
 `t1omarchy setup interactive` offers three things for it:
 
 - `screen-skill` teaches your agents to use it, in place of Omarchy's own skills for the desktop and the browser. `undo` brings those back.
-- `own-browser` lets them read the pages in your own browser, where you are signed in. They act as you there, so choose it only if you want that.
+- `own-browser` lets them use your own browser, where you are signed in. They act as you there, so choose it only if you want that.
 - `bar-button` puts a button beside the workspace numbers of the bar. It takes you to the screen and back, and turns to the color for warnings when an agent waits for you.
 
 On the screen you change workspace with your own shortcuts. You watch while an agent works, and you can type and click when it stops or asks for you. For a key instead of the button, let one of your shortcuts run `t1omarchy screen toggle`.

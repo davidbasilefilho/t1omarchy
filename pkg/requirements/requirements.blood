@@ -192,7 +192,7 @@ pub fn all() -> Vec<Requirement> {
             interactive: .Optional
             check: .Succeeds(["bash", "-c", show_pages("check")])
             setup: .Some(Setup {
-                run: "${show_pages("run")}\necho 'Your browser does this from the next time that it starts.'"
+                run: "${show_pages("run")}\necho 'Your browser does this from the next time that it starts.'\n${for_the_skill()}"
                 undo: show_pages("undo")
             })
         },
