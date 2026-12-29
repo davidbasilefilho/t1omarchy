@@ -189,7 +189,8 @@ for _ in {1..50}; do [[ $(persons | wc -l) == 2 ]] && break; sleep 0.2; done
 process=$(hyprctl -j clients | jq '[.[] | select(.class | test("chrom"))][0].pid')
 kill "$process"
 while kill -0 "$process" 2>/dev/null; do sleep 0.2; done
-preferences=$(echo ~/.config/*/Default/Preferences)
+# Omarchy brings settings for several browsers, and the one that ran wrote last.
+preferences=$(find ~/.config -path "*/Default/Preferences" -printf "%T@ %p\n" | sort -n | tail -n1 | cut -d" " -f2-)
 jq -c '.session.restore_on_startup = 1' "$preferences" >preferences.new && mv preferences.new "$preferences"
 here=$(hyprctl -j activeworkspace | jq -r .name)
 window=$(screen browser "file://$HOME/agent/page.html" | cut -d' ' -f2)
