@@ -387,7 +387,7 @@ pub fn Screen.press_keys(screen: Screen, window: str, keys: str) needs { Desktop
     fail .Failed("The keyboard was not free for two seconds.")
 }
 
-/// Refuses the keys for a window while a dialog of its program is in front that has to be answered first. The program
+/// Refuses to work a window while a dialog of its program is in front that has to be answered first. The program
 /// would give them to the dialog, where a Return presses whatever button has the focus.
 priv fn Screen.refuse_behind_dialog(screen: Screen, window: str) needs { Machine } fails { Error } {
     let siblings = [line.split("\t") for line in ask(screen, "siblings", [.Some(window.clone())])?.lines()]
@@ -398,7 +398,7 @@ priv fn Screen.refuse_behind_dialog(screen: Screen, window: str) needs { Machine
     for sibling in siblings {
         // A dialog may open another one, and then the later one is in front.
         if sibling.len() != 3 || !lines.contains(sibling[2]) || (is_dialog && sibling[1] != "later") { continue }
-        fail .Refused("The dialog '${sibling[2]}', window ${called(sibling[0])}, is in front of this window and would take the keys, so nothing was pressed. Answer or close it first.")
+        fail .Refused("The dialog '${sibling[2]}', window ${called(sibling[0])}, is in front of this window and keeps it from working, so nothing was done. Answer or close it first.")
     }
 }
 
@@ -641,7 +641,11 @@ pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<s
     // What the command before asked for may still be on its way, and a picture or a list would show it half done.
     if verb == .Screenshot || verb == .Controls || verb == .Read { screen.settle_to_look(.Some(window.clone()))? }
     let said = if verb == .Press { screen.press_all(window, options)? } else { screen.work(window, verb, options)? }
-    if (verb == .Controls || verb == .Press) && !options.contains("--find") { said = screen.without_bars(screen.target(window, false)?, said)? }
+    // A button may close its own window, and then the list is of another one.
+    let is_there = screen.windows()?.any { other => other.id == window }
+    if is_there && (verb == .Controls || verb == .Press) && !options.contains("--find") {
+        said = screen.without_bars(screen.target(window, false)?, said) catch { Error.Refused(_) => said.clone(), _ => ? }
+    }
     if verb == .Read { toon_of(std.json.encode(Shown { text: said.trim().clone() })) } else { in_toon(said) }
 }
 
@@ -764,6 +768,7 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
     if (options.any { option => option.starts_with("--window") }) { fail .Refused("The window is the one before '${verb.name()}'.") }
     if verb == .Click || verb == .Drag || verb == .Scroll { return screen.use_pointer(window, verb, options)? }
     let target = screen.target(window, verb == .Press)?
+    if verb == .Press { screen.refuse_behind_dialog(window)? }
     // Omarchy's own question on the desktop, which an agent may know from there. The skill says who is asked here.
     let words = [option.clone() for option in options if option != "--confirm"]
     if verb == .Read && screen.terminal_text(window, target)? is .Some(text) { return text.clone() }
@@ -833,6 +838,7 @@ fail "The control is not where it was. List the controls again."
 priv fn Screen.use_pointer(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
     let environment = screen.environment.clone()
     environment.push("OMARCHY_PATH=/usr/share/omarchy")
+    screen.refuse_behind_dialog(window)?
     let place = screen.take_turn(window, true)?
     let answer = try {
         let command: Vec<str> = ["omarchy", "agent", "computer", verb.name()]
