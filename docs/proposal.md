@@ -132,7 +132,7 @@ Neither project has all of it:
 - **The person goes first.** In both, the person's own input stops or pauses the agent.
 - **The limits are outside the model.** One local service holds the sites and apps that agents may use, and checks the target again right before each action. Sending, deleting, signing in and paying wait for the person.
 
-**One Hyprland for all agents.** The screen is one Hyprland in a window of the person's session. Each agent's workspace is on an output of its own inside it, because a workspace that is not shown is not drawn: its pictures are old, and fields of a page take no text. When the person looks, the workspace moves to the window that they see. There is one keyboard focus and one pointer, so agents that work by name go on side by side, and typing and the pointer go in short turns.
+**One Hyprland for all agents.** The screen is one Hyprland in a window of the person's session. A workspace has only one agent at a time, and the screen refuses a second one. Each agent's workspace is on an output of its own inside it, because a workspace that is not shown is not drawn: its pictures are old, and fields of a page take no text. When the person looks, the workspace moves to the window that they see. There is one keyboard focus and one pointer, so agents that work by name go on side by side, and typing and the pointer go in short turns.
 
 **The apps of the person.** On a computer that a person uses, agents use the person's own browser with the person's own profile, not a copy, so its sign-ins and its password manager are there. A browser keeps all windows of a profile in one program, which belongs to the screen where it started. So an agent gets a new window of the browser that is already open, on a workspace that is not shown, and works there by name, because the pointer on that screen is the person's. Two things have to be tried: how much of a page can be used that way, and how this window appears in the workspace of the agent. Other apps that are closed can start on the agents' screen with the same files and sign-ins.
 
@@ -190,7 +190,7 @@ The commands were Omarchy's own, and the browser was one that Omarchy's agent br
 | Both agents use the keyboard    | Without turns, one lost a line and one a field, because filling a field also uses the keyboard    |
 | A dialog, 0.1 s after it opened | The command said that it pressed OK, and the dialog stayed open. The rest of the page was not reached |
 
-So filling a field needs a turn like typing does, and a press has to check that it worked and try again. The names of the controls are in the language of the person, so nothing of ours may look for an English one.
+Each agent was in its own workspace and its own browser. What they share is the one keyboard of the screen, so filling a field needs a turn like typing does, and a press has to check that it worked and try again. The names of the controls are in the language of the person, so nothing of ours may look for an English one.
 
 What the trials showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
 
