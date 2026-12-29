@@ -14,8 +14,8 @@ pub enum ScreenAction {
     Browser {
         @cli.Command(help: "Which of your workspaces, instead of the first one")
         workspace: Option<str>,
-        @cli.Command(help: "The number of a window of yours that this page takes the place of. It closes", value_name: "WINDOW")
-        replace: Option<str>,
+        @cli.Command(help: "Show the page in this browser window of yours, in place of the one there, and open no other window", value_name: "WINDOW")
+        window: Option<str>,
         @cli.Command(positional: true, help: "The address of a page")
         address: str,
     },
@@ -136,9 +136,9 @@ priv fn say<T: std.Json>(answer: T) needs { std.sys.Stdio } fails { std.sys.IoEr
     std.sys.Stdio.write_out(screen.toon_of(std.json.encode(answer)))?
 }
 
-priv fn say_opened(running: screen.Screen, window: screen.Window) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+priv fn say_opened(running: screen.Screen, window: screen.Window, before: Option<str>) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
-    let seen = running.first_look(window.id)?
+    let seen = running.first_look(window.id, before)?
     if seen.is_empty() { say(Untitled { title: window.title.clone() })? } else { std.sys.Stdio.write_out(seen)? }
 }
 
@@ -164,12 +164,13 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
         },
     }
     match action {
-        .Open { workspace, command } => say_opened(running, running.open(command, workspace)?)?,
-        .Browser { workspace, replace, address } => {
+        .Open { workspace, command } => say_opened(running, running.open(command, workspace)?, .None)?,
+        .Browser { workspace, window, address } => {
             if !may_use_browser() { fail .Refused("The person has not chosen that agents may use their browser. They can with `t1omarchy setup interactive --add own-browser`. Until then, use another way to read the web.") }
-            let opened = running.open_browser(address, workspace)?
-            if replace is .Some(old) { let _ = running.close(id_of(old))? }
-            say_opened(running, opened)?
+            let .Some(name) = window else { return say_opened(running, running.open_browser(address, workspace)?, .None)? }
+            let before = running.go_to(id_of(name), address)?
+            let .Some(same) = running.windows()?.find { other => other.id == id_of(name) } else { fail .Failed("The window closed.") }
+            say_opened(running, same, .Some(before))?
         },
         .Windows => say(Overview { workspaces: [number(workspace) for workspace in running.workspaces()?], windows: shown(running.windows()?) })?,
         .Type { window, text } => match running.type_text(id_of(window), text)? {

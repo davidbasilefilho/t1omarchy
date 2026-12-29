@@ -255,7 +255,17 @@ if screen use "$window" controls >/dev/null 2>&1; then
   becomes "Ordered by Ana"
   screen use "$window" controls | grep "controls\[2\]"
 fi
-window=$(screen browser --replace "$window" "file://$HOME/agent/page.html" | ~/agent/the)
+# A page that comes late is there in the answer.
+cd ~/agent; python3 -c 'import http.server, time
+class Slow(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self): time.sleep(2); super().do_GET()
+http.server.HTTPServer(("127.0.0.1", 8123), Slow).serve_forever()' >/dev/null 2>&1 &
+server=$!
+late=$(screen browser --window "$window" "http://127.0.0.1:8123/shop.html")
+kill $server
+window=$(~/agent/the <<<"$late")
+if screen use "$window" controls >/dev/null 2>&1; then grep "controls\[2\]" <<<"$late"; fi
+window=$(screen browser --window "$window" "file://$HOME/agent/page.html" | ~/agent/the)
 [[ $(screen windows | grep -c '^  p') == 1 ]]
 screen close "$window"
 sleep 1

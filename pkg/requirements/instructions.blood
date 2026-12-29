@@ -109,7 +109,7 @@ agent-screen: t1omarchy screen
 
 Answers are TOON. Both give the `window`, a name such as `w18000002` or `p18000006` that every other command takes, and the window's `controls`, so the first press needs no listing. Terminals give none, and neither does a browser window whose title another window has. Close with `t1omarchy screen close <W>` when done, as an open browser window stays in the person's browser.
 
-In `browser` windows, browser-bar shortcuts (`ctrl+l`, `ctrl+f`) do nothing, and text typed after them lands in the page. `t1omarchy screen browser --replace <W> <ADDRESS>` opens another address and closes the old window. Windows a page opens itself, like some sign-ins, appear on the person's workspace out of reach; tell them.
+In `browser` windows, browser-bar shortcuts (`ctrl+l`, `ctrl+f`) do nothing, and text typed after them lands in the page. `t1omarchy screen browser --window <W> <ADDRESS>` shows another address in the same window. Windows a page opens itself, like some sign-ins, appear on the person's workspace out of reach; tell them.
 
 ## Working a window
 

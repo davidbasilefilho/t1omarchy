@@ -214,6 +214,10 @@ priv fn understood(answer: str) -> str fails { Error } {
     if text == "ok" { return "" }
     if (try { std.text.strip_prefix(text, "error: =")? }.ok()) is .Some(said) { return said.clone() }
     if (try { std.text.strip_prefix(text, "error: !")? }.ok()) is .Some(why) { fail .Refused(why.clone()) }
+    // An update replaces the program while the rules of the screen stay as they were when it started.
+    if text.contains("attempt to call a nil value (field") {
+        fail .Refused("Another version of t1omarchy started this screen. Close your windows and run `t1omarchy screen stop`, and the next `open` or `browser` starts it again.")
+    }
     fail .Failed("The screen answered: $text")
 }
 
@@ -373,6 +377,22 @@ exit 1"#
     }
 }
 
+/// Shows another page in a window of the person's browser that the agent has. A window that nobody looks at cannot get
+/// the cursor into its address bar, but a new tab has it there. So the page opens in one, and the tab before it closes.
+/// Gives the page that was there, which the window may still show for a moment.
+pub fn Screen.go_to(screen: Screen, window: str, address: str) -> str needs { Machine } fails { Error } {
+    let target = screen.target(window, true)?
+    if !target.is_on_desktop { fail .Refused("Window $window is not one that `t1omarchy screen browser` opened.") }
+    if address.starts_with("-") || (address.lines().len() != 1) { fail .Refused("'$address' is not an address.") }
+    let _ = screen.look(target, .Controls, [])?
+    let before = screen.ask_page(target, "printf %s \"$$node\"", "")?.stdout.clone()
+    screen.press_keys(window, shortcut("ctrl+t")?)?
+    screen.write_letters(target, address.replace(" ", "%20").replace("\t", "%09"))?
+    // The browser completes an address that it knows, and Delete takes that away again.
+    screen.press_keys(window, "${shortcut("Delete")?}${shortcut("Return")?}${shortcut("ctrl+Page_Up")?}${shortcut("ctrl+w")?}")?
+    before
+}
+
 /// What the window showed after typing.
 @derive(Copy, Eq)
 pub enum Arrival {
@@ -519,22 +539,35 @@ priv struct Shown { text: str }
 
 /// The controls of a window that just opened, as TOON with its title, once they stay the same. Nothing for a window
 /// that has none to tell, as a terminal.
-pub fn Screen.first_look(screen: Screen, window: str) -> str needs { Machine } fails { Error } {
+/// `before` is the page that the window showed until now, as [[screen.Screen.go_to]] gives it.
+pub fn Screen.first_look(screen: Screen, window: str, before: Option<str>) -> str needs { Machine } fails { Error } {
     let target = screen.target(window, false)?
     let text = std.path.join(folder()?, "text-${target.process}")
     if std.sys.Fs.exists(text) catch { std.sys.IoError { .. } => false } { return "" }
     let last = ""
     let timer = std.time.Timer.start()
-    while timer.elapsed_ms() < 3000 {
+    // A page from the network may take a while to come.
+    while timer.elapsed_ms() < (if target.is_on_desktop { 10_000 } else { 3000 }) {
         let answer = screen.look_once(target, .Controls, [])?
         // A hidden window tells its title late, and for one that keeps the title of another nobody should wait here.
-        if answer.stderr.contains(SAME_TITLE) && timer.elapsed_ms() < 500 { continue }
-        // A page that still loads has the controls of the browser alone at first.
-        if answer.status != .Code(0) || answer.stdout == last { break }
+        if answer.stderr.contains(SAME_TITLE) && timer.elapsed_ms() < 2000 { continue }
+        if answer.status != .Code(0) { break }
+        // A page that still loads has the controls of the browser alone at first, and these stay the same.
+        if answer.stdout == last && (!target.is_on_desktop || screen.has_loaded(target, before ?? "")?) { break }
         last = answer.stdout.clone()
         std.time.sleep(std.time.millis(150))
     }
     if last.is_empty() { "" } else { in_toon(screen.without_bars(target, as_here(last, target))?) }
+}
+
+/// Whether the page that the window of a browser shows is there, as its last list of controls found the window.
+priv fn Screen.has_loaded(screen: Screen, target: Target, before: str) -> bool needs { Machine } fails { Error } {
+    screen.ask_page(target, HAS_LOADED, before)?.status == .Code(0)
+}
+
+/// Runs a script that goes on after `FIND_PAGE`, with a word of its own as `$3`.
+priv fn Screen.ask_page(screen: Screen, target: Target, script: str, word: str) -> std.sys.Output needs { Machine } fails { Error } {
+    run(["bash", "-c", "$FIND_PAGE\n$script", "page", target.address.clone(), target.process.clone(), word.clone()], screen.environment_of(target)?)?
 }
 
 /// Presses one control after the other, each with its own options, and gives what all of them changed.
@@ -578,7 +611,7 @@ priv fn steps_of(options: Vec<str>) -> Vec<Vec<str>> {
 priv fn Screen.without_bars(screen: Screen, target: Target, said: str) -> str needs { Machine } fails { Error } {
     let lines = said.lines()
     if (lines.count { line => read_control(line).is_some() }) < 5 { return said.clone() }
-    let answer = run(["bash", "-c", ON_THE_PAGE, "page", target.address.clone(), target.process.clone()], screen.environment_of(target)?)?
+    let answer = screen.ask_page(target, ON_THE_PAGE, "")?
     if answer.status != .Code(0) { return said.clone() }
     let on_page = answer.stdout.lines()
     let kept = lines.filter { line => if read_control(line) is .Some(control) { on_page.contains(control.number) } else { true } }
@@ -586,26 +619,35 @@ priv fn Screen.without_bars(screen: Screen, target: Target, said: str) -> str ne
     "${std.text.join(kept, "\n")}\nThe ${lines.len() - kept.len()} controls of the browser around the page are not here. `t1omarchy screen use ${target.window} controls --find <TEXT>` finds them.\n"
 }
 
-/// The numbers of the controls on the page that the window of a browser shows. The window names the page in its
-/// relations, and the page counts its way up to the window, which is how the list says where each control is.
-priv const ON_THE_PAGE: str = r#"bus=$(busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress | cut -d'"' -f2)
+/// Finds the page that the window of a browser shows, which the window names in its relations: `$app` and `$node`.
+priv const FIND_PAGE: str = r#"bus=$(busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress | cut -d'"' -f2)
 ask() { busctl --address="$bus" "$@" 2>/dev/null; }
-at=org.a11y.atspi.Accessible list=$XDG_RUNTIME_DIR/omarchy-computer/controls.$1.json
+at=org.a11y.atspi.Accessible list=$XDG_RUNTIME_DIR/omarchy-computer/controls.$1.json node=
 for app in $(ask call org.a11y.atspi.Registry /org/a11y/atspi/accessible/root $at GetChildren | grep -o '":[^"]*"' | tr -d '"'); do
   [[ $(ask call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s "$app") == "u $2" ]] || continue
   frame=$(ask call "$app" /org/a11y/atspi/accessible/root $at GetChildAtIndex i "$(jq .frame "$list")" | cut -d'"' -f4)
   # Relation 13 is "embeds".
   node=$(ask --json=short call "$app" "$frame" $at GetRelationSet | jq -r 'first(.data[0][] | select(.[0] == 13))[1][0][1]')
-  [[ $node == /* && $(ask call "$app" "$node" $at GetRoleName) == 's "document web"' ]] || exit 1
-  path=
-  while [[ $node != "$frame" ]]; do
-    [[ $node == /* && $node != */null ]] || exit 1
-    path=$(ask call "$app" "$node" $at GetIndexInParent | cut -c3-)${path:+,$path}
-    node=$(ask get-property "$app" "$node" $at Parent | cut -d'"' -f4)
-  done
-  exec jq -r --argjson page "[$path]" '.elements[] | select(.path[:($page | length)] == $page).n' "$list"
+  break
 done
-exit 1"#
+[[ $node == /* && $(ask call "$app" "$node" $at GetRoleName) == 's "document web"' ]] || exit 1"#
+
+/// The page is empty until it comes, and then busy while it loads, which is state 3. Before it, the window may show the
+/// page that it takes the place of, given as `$3`, and one of the browser for a new tab.
+priv const HAS_LOADED: str = r#"[[ $node != "$3" && $(ask get-property "$app" "$node" $at ChildCount) != "i 0" ]] || exit 1
+[[ $(ask call "$app" "$node" org.a11y.atspi.Document GetAttributeValue s URI) != 's "chrome://new'* ]] || exit 1
+read -r _ _ states _ < <(ask call "$app" "$node" $at GetState)
+(( !(states >> 3 & 1) ))"#
+
+/// The numbers of the controls on the page. The page counts its way up to the window, which is how the list says
+/// where each control is.
+priv const ON_THE_PAGE: str = r#"path=
+while [[ $node != "$frame" ]]; do
+  [[ $node == /* && $node != */null ]] || exit 1
+  path=$(ask call "$app" "$node" $at GetIndexInParent | cut -c3-)${path:+,$path}
+  node=$(ask get-property "$app" "$node" $at Parent | cut -d'"' -f4)
+done
+exec jq -r --argjson page "[$path]" '.elements[] | select(.path[:($page | length)] == $page).n' "$list""#
 
 priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
     if (options.any { option => option.starts_with("--window") }) { fail .Refused("The window is the one before '${verb.name()}'.") }
