@@ -16,21 +16,21 @@ pub enum Mode {
 @cli.Command(
     name: "t1omarchy",
     about: "Omarchy ready for coding agents",
-    version: "0.2.0",
+    version: "0.3.0",
     after_help: "Exit code: 0 when everything needed is ready, 1 when something needed is missing or could not be checked, 2 when the command is wrong.",
 )
 pub enum Action {
     @cli.Command(help: "Check whether this machine is ready for coding agents. It only reads and changes nothing")
     Check {
-        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too")
-        mode: Mode,
+        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too. Without it, the one of the last setup")
+        mode: Option<Mode>,
         @cli.Command(help: "Print the result as JSON")
         json: bool,
     },
     @cli.Command(help: "Set up what this machine lacks, on the Omarchy that is already there. It takes a snapshot first")
     Setup {
-        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too")
-        mode: Mode,
+        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too. Without it, the one of the last setup")
+        mode: Option<Mode>,
         @cli.Command(help: "Something optional to add on a computer that you use too, by its id from `check --json`. Without it, you choose from a list", delimiter: ",")
         add: Vec<str>,
         @cli.Command(help: "Only print the commands that would run")
@@ -40,6 +40,8 @@ pub enum Action {
     },
     @cli.Command(help: "Take away what setup added to this machine, and nothing else")
     Undo,
+    @cli.Command(help: "Use apps on a screen that is only for agents, away from the person's mouse, keyboard and windows")
+    Screen(ScreenAction),
 }
 
 /// What was found out about one requirement. These are also its fields in the JSON.
@@ -68,7 +70,7 @@ pub struct Report {
 /// What is optional never makes a machine count as not ready.
 pub fn inspect(mode: Mode) -> Report needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
     let promised = requirements.all()
-    promised.retain { requirement => mode == .Headless || requirement.interactive != .Untouched }
+    promised.retain { requirement => if mode == .Headless { !requirement.for_person } else { requirement.interactive != .Untouched } }
     let findings = std.tasks.par_map(promised) { requirement =>
         Finding {
             id: requirement.id.clone()
@@ -109,13 +111,21 @@ priv fn check(mode: Mode, json: bool) -> u8 needs { std.sys.Fs, std.sys.Process,
     if report.ready { 0 } else { 1 }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+/// The mode that the command names, or the one of the last setup.
+priv fn mode_of(named: Option<Mode>) -> Option<Mode> needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let mode = if named.is_some() { named } else { saved_mode() }
+    if mode.is_none() { std.sys.Stdio.eprintln("Say which machine it is: headless when only agents use it, interactive when you use it too.") }
+    mode
+}
+
+pub fn main() -> u8 needs { screen.Machine, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let action = cli.parse<Action>(std.os.args()) catch { usage => return cli.report(usage) }
     provide { std.tasks.PoolTasks } {
         match action {
-            .Check { mode, json } => check(mode, json)?,
-            .Setup { mode, add, dry_run, no_snapshot } => setup(mode, add, dry_run, !no_snapshot)?,
+            .Check { mode, json } => if mode_of(mode) is .Some(known) { check(known, json)? } else { 2 },
+            .Setup { mode, add, dry_run, no_snapshot } => if mode_of(mode) is .Some(known) { setup(known, add, dry_run, !no_snapshot)? } else { 2 },
             .Undo => undo()?,
+            .Screen(action) => use_screen(action)?,
         }
     }
 }

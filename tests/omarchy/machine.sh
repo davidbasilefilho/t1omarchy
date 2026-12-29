@@ -3,6 +3,9 @@
 
 vm() { $VM "$@"; }
 fail() { echo "FAILED: $*" >&2; exit 1; }
+# A command that fails on its own stops the test, and nobody would know which one.
+set -E
+trap 'echo "FAILED with $?: $BASH_COMMAND (${BASH_SOURCE[0]}:$LINENO)" >&2' ERR
 
 # expect <mode> <status> <id...>
 expect() {
@@ -15,6 +18,12 @@ expect() {
   done
 }
 
+# The machine lets people in before its desktop runs, which is one of the things that a check looks for.
+desktop_runs() {
+  vm 'for _ in {1..60}; do hyprctl instances -j | jq -e "length > 0" >/dev/null && exit; sleep 0.5; done; exit 1' ||
+    fail "the desktop does not start by itself"
+}
+
 # The password of the published image. A person's terminal would ask for it.
 sign_in() { vm "echo omarchy | sudo -S sh -c '$1'" 2>/dev/null; }
 
@@ -25,9 +34,10 @@ restart() {
   for _ in {1..60}; do
     sleep 1
     now=$(vm -o ConnectTimeout=1 cat /proc/sys/kernel/random/boot_id 2>/dev/null) || continue
-    [[ $now == "$before" ]] || { sign_in true; return; }
+    # It lets people in before all of it has started.
+    [[ $now == "$before" ]] || ! sign_in true || return 0
   done
-  fail "the machine did not come back"
+  fail "the machine did not come back, or takes no password"
 }
 
 # expect_agent_sudo <yes|no>: whether an agent passes without a password. Everyone else never does, and

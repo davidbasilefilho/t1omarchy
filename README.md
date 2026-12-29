@@ -10,30 +10,47 @@ Your Omarchy, ready for coding agents.
 
 t1omarchy prepares an [Omarchy](https://omarchy.org) for agents: on a machine that only they use, or on the computer that you use too. It takes what [t3os](https://github.com/pingdotgg/t3os) gets right for them on Ubuntu and keeps what Omarchy already does well.
 
-It is early: it checks a machine and sets it up, and the screen for the agents comes next.
+It checks a machine, sets it up with a way back, and gives the agents [a screen of their own](#-a-screen-for-the-agents). It is early, so expect rough edges.
 
 ## 📦 How do I install it?
 
 It goes on top of the Omarchy that you already have, so nothing is installed again. Paste this into your agent, on the machine that you want to prepare:
 
 ```text
-Set up t1omarchy on this machine:
-https://github.com/davidbasilefilho/t1omarchy
+Install and set up t1omarchy on this machine. It builds on an existing
+Omarchy installation, so confirm Omarchy is installed first and stop
+if it is not.
 
 Download t1omarchy-linux-x86_64.tar.gz and SHA256SUMS from the newest
-release, a pre-release if there is no stable one, check the file
-against SHA256SUMS and put the program in ~/.local/bin.
+stable release of https://github.com/davidbasilefilho/t1omarchy (or
+the newest pre-release if there is no stable release yet). Verify the
+archive with SHA256SUMS and install the t1omarchy binary into
+~/.local/bin.
 
-Ask me which one this machine is: headless, if only agents use it, or
-interactive, if I use it too. Then run t1omarchy check with that mode
-and --json, and show me in plain words what is missing.
+Ask me which mode to use, because only I know:
+- headless: a machine that only agents use
+- interactive: a computer that I use too
 
-Show me what t1omarchy setup would change, with --dry-run. On a
-computer that I use too, ask me what to add and pass the ids to --add.
-Run the setup only after my yes. It asks for my password: let me type
-it myself, and never ask me to paste it in the chat.
+Run `t1omarchy check <mode> --json` (read-only) and summarize what is
+ready, missing, and optional. In interactive mode, let me choose which
+optional items to include; pass my choices with comma-separated ids
+using `--add <ids>`.
 
-Report what you verified and what is left for me to do.
+When presenting the items, explain `agent-sudo`: it lets agents run
+sudo without a password, is always part of headless mode, and is
+optional in interactive mode. It does not stop another program running
+as the same user from pretending to be an agent or starting one, and
+a tricked agent can change the whole system.
+
+Run `t1omarchy setup <mode> --dry-run` (with any chosen `--add <ids>`)
+to show what would run, and wait for me to say yes before running
+setup without `--dry-run`. Setup takes a snapshot before changing the
+system, and `t1omarchy undo` takes back only what setup added.
+
+Never ask for a password in chat. Setup prompts for the sudo password
+in the terminal; if you cannot pass a terminal prompt through, give me
+the exact `t1omarchy setup` command to run in my terminal. Remind me
+to restart the machine to finish a headless setup.
 ```
 
 Or do it yourself:
@@ -61,7 +78,19 @@ On a machine that only agents use, write `headless` in place of `interactive`, a
 
 With `agent-sudo`, agents use `sudo` without the password and never learn it, while your own terminal still asks. A program that pretends to be an agent passes too, so on your own computer it is a choice. A headless machine unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
 
-T3 Code runs as a service on a headless machine and listens only on the machine itself. Add the machine over SSH in the T3 Code of your computer, or run `t3 up` there to choose who else may reach it.
+T3 Code runs as a service on a headless machine, and on your computer if you choose it, and listens only on the machine itself. On your computer the threads then go on when its window is closed: close T3 Code before the setup, and afterwards its window connects to the service, as the setup explains. Add the machine over SSH in the T3 Code of your computer, or run `t3 up` there to choose who else may reach it.
+
+## 🖥️ A screen for the agents
+
+Agents use apps and websites on a screen that you do not see, each on workspaces of its own. They never move your mouse, take your keyboard or change the window that you are in, and you hear nothing of it. Only a window in your own browser is different: you may hear the first moment of a sound there, a window that a page opens by itself comes up in front of you, and each key that the agent presses takes the focus from your window for an instant. It also works while the computer is locked, and on a machine without a monitor.
+
+`t1omarchy setup interactive` offers three things for it:
+
+- `screen-skill` teaches your agents to use it, in place of Omarchy's own skills for the desktop and the browser. `undo` brings those back.
+- `own-browser` lets them use your own browser, where you are signed in. They act as you there, so choose it only if you want that.
+- `bar-button` puts a button beside the workspace numbers of the bar. It takes you to the screen and back, starts the screen when no agent uses it yet, and turns to the color for warnings when an agent waits for you.
+
+On the screen you change workspace with your own shortcuts. You watch while an agent works, and you can type and click when it stops or asks for you. For a key instead of the button, let one of your shortcuts run `t1omarchy screen toggle`.
 
 ## 🔧 Development
 

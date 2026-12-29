@@ -42,7 +42,7 @@ jobs:
         background: true
         run: |
           sudo apt-get update -q
-          sudo NEEDRESTART_SUSPEND=1 apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-modules-opengl qemu-utils
+          sudo NEEDRESTART_SUSPEND=1 apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-modules-opengl qemu-system-gui qemu-utils xvfb libgl1-mesa-dri libegl-mesa0 libgles2
           sudo chmod 666 /dev/kvm
       - name: Install the tools
         uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
@@ -63,6 +63,14 @@ jobs:
             run: tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/interactive.sh
             env:
               MEM: 3G
+      # After the others, because its graphics card with 3D is drawn by the processor of the runner.
+      - name: Test the screen of the agents
+        run: |
+          sed -i 's/-device virtio-vga /-device virtio-vga-gl /; s/-display none/-display sdl,gl=on/' /dev/shm/omarchy/vm-boot
+          Xvfb :9 -screen 0 1280x1024x24 +extension GLX >/dev/null 2>&1 &
+          export DISPLAY=:9 LIBGL_ALWAYS_SOFTWARE=1
+          sleep 1
+          tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/screen.sh
       # What is released is the file that was checked.
       - name: Keep the files
         if: github.event_name == 'push' && matrix.omarchy == 'stable'

@@ -1,14 +1,34 @@
 # t1omarchy
 
-[docs/proposal.md](docs/proposal.md) says what this project is, what it takes from t3os and Omarchy, and the order of the work.
+[docs/proposal.md](docs/proposal.md) describes what this project is, its design decisions, and the order of work.
 
-- The whole project is written in Blood, an early language that changes with every release, so open the `blood` skill before you write code. mise pins the version; `mise run skill` copies the skill of a new one.
-- Write Blood as its standard library does, not as a translation of JavaScript or TypeScript, because the compiler accepts both and only the first lets it find mistakes. A fixed set of values is an enum matched by name, and it becomes text only at the edge, as with `@std.Json(rename_all: ..)`. A failure or an absence is in the type (`fails`, `Option`), and a name of the prelude is never reused. `blood guide style` and `blood guide naming` have the rest; compare a change with them before you commit it, since `blood lint` does not see all of this.
-- Build on the stock Omarchy. Use its own command (`omarchy commands` lists them) before writing a new one, and never edit files that its packages own.
-- The repository is one Blood workspace: programs are in `apps/`, and each part that they share or that can stand alone is a package in `pkg/`.
-- `pkg/requirements` lists what each mode promises. A new promise starts there, with its check. A check only reads the machine.
-- Code or settings copied from t3os keep its MIT notice.
-- Files that hold a disk password or a key never enter this repository, a log or the output of a command.
-- `mise run verify` must pass. Commands that change a system run in the virtual machine of `tests/omarchy`, a real Omarchy that the workflows boot, and never on the computer that you work on.
-- The version is in `package.json` and in `apps/t1omarchy/main.blood`, and a test keeps them equal.
-- Branches: `release/0.Y.Z/version` first, then `release/0.Y.Z/<type>/<change>`. Pull requests go to `dev` and merge by squash. Titles read `<emoji> <type>(<scope>): <summary>`, as in `:wrench: fix: keep the password`: `:tada:` for feat, perf and release, `:wrench:` for fix, `:blue_book:` for docs and `:broom:` for the rest. The description of the pull request becomes the text of the commit.
+## Blood and layout
+
+Everything is written in Blood, a young language that changes with each release. `mise.toml` pins the version, and the `blood` skill in `.agents/skills` teaches that pinned version—read it when working on `.blood` files, and run `mise run skill` after an upgrade.
+
+Write idiomatic Blood instead of translating JavaScript or TypeScript. Follow `blood guide style` and `blood guide naming`; `blood lint` does not catch states kept as text instead of enums, a type named `Result` that hides the standard library's `Result`, or manual loops where `any`, `count`, `filter`, and comprehensions belong.
+
+This repository is one Blood workspace: programs live in `apps/`, and shared or independent parts live in `pkg/`. `pkg/requirements` lists what each mode promises, with a check for each; a check only reads the machine.
+
+## Omarchy, attribution, and secrets
+
+t1omarchy layers on stock Omarchy: prefer Omarchy's own commands (`omarchy commands` lists them) over new ones, and never edit files owned by its packages. Keep the MIT notice on parts taken from t3os.
+
+No disk password or key may enter the repository, a log, or command output.
+
+## Verification and versions
+
+`mise run verify` is the gate. Try anything that changes a system in the `tests/omarchy` virtual machine, which the workflows run—never on the developer's computer. If a look at a real desktop cannot be avoided, start a hidden one as a systemd unit and end it only by stopping that unit. Never send `exit` to a Hyprland: when the hidden one did not come up, the command reaches the person's own and closes everything they have open.
+
+The version lives in `package.json` and `apps/t1omarchy/main.blood`, and a test checks that they match.
+
+## Branches and pull requests
+
+Start each version on `release/0.Y.Z/version`, then branch changes as `release/0.Y.Z/<type>/<change>`. Pull requests go to `dev` and are squashed, with the pull request description becoming the commit message.
+
+A check enforces the title format `<emoji> <type>(<scope>): <summary>` (scope optional):
+
+- `:tada:` `feat`, `perf`, `release`
+- `:wrench:` `fix`
+- `:blue_book:` `docs`
+- `:broom:` `chore`, `refactor`, `test`, `ci`, `build`, `style`, `revert`

@@ -1,0 +1,21 @@
+namespace screen
+
+/// Records what the programs on the screen play, which the person does not hear, and gives the path of the
+/// recording. `.None` when nothing sounded. The sound of all agents comes together in it.
+pub fn Screen.listen(screen: Screen, seconds: u64) -> Option<str> needs { std.sys.Env, std.sys.Process } fails { Error } {
+    if seconds == 0 || seconds > 300 { fail .Refused("Listen for 1 to 300 seconds.") }
+    // Silence is nothing but zeros after the head of the file. Recordings take memory, so old ones go.
+    // Without its target, PipeWire would record what the person hears. When the target is the only output,
+    // it would forget the name and follow the default one, unless it may not move the recording.
+    let script = r#"pactl list short sinks | cut -f2 | grep -qx t1omarchy || { echo "the silent output of the screen is gone" >&2; exit 1; }
+find "$1" -name 'sound-*.wav' -mmin +60 -delete
+file=$(mktemp "$1/sound-XXXXXX.wav") || exit
+timeout -s INT "$2" pw-record --target t1omarchy -P '{ stream.capture.sink=true node.dont-fallback=true node.dont-move=true }' --format s16 "$file"
+# Without a single piece of sound, not even silence, something went wrong, and PipeWire has said what.
+[[ $(stat -c %s "$file") -gt 4096 ]] || { rm "$file"; exit 1; }
+if [[ $(tail -c +4097 "$file" | tr -d '\0' | head -c1 | wc -c) == 0 ]]; then rm "$file"; else echo "$file"; fi"#
+    let answer = run(["bash", "-c", script, "listen", folder()?, "$seconds"], screen.environment)?
+    if answer.status != .Code(0) { fail .Failed("The sound could not be recorded: ${answer.stderr.trim()}") }
+    let path = answer.stdout.trim()
+    if path.is_empty() { .None } else { .Some(path.clone()) }
+}

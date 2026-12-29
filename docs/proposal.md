@@ -89,6 +89,7 @@ The difference is what the machine holds. A headless machine has nothing private
 | Restart after a kernel crash or a hang            | Yes       | No                                                         |
 | Work that goes on after logout                    | Yes       | Offered                                                    |
 | Reaching the machine over SSH                     | Yes       | Offered                                                    |
+| T3 Code as a service                              | Yes       | Offered, and its window connects to the service            |
 | `sudo` without a password, only for agents        | Yes       | Offered                                                    |
 | Agents with full access                           | If chosen | As the person already has it                               |
 | Disk that unlocks by itself                       | Yes       | No                                                         |
@@ -111,7 +112,9 @@ This stops programs that only try whether `sudo` is open, and it keeps the passw
 
 Agents get a virtual screen beside the person's own, and each agent that uses it gets a workspace there. An agent works in any app without the person being on the same workspace or window, and without moving their mouse, using their keyboard or taking their focus. This replaces the way Omarchy lets agents use the computer today.
 
-**The person can look at any time.** The screen opens like another workspace. While an agent works in its workspace, the person only watches. When the agent stops, or pauses to ask for something, such as a sign-in, the person can use it.
+**The person can look at any time.** The screen opens like another workspace. While an agent works in its workspace, the person only watches. When the agent stops, or pauses to ask for something, such as a sign-in, the person can use it. The notification of an agent that asks opens its workspace, with the focus in the window where it stopped. An agent counts as stopped 20 seconds after its last action. While the person types or clicks there, and for 10 seconds after, the agent is told to wait. The keys and the mouse of the person are held back inside the screen, so what agents type is not affected.
+
+**A button in the bar leads there and back.** It stands right of the workspace numbers. While the person is in the screen, the numbers of the bar are its workspaces, and the button is filled and says how to leave. It turns to the color for warnings when an agent waits for the person. The person changes workspace with the shortcuts that they already have, whatever those are: a shortcut changes the workspace of the desktop under the screen, and the screen follows to the same number. Nothing here knows a key by name. When the person leaves, the desktop is again where it was. The button is an Omarchy plugin that takes the place of Omarchy's workspace numbers and shows them unchanged the rest of the time, and `undo` brings Omarchy's back.
 
 It works with every app and every agent, through commands. t1omarchy brings no MCP server, and Omarchy has none for this either. The person installs no browser extension.
 
@@ -128,61 +131,67 @@ Neither project has all of it:
 **What comes from Skydive and ZeroDive.** [Skydive](https://openai.com/index/meet-skydive/) is OpenAI's computer use for macOS and Windows, and only its description is public. [ZeroDive](https://github.com/Zerosgarden/zerodive/blob/main/docs/ARCHITECTURE.md) is an open one for macOS, under the MIT license. Both work on the screen of the person, one task at a time, so the separate screen and the workspaces are ours. These parts are worth taking:
 
 - **By name first, by pointer last.** ZeroDive presses buttons and fills fields through accessibility, which needs no pointer, and uses a real one only for dragging, hovering and what has no name. Here that also lets several agents work at once.
-- **See while acting.** Skydive sends live video to its model instead of asking for a picture after each step. Agents that take only text and pictures cannot use a video, so here one call carries several actions and answers with what changed.
+- **See while acting.** Skydive sends live video to its model instead of asking for a picture after each step. Agents that take only text and pictures cannot use a video, so here an action answers with what changed.
 - **The person goes first.** In both, the person's own input stops or pauses the agent.
-- **The limits are outside the model.** One local service holds the sites and apps that agents may use, and checks the target again right before each action. Sending, deleting, signing in and paying wait for the person.
+- **The target is checked again right before each action.** Sending, deleting, signing in and paying wait for the person.
 
-**One Hyprland for all agents.** The screen is one Hyprland in a window of the person's session. Each agent's workspace is on an output of its own inside it, because a workspace that is not shown is not drawn: its pictures are old, and fields of a page take no text. When the person looks, the workspace moves to the window that they see. There is one keyboard focus and one pointer, so agents that work by name go on side by side, and typing and the pointer go in short turns.
+**One Hyprland for all agents.** The screen is one Hyprland in a window of the person's session. An agent can have several workspaces, and a workspace has only one agent at a time (see the next paragraph). Each agent's workspace is on an output of its own inside it, because a workspace that is not shown is not drawn: its pictures are old, and fields of a page take no text. When the person looks, the workspace moves to the window that they see. Agents work by name and send their keys to one window without its focus, so they go on side by side. Only what still needs the one pointer goes in short turns.
 
-**The apps of the person.** On a computer that a person uses, agents use the person's own browser with the person's own profile, not a copy, so its sign-ins and its password manager are there. A browser keeps all windows of a profile in one program, which belongs to the screen where it started. So an agent gets a new window of the browser that is already open, on a workspace that is not shown, and works there by name, because the pointer on that screen is the person's. Two things have to be tried: how much of a page can be used that way, and how this window appears in the workspace of the agent. Other apps that are closed can start on the agents' screen with the same files and sign-ins.
+**A workspace belongs to the agent that claims it.** An agent claims a workspace before it goes there, and from then on every command of another agent on that workspace is refused, also while the first one is still on its way. Two claims at the same moment cannot both succeed. A window belongs to the agent whose workspace it is on, so an agent can move windows between its own workspaces, but cannot take one from another agent or put one on its workspace. To hand over a window, the agent gives up the whole workspace, and the other one claims it. A claim ends when the agent gives it up or its session ends, so an agent that crashed does not hold a workspace forever.
 
-Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. In the trial below, turning accessibility on before the browser opened was not enough. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
+**No service of our own at first.** Something has to decide alone who holds a workspace, and the screen's Hyprland already is that: it is one program, it runs one command at a time, and it keeps values between commands. So the commands of agents talk to it, and nothing else has to run, be updated or be repaired. A service comes only if a trial shows that commands alone are too slow or learn of changes too late, and the commands stay the same then. Neither way stops an agent that means harm, because it runs as the same user and can talk to Hyprland itself.
 
-An agent in these apps acts as the person. That is why it is offered and never turned on by itself.
+**The apps of the person.** On a computer that a person uses, agents use the person's own browser with the person's own profile, not a copy, so its sign-ins and its password manager are there. A browser keeps all windows of a profile in one program, which belongs to the screen where it started. So `t1omarchy screen browser` gives an agent a new window of the browser that is already open, on a hidden workspace of the desktop. The window belongs to a workspace of the agent all the same, with the same claims, and comes up beside the screen when the person looks at that workspace. The agent works there by name and with keys, never with the pointer, which is the person's. A browser that is closed is started first as the person would start it, on an empty workspace, so that the windows of last time come back to the person and not to the agent. Other apps that are closed can start on the agents' screen with the same files and sign-ins.
+
+Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. Turning accessibility on before the browser opened was not enough. `t1omarchy setup interactive --add own-browser` puts the option into the file that the command of the default browser reads its options from, so no list of browsers is kept here. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
+
+An agent in these apps acts as the person. That is why it is offered and never turned on by itself, and `t1omarchy screen browser` refuses until the person has chosen it.
 
 **The same screen in both modes.** Only what is under it changes:
 
 - **Interactive:** it runs inside the person's desktop, hidden until they open it.
-- **Headless:** nobody is logged in, so a desktop without a monitor starts with the machine, and the screen runs on it. Omarchy Cloud, [described below](#omarchy-is-building-a-server-edition), brings that desktop. The person watches from their own computer, over Tailscale or SSH. There are no apps of a person there, because the machine has its own logins.
+- **Headless:** Omarchy signs in by itself after the disk unlocks and starts its desktop, so the screen runs inside that one, as in the interactive mode. The virtual machine of the tests confirms it with its monitor turned off, on both versions of Omarchy. The person watches from their own computer, over Tailscale or SSH, which is not built yet. There are no apps of a person there, because the machine has its own logins.
 
-**It has to stay light.** The screen starts only when an agent first needs it, and stops after a while without use, but never while a person is watching it. It has no bar, wallpaper or animations. A workspace is only a group of windows, and the apps weigh much more than the screens, as the trial below shows.
+**It has to stay light.** All apps on the screen together get a third of the memory, because the machine has other heavy work too, and an app that is ended for its memory leaves the others alone. The screen starts only when an agent first needs it, and stops after a while without use, but never while a person is watching it. It has no bar, wallpaper or animations. A workspace is only a group of windows, and the apps weigh much more than the screens.
 
 **Drivers, screen sharing and sound:**
 
 - The screens use the graphics driver that Omarchy already installed. Without a graphics card, Omarchy's agent desktop does not start today, and Omarchy Cloud draws with the processor, which is slower. NVIDIA has to be tried.
 - Agents take pictures straight from their own Hyprland. That does not go through PipeWire, so nobody is asked which screen to share. An app that shares its screen in a call would still ask, on the agent's screen.
-- Sound is not separate in Omarchy's agent desktop, so an app there can probably be heard on the person's speakers. Each screen gets a silent output of its own.
+- Sound is not separate in Omarchy's agent desktop, so an app there can probably be heard on the person's speakers. The screen has a silent output of its own, which goes away with it. An agent that understands sound hears it with `t1omarchy screen listen`, which records what plays there. A browser plays the sound of all its windows as one program, but the name of a window that plays gets a sign within a tenth of a second. So a small program, which runs while an agent has a window of the person's own browser, connects each new sound of such a window to the silent output. The person may hear that first moment. When it is not clear whose window plays, the sound stays with the person.
 
-**First trial, on 2026-12-27, with a Hyprland for each agent.** Up to four screens ran at once, hidden, on an Omarchy 4.6.0 computer that a person was using, with an AMD graphics card:
+**What the trials showed.** An empty screen starts in about 2 seconds, takes about 100 MB and leaves the processor and the graphics card idle. With a browser and a terminal it takes about 480 MB, so the apps are most of it. An action by name takes 0.1 to 0.3 seconds on a computer in use. The person's focus and pointer never moved. One question is open: in one of four runs in the virtual machine, what a script typed without a pause on the person's screen came out different, and the cause is not known.
 
-| Measured                                         | Result                                                     |
-| ------------------------------------------------ | ---------------------------------------------------------- |
-| Start of a screen                                | 1.5 seconds                                                |
-| Memory of an empty screen                        | About 100 MB, and about 95 MB on the graphics card         |
-| Processor and graphics card, idle                | No measurable difference with four screens                 |
-| Memory with a browser and a terminal open        | About 480 MB, so the apps are most of it                   |
-| Two agents' screens at once, two workspaces each | Both filled in a page and pressed its button, with accents |
-| Focus of the person                              | Never moved                                                |
+The screen has one keyboard, which goes to the window in front. Without turns, two agents that both used it lost a line and a field, because filling a field of a page also uses the keyboard.
 
-The commands were Omarchy's own, and the browser was one that Omarchy's agent browser does not support, with an empty profile. Each screen was in a systemd scope with a memory limit.
+**Keys can go to one window instead.** Hyprland can send a key to a window without giving it the focus (`send_key_state`). Two agents typed 121 keys each at the same time in two terminals, in under a second, and nothing was lost or moved. So this is how the screen types, and nobody waits for a turn. Many apps take shortcuts, and some take any key, only in the window with the focus. An app learns of the focus only a moment after it gets it, and keys that come before that are lost. So agents take turns with the focus, and a person who is there has it back after each turn. A turn goes on until the app rests, which `/proc` tells, because a fixed time that is right for one computer loses keys on a slower one or while an app still starts. The input method of Omarchy is off on this screen: it answers the app after the keys, and a word whose answer came after the focus had moved on was lost. Someone who writes with one, as in Japanese, does not have it here. While the person types there, nobody takes it from them. A person who begins to type during the turn of an agent goes first: what Omarchy's command still writes is stopped and does not land with them, and the agent is told. A program that a busy disk holds up gets three seconds, and one that is held up longer can still lose a word, which `type` says. The one pointer, which is only for what has no name, and Omarchy's command that presses by name share these turns with the keys, and a turn whose command was stopped ends by itself. On this screen a click gives the focus and the pointer alone does not: over another window it took the focus away in the middle of a turn, and a save was lost. Filling a field through accessibility, without any key, is not possible in Helium. A press also has to check that it worked and try again, and the names of the controls are in the language of the person, so nothing of ours may look for an English one.
 
-**Second trial, on 2026-12-28, with one Hyprland for all.** It ran in the virtual machine of the tests, with the development version of Omarchy, no real graphics card and two agents at the same time, while a script typed on the person's screen without a pause:
+**Compared with Omarchy's own computer use.** Six tasks in real apps, each done through the window by an agent that knew only the manual of its tool. The first run showed what this screen lacked: shortcuts in windows without the focus, a pointer, and the question to the person before a button that buys. Runs after that are of the informal kind (see "How well agents use it"), so their numbers are not published.
 
-| Measured                                          | Result                                                                                        |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Start of the screen                               | 2 to 3 seconds                                                                                |
-| Two agents at once, each in a browser of its own  | Both finished every step, with accents, and nothing went into the workspace of the other one   |
-| A page with every kind of control                 | Fields, lists, checkboxes, a rich text field, a dialog, a frame and a list that loads more     |
-| Something to click that the page gives no name to | Not by name. It needs a picture and the pointer                                               |
-| One action by name                                | About 1 second here, of which most is reading the window again                                |
-| Pictures of a workspace that is not in front      | Current, with an output for each workspace. Old without it                                    |
-| Watching                                          | A click of the person did nothing while the agent worked, and worked after the lock was lifted |
-| Focus and pointer of the person                   | Never moved                                                                                   |
-| What was typed on the person's screen             | Whole in three of four runs. In one it came out different, and the cause is not known yet      |
+**The person's own browser works.** On the same computer, Helium was opened again with `--force-renderer-accessibility`. A new window of it, with the person's profile, opened on a hidden workspace of their desktop, and its list and buttons were used by name there while the person stayed where they were. What failed is the search for the window: Omarchy's commands find it by its title, and lose it when the title changes and the browser has a second window.
 
-What it showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
+`t1omarchy screen` does this now, tried on a desktop that nobody saw and with a test profile. A hidden window tells its new title late, so the commands wait for it. Five limits are known:
 
-**The browser needs no tool of its own.** The same commands did the whole page above, so there is no second tool for the browser. It would come back only if the trial with the person's own browser, or the [benchmark](#how-well-agents-use-it), shows something that these commands cannot do.
+- The stable Omarchy 4.6 has no `omarchy agent computer` yet, so there an agent can type and press keys, but not use names or take pictures. The development version has it.
+- Two windows of the browser with the same title cannot be told apart by name. The agent is told to go to another page.
+- The address bar and the search bar of the browser cannot be reached with the keyboard: the browser goes there only while its window keeps the focus, and that would take it from the person. `browser` opens another address instead.
+- A window that a page opens by itself, as some sign-ins do, comes up on the person's workspace and not on the agent's.
+- Each key that an agent sends to this window takes the focus from the person's window for an instant and gives it back. No key of the person gets lost, but an app that acts on losing the focus notices.
+
+**Any letter, without the focus.** `wtype`, which Omarchy brings, makes a keyboard with exactly the letters of a text. It would type to the window in front, so here it only holds the keyboard while Hyprland sends its keys to the window of the agent. A sentence with accents, Japanese and an emoji arrived whole in a hidden window in 5 ms, and the keyboard layout of the person does not matter.
+
+**Many commands from several agents at once.** On the same computer, three and then six programs played the agents on one screen for 25 seconds each, in two ways of typing. They typed, claimed workspaces and moved windows without a pause, and one was killed in each run. This is far more than real agents do, which think between commands.
+
+About 770,000 keys and 18,885 lines went to the right windows, and all 1,514 tries to enter a workspace of another agent were refused. `tests/omarchy/screen.sh` tries the claims with four agents at once.
+
+It showed two things that the screen has to do:
+
+- **Know a window by its `stableId`, not by its address.** Hyprland gives the address of a closed window to the next one: 40 windows opened one after another had one address. An agent that remembers an address could type into the window of another one.
+- **Check that the text arrived.** Two lines were lost, and both were typed about 20 ms before their window was closed. So `type` looks for every line of the text in the window before it answers, and fails when the window does not show all of it. Terminals tell accessibility nothing, but foot and Ghostty can write their text to a file, and the screen starts them so that they do. This takes about 0.04 seconds in a terminal and 0.07 in Helium. An app knows nothing of the agent and confirms nothing itself, so looking is enough and a further step would add nothing.
+
+Omarchy's commands can answer with the window that has the focus. With two agents that each had a browser on the screen, each answer came from the agent's own window. Advice in an answer that leads to Omarchy's own desktop for agents is left out.
+
+**The browser needs no tool of its own.** The same commands work a page with every kind of control, so there is no second tool for the browser. It would come back only if the trial with the person's own browser, or the [benchmark](#how-well-agents-use-it), shows something that these commands cannot do.
 
 **Omarchy's own tools for this are turned off,** so that an agent does not find two ways to do the same. Omarchy teaches them to agents through the skills `omarchy-computer` and `omarchy-browser`, which are links in the folder of each agent. The setup takes these links away, and `undo` puts them back.
 
@@ -197,9 +206,21 @@ The tasks are ours: short ones in real apps and pages, where a script looks at t
 
 [OSWorld 2.0](https://github.com/xlang-ai/OSWorld-V2) is current and is a good source of ideas, but it does not fit here. Its 108 tasks run in its own Ubuntu images and need its websites, so it would measure Ubuntu and not Omarchy. A task takes a skilled person [about 1.6 hours and an agent over 300 steps](https://arxiv.org/abs/2606.29537), and the best agents finish about one in five, so small improvements of a tool would not show.
 
-The speed of the code itself is measured where a person or an agent waits for it, which today is nowhere: the program starts other commands and ends. The screen changes that, so 0.3.0 brings a `blood bench` for the time of an action.
+`tests/speed.sh` measures how long an action takes, where an agent waits for it.
 
-Not tried yet: one Hyprland with a workspace for each agent, the person's sign-ins, an app that is already open, watching without control, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
+### What made it lighter
+
+The run before 0.3.0, with a window of a browser on the screen for the numbers at rest:
+
+| Trial | Result | Kept |
+| ----- | ------ | ---- |
+| Ask the person's desktop for its windows once a second for all workspaces, not once for each | At rest 0.5 % of a core instead of 3.4 % | Yes |
+| Write to the [socket of Hyprland](https://wiki.hypr.land/ipc/) instead of starting `hyprctl` up to four times | `windows` takes 1.2 ms instead of 11, and `key` 52 instead of 65 | Yes |
+| Look for a new window or a text more often, because a look is cheap now | A program and its first window take 380 ms instead of 556, and `type` 17 to 27 instead of 28 to 41 | Yes |
+
+Weighed and not tried: one process that stays would save about 1 ms for each command now, and could hang or know old things. `key` waits 50 ms for a program to read the keys, so that it can tell which windows opened. Working a window by names takes 32 ms, nearly all of it in Omarchy's own command.
+
+Not tried yet: a site with the person's sign-in, a page that keeps moving, and an NVIDIA card.
 
 ## Why Omarchy
 
@@ -243,7 +264,7 @@ A Ventoy stick needs a second partition named `cidata` for that configuration. T
 
 This is the main risk. Omarchy lists [Omarchy Server](https://omarchy.org/server) as coming in 2026, and two pull requests are open: a [server edition](https://github.com/omacom/omarchy/pull/11289) and its [slim installer plan](https://github.com/omacom/omarchy/pull/17279). A third, DHH's [Omarchy Cloud](https://github.com/omacom/omarchy/pull/23428), was merged on 2026-12-26 and is not in a release yet. It keeps one Hyprland running without a monitor or a login, on a virtual display and drawn by the processor, and is made for virtual machines and remote servers.
 
-They cover the base and not the agents: none mentions a private screen for each agent. Omarchy today gives agents one desktop of their own, inside the session of a person and on a machine with a graphics card. So t1omarchy stays a thin layer, uses the desktop of Omarchy Cloud in the headless mode if it works on a computer with a graphics card, drops each part that Omarchy starts to ship, and moves to the server edition when it is out.
+They cover the base and not the agents: none mentions a private screen for each agent. Omarchy today gives agents one desktop of their own, inside the session of a person and on a machine with a graphics card. So t1omarchy stays a thin layer, drops each part that Omarchy starts to ship, and moves to the server edition when it is out.
 
 ## Steps
 
@@ -252,20 +273,8 @@ Each step is a release that is useful by itself.
 1. **0.1.0, check.** Say what a machine is missing. Done in this repository.
 2. **0.2.0, setup in both modes.** Fix what the check finds, with a snapshot first and a way back. The check learns the two modes, so that it does not ask a person's computer to give up its protections. It runs Omarchy's commands where they exist and adds only what is [missing](#what-omarchy-already-does).
 3. **0.3.0, agent screens.** [A screen for the agents](#a-screen-for-the-agents) with a workspace for each, any app and a memory limit, which a person can watch, and use when the agent stops or asks. In the interactive mode it opens beside the person's own screen, and can use the person's apps.
-4. **0.4.0, install stick.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick.
-5. **0.5.0, proof.** The [same agent tasks](#how-well-agents-use-it) on t1omarchy, stock Omarchy and t3os, published with the numbers.
+4. **0.3.1, install stick and Firefox.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick. Agents can also use the person's own browser when it is Firefox or based on it, such as Zen, tested with Zen. An agent that understands video can take it in.
+
+The proof is not a version, because it changes nothing in the program: the [same agent tasks](#how-well-agents-use-it) on t1omarchy, stock Omarchy and t3os, published with the numbers. It can run at any time after 0.3.0.
 
 An ISO of our own comes only if typing the password once turns out to be a real problem.
-
-## What Theo said
-
-The transcripts of Theo's last 100 videos and of the last 29 Nerd Snipe episodes were searched, and the frames were looked at in the parts that matter most.
-
-- [2026-09-30, Nerd Snipe, 1:53:40](https://www.youtube.com/watch?v=4zMgyhXeGig&t=6820s): announces it. A flash drive and two presses of Enter turn any old PC into a machine for agents.
-- [2026-10-20, 27:10](https://www.youtube.com/watch?v=3OshsLm3_OQ&t=1630s): the design. Bash instead of Zsh, a graphical screen only when an agent needs one, and what agents need instead of what he likes.
-- [2026-11-06, 11:54](https://www.youtube.com/watch?v=TFCDWrEBaFM&t=714s): each thread opens its own screen, records a video of the change and puts it in the pull request.
-- [2026-12-17, 3:58](https://www.youtube.com/watch?v=oOSVfJ3PUIs&t=238s): the comparison above.
-- [2026-12-20, 49:42](https://www.youtube.com/watch?v=8m89zd891xo&t=2982s): recommends an old computer with Ubuntu, Omarchy or, soon, t3os.
-- [2026-12-23, Nerd Snipe, 22:12](https://www.youtube.com/watch?v=EQF75BPLQkA&t=1332s): in his computer use test, Omarchy and t3os are the only systems with good scores. In [October](https://x.com/theo/status/2116420857107218595) both passed 100% and macOS 27%.
-
-The posts on X about Omarchy matching t3os are under [Why Omarchy](#why-omarchy). The same claim was not found in a video.

@@ -1,0 +1,6 @@
+Package {
+    name: "screen"
+    deps: [Dep { name: "requirements", caps: [] }]
+    // It reaches the machine only through what its caller hands it.
+    caps: []
+}

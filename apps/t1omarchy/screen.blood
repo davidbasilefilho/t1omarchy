@@ -1,0 +1,207 @@
+namespace t1omarchy
+
+/// What an agent does on the screen of the agents. A window is named by the number that `open` and
+/// `windows` print.
+@derive(cli.Command, Eq, Show)
+pub enum ScreenAction {
+    @cli.Command(help: "Start a program on a workspace of yours and print its window. The screen starts by itself, and you get a workspace when you have none")
+    Open {
+        @cli.Command(help: "Which of your workspaces, instead of the first one")
+        workspace: Option<str>,
+        @cli.Command(positional: true, trailing_var_arg: true, help: "The program and its arguments")
+        command: Vec<str>,
+    },
+    @cli.Command(help: "Open a window of the person's own browser, where they are signed in. It stays hidden, and you use it as any other window")
+    Browser {
+        @cli.Command(help: "Which of your workspaces, instead of the first one")
+        workspace: Option<str>,
+        @cli.Command(positional: true, help: "The address of a page")
+        address: str,
+    },
+    @cli.Command(help: "List your workspaces and your windows")
+    Windows,
+    @cli.Command(help: "Write text in a window with the keyboard. It works while other agents write too, and without the window in front")
+    Type {
+        @cli.Command(positional: true, help: "The number of the window")
+        window: str,
+        @cli.Command(positional: true, allow_hyphen_values: true, help: "The text")
+        text: str,
+    },
+    @cli.Command(help: "Press shortcuts in a window, such as ctrl+s or Return")
+    Key {
+        @cli.Command(positional: true, help: "The number of the window")
+        window: str,
+        @cli.Command(positional: true, help: "One or more, in order")
+        shortcuts: Vec<str>,
+    },
+    @cli.Command(help: "Work a window by the names of its buttons and fields, as `omarchy agent computer` does")
+    Use {
+        @cli.Command(positional: true, help: "The number of the window")
+        window: str,
+        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. For what has no name: click <x> <y> [--button right] [--double], drag <x1> <y1> <x2> <y2> and scroll <notches> [x y], with the places as in the screenshot")
+        command: Vec<str>,
+    },
+    @cli.Command(help: "Record what the programs of all agents on the screen play, and print the path of the recording. Start it before what you want to hear, because it takes its whole time")
+    Listen {
+        @cli.Command(positional: true, help: "How many seconds, up to 300. 10 without it")
+        seconds: Option<u64>,
+    },
+    @cli.Command(help: "Take another workspace for yourself. No other agent can use it until you release it or end")
+    Claim {
+        @cli.Command(positional: true, help: "Its number, from 1 to 10. The first free one without it")
+        workspace: Option<str>,
+    },
+    @cli.Command(help: "Give a workspace without windows back")
+    Release {
+        @cli.Command(positional: true, help: "Its number")
+        workspace: str,
+    },
+    @cli.Command(help: "Move a window to another workspace of yours")
+    Move {
+        @cli.Command(positional: true, help: "The number of the window")
+        window: str,
+        @cli.Command(positional: true, help: "The number of the workspace")
+        workspace: str,
+    },
+    @cli.Command(help: "Ask a window to close")
+    Close {
+        @cli.Command(positional: true, help: "The number of the window")
+        window: str,
+    },
+    @cli.Command(help: "Tell the person that you need them, as for a sign-in, and let them use your workspace. Then check what they did")
+    Ask {
+        @cli.Command(positional: true, help: "What they should do, in their language")
+        message: str,
+        @cli.Command(help: "Go on only when they have looked at the screen and left it, or after this many seconds", value_name: "SECONDS")
+        wait: Option<u64>,
+    },
+    @cli.Command(help: "For the person: watch the screen. You can use a workspace when its agent stops or asks")
+    Show {
+        @cli.Command(positional: true, help: "Its number. Without it, one that waits for you or where something happened last")
+        workspace: Option<str>,
+    },
+    @cli.Command(help: "For the person: put the screen away. The agents go on")
+    Hide,
+    @cli.Command(help: "For the person: show the screen, or put it away when it is up. Good for a shortcut")
+    Toggle,
+    @cli.Command(hidden: true, help: "Keep the sound of the agents' windows in the person's browser away from the person")
+    Quiet,
+    @cli.Command(help: "End the screen and its windows, when no other agent uses it. It also ends by itself, ten minutes after the last agent")
+    Stop,
+}
+
+priv fn describe_window(window: screen.Window) -> str {
+    "window ${window.id} on workspace ${window.workspace}: ${window.program}, ${window.title}\n"
+}
+
+/// On a machine that only agents use, its browser is theirs.
+priv fn may_use_browser() -> bool needs { std.sys.Env, std.sys.Fs } {
+    saved_mode() == .Some(.Headless) || (try { added()? }.ok() ?? []).contains("own-browser")
+}
+
+/// Does what an agent asks, and prints the answer when there is one.
+priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    if action is .Quiet { return screen.keep_quiet()? }
+    let running = match action {
+        .Open { .. } | .Browser { .. } | .Claim { .. } | .Show { .. } | .Toggle => screen.start()?,
+        _ => match screen.find()? {
+            .Some(found) => move found,
+            .None => fail .Refused("The screen does not run. `t1omarchy screen open` starts it."),
+        },
+    }
+    match action {
+        .Open { workspace, command } => std.sys.Stdio.write_out(describe_window(running.open(command, workspace)?))?,
+        .Browser { workspace, address } => {
+            if !may_use_browser() { fail .Refused("The person has not chosen that agents may use their browser. They can with `t1omarchy setup interactive --add own-browser`. Until then, use another way to read the web.") }
+            std.sys.Stdio.write_out(describe_window(running.open_browser(address, workspace)?))?
+        },
+        .Windows => {
+            let workspaces = std.text.join(running.workspaces()?, ", ")
+            let windows = [describe_window(window) for window in running.windows()?]
+            std.sys.Stdio.write_out("Your workspaces: ${if workspaces.is_empty() { "none" } else { workspaces }}\n${std.text.join(windows, "")}")?
+        },
+        .Type { window, text } => match running.type_text(window, text)? {
+            .Whole => std.sys.Stdio.write_out("The text is in the window.\n")?,
+            .Untold => std.sys.Stdio.write_out("Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it.\n")?,
+            .Lacking => fail .Failed("Typed, but the window does not show all of the text. Look with `t1omarchy screen use $window screenshot` before you type it again."),
+        },
+        .Key { window, shortcuts } => {
+            let keys = ""
+            for shortcut in shortcuts { keys.push(screen.named_shortcut(shortcut)?) }
+            let before = running.windows()?
+            running.press_keys(window, keys)?
+            // A dialog that they open is there by then, unless another program shows it.
+            running.wait_until_read(window)?
+            let after = running.windows()?
+            for other in after {
+                if !(before.any { old => old.id == other.id }) { std.sys.Stdio.write_out("Opened: ${describe_window(other)}")? }
+            }
+            for old in before {
+                if !(after.any { other => other.id == old.id }) { std.sys.Stdio.write_out("Closed: ${describe_window(old)}")? }
+            }
+        },
+        .Use { window, command } => {
+            let options = command.clone()
+            let name = options.remove(0) ?? ""
+            let .Some(verb) = screen.Verb.from_name(name) else {
+                fail .Refused("'$name' is not one of controls, read, press, screenshot, click, drag and scroll.")
+            }
+            std.sys.Stdio.write_out(running.use_window(window, verb, options)?)?
+        },
+        .Listen { seconds } => {
+            let time = seconds ?? 10
+            std.sys.Stdio.write_out(if running.listen(time)? is .Some(path) { "$path\nIt holds the sound of all agents.\n" } else { "Nothing on the screen played a sound in $time seconds.\n" })?
+        },
+        .Claim { workspace } => std.sys.Stdio.write_out("Workspace ${running.claim(workspace)?} is yours.\n")?,
+        .Release { workspace } => running.release(workspace)?,
+        .Move { window, workspace } => running.move_window(window, workspace)?,
+        .Close { window } => std.sys.Stdio.write_out(if running.close(window)? {
+            "Closed.\n"
+        } else {
+            "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it.\n"
+        })?,
+        .Ask { message, wait } => std.sys.Stdio.write_out(ask(running, message, wait)?)?,
+        .Show { workspace } => running.show(workspace)?,
+        .Hide => running.hide()?,
+        .Toggle => running.toggle()?,
+        .Stop => running.stop()?,
+        .Quiet => {},
+    }
+}
+
+/// Asks with a notification whose button shows the workspace.
+priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str needs { screen.Desktop, std.sys.Process } fails { screen.Error } {
+    let workspace = running.wait_for_person()?
+    let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
+    // A text that starts with a dash would be read as an option.
+    let text = if message.starts_with("-") { " $message" } else { message.clone() }
+    let asked = std.sys.command("omarchy-language")
+    asked.stderr = .Capture
+    let language = try { std.sys.Process.run_status(asked)?.stdout }.ok() ?? ""
+    let headline = if language.starts_with("pt") { "Um agente precisa de você" } else { "An agent needs you" }
+    let cmd = std.sys.command("omarchy-notification-send")
+    for word in ["--app-name", "t1omarchy", "--sticky", headline, text, "--exec", program, "screen", "show", workspace.clone()] { std.sys.arg(mut cmd, word) }
+    let sent = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("The notification could not be sent.") }
+    if sent.status != .Code(0) { fail .Failed("The notification could not be sent.") }
+    let .Some(seconds) = wait else { return "Asked. The person can use workspace $workspace until you go on. Say it in your reply too, because they may be away from this computer.\n" }
+    let looked = false
+    for _ in 0..seconds * 2 {
+        let shown = running.is_shown()?
+        if looked && !shown { return "The person looked at workspace $workspace and left it. Check what they did.\n" }
+        looked = looked || shown
+        std.time.sleep(std.time.millis(500))
+    }
+    "The person did not come in $seconds seconds. They can still use workspace $workspace until you go on. Say in your reply what you need, because they may be away from this computer.\n"
+}
+
+/// The exit code is 1 when the screen or the machine says no.
+priv fn use_screen(action: ScreenAction) -> u8 needs { screen.Machine, std.sys.Stdio } fails { std.sys.IoError } {
+    act(action) catch {
+        screen.Error.Refused(why) | screen.Error.Failed(why) => {
+            std.sys.Stdio.eprintln(why)
+            return 1
+        },
+        _ => ?,
+    }
+    0
+}

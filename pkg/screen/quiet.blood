@@ -1,0 +1,157 @@
+namespace screen
+
+/// How long to wait for a browser to say which of its windows plays, which takes it a tenth of a second.
+priv const TELLS_WITHIN: u64 = 1000
+
+/// How long to stay without a window of an agent, which is more than one takes to open.
+priv const STAYS: u64 = 70000
+
+/// A window of the person's browser, as the desktop knows it.
+priv struct Tab { is_guest: bool, process: str, title: str }
+
+/// Moves what the windows of agents in the person's browser play to the silent output, until the last of them is
+/// gone. All windows of a browser play as one program, so its sound cannot be told apart by looking at the sound.
+/// But the name of a window that plays holds a sign, which comes right after the sound starts.
+pub fn keep_quiet() needs { Machine } fails { Error } {
+    let cmd = std.sys.command("pactl")
+    std.sys.arg(mut cmd, "subscribe")
+    let events = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }) catch {
+        std.sys.IoError { .. } => fail .Failed("The sound of this computer could not be followed."),
+    }
+    defer events.abort()
+    follow(mut events)?
+}
+
+priv fn follow(mut events: std.sys.IoChild) needs { Machine } fails { Error } {
+    // What plays already is the person's.
+    let seen = [stream.id.clone() for stream in streams()?]
+    let diverted: Vec<str> = []
+    let alone = std.time.Timer.start()
+    while find()? is .Some(screen) {
+        let tabs = screen.tabs()?
+        if !tabs.is_empty() { alone = std.time.Timer.start() } else if alone.elapsed_ms() > STAYS { return }
+        let playing = streams()?
+        let fresh = [stream.id.clone() for stream in playing if !seen.contains(stream.id) && stream.is_from(tabs)]
+        seen = [stream.id.clone() for stream in playing]
+        diverted.retain { stream => seen.contains(stream) }
+        if !fresh.is_empty() && belongs_to_agents(screen, tabs, fresh.len(), diverted.len())? {
+            for stream in fresh {
+                divert(stream)?
+                diverted.push(stream.clone())
+            }
+        }
+        let news = std.bytes.Bytes.new()
+        let timer = std.time.Timer.start()
+        while timer.elapsed_ms() < 5000 {
+            let read = events.read_stdout_within(mut news, 5_000_000_000) catch {
+                std.sys.IoError { kind: .TimedOut, .. } => break,
+                std.sys.IoError { .. } => return,
+            }
+            if read == 0 { return }
+            let text = std.text.from_utf8_slice(news.view_of()) ?? ""
+            if text.contains("'new' on sink-input") { break }
+            // An event may have come only in part.
+            news.clear()
+            news.push_str(text[text.rfind("\n") ?? 0..text.len()])
+        }
+    }
+}
+
+/// Whether `count` new sounds of a browser come from windows of agents. When it is not clear, they do not, so that
+/// the person never misses a sound of their own.
+priv fn belongs_to_agents(screen: Screen, tabs: Vec<Tab>, count: u64, diverted: u64) -> bool needs { Desktop, std.sys.Process } fails { Error } {
+    let bus = accessibility_bus()?
+    let before = players(bus, tabs)?
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < TELLS_WITHIN {
+        let new = players(bus, screen.tabs()?)?.filter { player => !(before.any { old => old.frame == player.frame }) }
+        if !new.is_empty() { return new.len() == count && new.all { player => player.is_guest } }
+        std.time.sleep(std.time.millis(20))
+    }
+    // A page that goes on with its next sound still has the sign of the one that ended.
+    count == 1 && before.all { player => player.is_guest } && before.len() > diverted
+}
+
+/// A window that plays sound now.
+priv struct Player { frame: str, is_guest: bool }
+
+priv fn players(bus: str, tabs: Vec<Tab>) -> Vec<Player> needs { std.sys.Process } fails { Error } {
+    let found: Vec<Player> = []
+    for app in paths(children(bus, "org.a11y.atspi.Registry")?, ":") {
+        let process = call(bus, ["call", "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", app.clone()])?.trim().replace("u ", "")
+        let own = tabs.filter { tab => tab.process == process }
+        if own.is_empty() { continue }
+        for frame in paths(children(bus, app)?, "/") {
+            let answer = call(bus, ["--json=short", "get-property", app.clone(), frame.clone(), "org.a11y.atspi.Accessible", "Name"])?
+            let name = std.json.decode<Name>(answer) catch { std.json.Bad { .. } => continue }
+            let shown = own.filter { tab => has_sign(name.data, tab.title) }
+            if shown.is_empty() || (own.any { tab => tab.title == name.data }) { continue }
+            found.push(Player { frame: "$app$frame", is_guest: shown.all { tab => tab.is_guest } })
+        }
+    }
+    found
+}
+
+@derive(std.Json)
+priv struct Name { data: str }
+
+/// Whether `name` is `title` with something before the name of the browser, in whatever language, as in
+/// "Song - Audio playing - Chromium".
+priv fn has_sign(name: str, title: str) -> bool {
+    let end = title.rfind(" - ") catch { NotFound => return false }
+    name.len() > title.len() && name.starts_with(title[0..end]) && name.ends_with(title[end..title.len()])
+}
+
+/// The strings in an answer of `busctl` that start with `sign`.
+priv fn paths(answer: str, sign: str) -> Vec<str> {
+    [part.clone() for part in answer.split("\"") if part.starts_with(sign)]
+}
+
+/// The programs on the bus, or the windows of one of them, which are there only after this has asked for them.
+priv fn children(bus: str, program: str) -> str needs { std.sys.Process } fails { Error } {
+    call(bus, ["call", program.clone(), "/org/a11y/atspi/accessible/root", "org.a11y.atspi.Accessible", "GetChildren"])?
+}
+
+/// A call that fails gives nothing, because a program may end at any moment.
+priv fn call(bus: str, arguments: Vec<str>) -> str needs { std.sys.Process } fails { Error } {
+    let words: Vec<str> = ["busctl", "--address=$bus"]
+    words.append_cloned(arguments)
+    run(words, [])?.stdout.clone()
+}
+
+priv fn accessibility_bus() -> str needs { std.sys.Process } fails { Error } {
+    let answer = run(["busctl", "--user", "call", "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress"], [])?
+    paths(answer.stdout, "unix:").get_cloned(0) ?? ""
+}
+
+/// The windows of every browser that has one of an agent.
+priv fn Screen.tabs(screen: Screen) -> Vec<Tab> needs { Desktop } fails { Error } {
+    let rows = [line.split("\t") for line in ask(screen, "tabs", [])?.lines()]
+    [Tab { is_guest: row[0] == "guest", process: row[1].clone(), title: row[2].clone() } for row in rows if row.len() == 3]
+}
+
+/// A sound that plays, by its number in PipeWire, with the process that plays it.
+priv struct Stream { id: str, process: str }
+
+priv fn streams() -> Vec<Stream> needs { std.sys.Process } fails { Error } {
+    let list = r#"pactl -f json list sink-inputs | jq -r '.[].properties | "\(.["object.id"])\t\(.["application.process.id"])"'"#
+    let rows = [line.split("\t") for line in run(["bash", "-c", list], [])?.stdout.lines()]
+    [Stream { id: row[0].clone(), process: row[1].clone() } for row in rows if row.len() == 2]
+}
+
+/// Whether a browser of `tabs` plays it, which leaves that to a helper.
+priv fn Stream.is_from(stream: Stream, tabs: Vec<Tab>) -> bool needs { std.sys.Fs } {
+    let .Some(process) = read_process(stream.process) else { return false }
+    tabs.any { tab => tab.process == process.id || tab.process == process.parent }
+}
+
+/// Connects a sound to the silent output instead of the one of the person. A move or a mute would do it too, but
+/// WirePlumber remembers those for the whole browser.
+priv fn divert(stream: str) needs { std.sys.Process } fails { Error } {
+    let script = r#"dump=$(pw-dump)
+sink=$(jq -r '.[] | select(.info.props?["node.name"] == "t1omarchy") | .id' <<<"$dump")
+[[ $sink ]] && pw-link "$1" "$sink" || exit
+jq -r --argjson stream "$1" '.[] | select(.type == "PipeWire:Interface:Link" and .info["output-node-id"] == $stream) | .id' <<<"$dump" |
+  xargs -r -n 1 pw-link -d"#
+    let _ = run(["bash", "-c", script, "divert", stream.clone()], [])?
+}

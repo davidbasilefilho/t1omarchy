@@ -22,9 +22,21 @@ priv fn succeeds(script: str) -> bool needs { std.sys.Process } fails { std.sys.
 }
 
 /// The ids of what setup added, so that undo takes away only that.
-priv fn record() -> str needs { std.sys.Env } {
+priv fn record() -> str needs { std.sys.Env } { std.path.join(state(), "added") }
+
+priv fn state() -> str needs { std.sys.Env } {
     let state = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.local/state"
-    std.path.join(state, "t1omarchy/added")
+    std.path.join(state, "t1omarchy")
+}
+
+/// The mode that setup ran with last, so that nobody has to say it again.
+priv fn saved_mode() -> Option<Mode> needs { std.sys.Env, std.sys.Fs } {
+    try { std.json.decode<Mode>(std.sys.Fs.read_text(std.path.join(state(), "mode"))?)? }.ok()
+}
+
+priv fn save_mode(mode: Mode) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(state())?
+    std.sys.Fs.write_atomic(std.path.join(state(), "mode"), std.bytes.of_str(std.json.encode(mode)))?
 }
 
 priv fn added() -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
@@ -51,6 +63,7 @@ priv fn setup(mode: Mode, add: Vec<str>, dry_run: bool, snapshot: bool) -> u8 ne
         std.sys.Stdio.eprintln("Run it as the user that the agents use, without sudo.")
         return 1
     }
+    if !dry_run { save_mode(mode)? }
     let findings = inspect(mode).requirements
     for id in add {
         if !(findings.any { finding => finding.id == id }) {
@@ -59,19 +72,19 @@ priv fn setup(mode: Mode, add: Vec<str>, dry_run: bool, snapshot: bool) -> u8 ne
         }
     }
     let lacking = findings.filter { finding => finding.status != .Ready }
-    let offered = lacking.filter { finding => finding.optional && can_set_up(finding.id) }
+    // What was added before and needs more by now, as after an update, is still wanted.
+    let before = added()?
+    let offered = lacking.filter { finding => finding.optional && !before.contains(finding.id) && can_set_up(finding.id) }
     let wanted = if add.is_empty() && !offered.is_empty() && !dry_run && succeeds("[[ -t 0 ]]")? { choose(offered)? } else { add.clone() }
 
-    let chosen = [finding.id.clone() for finding in lacking if !finding.optional || wanted.contains(finding.id)]
+    let chosen = [finding.id.clone() for finding in lacking if !finding.optional || wanted.contains(finding.id) || before.contains(finding.id)]
     let to_do = requirements.all().filter { requirement => chosen.contains(requirement.id) }
     let steps = to_do.filter { requirement => requirement.setup.is_some() }
     let impossible = [requirement.title.clone() for requirement in to_do if requirement.setup.is_none()]
     for title in impossible { std.sys.Stdio.write_out("t1omarchy cannot set this up yet: $title\n")? }
     if steps.is_empty() {
         std.sys.Stdio.write_out("Nothing to set up.\n")?
-        if dry_run || !offered.is_empty() {
-            for finding in offered { std.sys.Stdio.write_out("Optional, with --add ${finding.id}: ${finding.title}\n")? }
-        }
+        for finding in offered { std.sys.Stdio.write_out("Optional, with --add ${finding.id}: ${finding.title}\n")? }
         return if impossible.is_empty() { 0 } else { 1 }
     }
     if dry_run {
@@ -133,6 +146,7 @@ priv fn undo() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.S
         }
     }
     if failed { return 1 }
+    if saved_mode().is_some() { std.sys.Fs.remove(std.path.join(state(), "mode"))? }
     std.sys.Stdio.write_out("\nNothing of setup is left. Restart the machine to finish.\n")?
     0
 }

@@ -1,0 +1,92 @@
+namespace screen
+
+/// One key of a US keyboard with what is held down, as the rules of the screen take it: `SHIFT:a;`.
+priv fn stroke(modifiers: str, key: str) -> str { "$modifiers:$key;" }
+
+/// The names of the keys that write something other than a letter or a digit, each after its character
+/// and after the one that Shift gives.
+priv fn symbols() -> Vec<(str, str, str)> {
+    [
+        ("`", "~", "grave"), ("-", "_", "minus"), ("=", "+", "equal"), ("[", "{", "bracketleft"),
+        ("]", "}", "bracketright"), ("\\", "|", "backslash"), (";", ":", "semicolon"),
+        ("'", "\"", "apostrophe"), (",", "<", "comma"), (".", ">", "period"), ("/", "?", "slash"),
+        ("1", "!", "1"), ("2", "@", "2"), ("3", "#", "3"), ("4", "$$", "4"), ("5", "%", "5"),
+        ("6", "^", "6"), ("7", "&", "7"), ("8", "*", "8"), ("9", "(", "9"), ("0", ")", "0"),
+        (" ", " ", "space"), ("\n", "\n", "Return"), ("\t", "\t", "Tab"),
+    ]
+}
+
+priv fn stroke_of(character: str) -> Option<str> {
+    let byte = character.byte(0)
+    if character.len() == 1 && byte >= 'a' && byte <= 'z' { return .Some(stroke("", character)) }
+    if character.len() == 1 && byte >= 'A' && byte <= 'Z' { return .Some(stroke("SHIFT", character.lower())) }
+    for (plain, shifted, key) in symbols() {
+        if character == plain { return .Some(stroke("", key)) }
+        if character == shifted { return .Some(stroke("SHIFT", key)) }
+    }
+    .None
+}
+
+priv fn characters(text: str) -> Vec<str> { [std.text.from_scalar(letter) for letter in text.chars()] }
+
+/// The keys of a US keyboard that write `text`, and `.None` when it lacks a letter.
+priv fn strokes(text: str) -> Option<str> {
+    let keys = ""
+    for character in characters(text) {
+        let .Some(key) = stroke_of(character) else { return .None }
+        keys.push(key)
+    }
+    .Some(keys)
+}
+
+/// The letters that `wtype` makes a keyboard of, and the keys that write a part of a text on it.
+priv struct Part { letters: str, keys: str }
+
+/// `wtype` numbers the letters from 9 on, in the order in which each comes up first, and the number is a
+/// place on a real keyboard. Browsers look at the place too: a letter on the one of Escape or Backspace is
+/// lost. So letters only get places where a real keyboard writes something, from the 1 to the space bar,
+/// and the other places get a character that no text has.
+priv fn parts(text: str) -> Vec<Part> {
+    let found: Vec<Part> = []
+    let letters: Vec<str> = []
+    let keys = ""
+    for character in characters(text) {
+        let is_full = letters.len() + 9 > 65 && !letters.contains(character)
+        if is_full || keys.len() >= 5000 {
+            found.push(Part { letters: std.text.join(letters, ""), keys: std.mem.take(mut keys) })
+            letters.clear()
+        }
+        if !letters.contains(character) {
+            while !writes(letters.len() + 9) { letters.push(std.text.from_scalar(0x10ff00 + letters.len().to_u32())) }
+            letters.push(character.clone())
+        }
+        keys.push(stroke("", "code:${(letters.index_of(character) ?? 0) + 9}"))
+    }
+    if !keys.is_empty() { found.push(Part { letters: std.text.join(letters, ""), keys }) }
+    found
+}
+
+/// Whether the key at this place of a keyboard writes a character, and not Escape, Tab, Enter, Shift and such.
+priv fn writes(place: u64) -> bool {
+    let silent: Vec<u64> = [9, 22, 23, 36, 37, 50, 62, 63, 64]
+    !silent.contains(place)
+}
+
+/// The keys of a shortcut, such as `ctrl+shift+t` or `Return`.
+pub fn shortcut(combo: str) -> str fails { Error } {
+    let parts = combo.split("+")
+    let key = parts.pop() ?? ""
+    let modifiers = [part.upper() for part in parts]
+    let known: Vec<str> = ["CTRL", "SHIFT", "ALT", "SUPER"]
+    if !(modifiers.all { modifier => known.contains(modifier) }) || !is_key(key) {
+        fail .Refused("'$combo' is not a shortcut. Write it as in ctrl+shift+t or Return.")
+    }
+    stroke(std.text.join(modifiers, " "), key)
+}
+
+/// A key goes into a command of the screen, so it holds nothing but what a name of a key has.
+priv fn is_key(key: str) -> bool {
+    !key.is_empty() && std.bytes.of_str(key).all { byte =>
+        (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_'
+    }
+}

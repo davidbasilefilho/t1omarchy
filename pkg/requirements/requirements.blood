@@ -6,7 +6,7 @@ namespace requirements
 pub enum Status { Ready, Missing, Unknown }
 
 /// What a requirement is on a person's computer: needed, a choice of the person, or left as the
-/// person has it. A machine that only agents use needs all of them.
+/// person has it. A machine that only agents use needs all of them, unless they are for a person.
 @derive(Copy, Eq)
 pub enum Interactive { Needed, Optional, Untouched }
 
@@ -14,14 +14,21 @@ pub enum Interactive { Needed, Optional, Untouched }
 pub enum Check {
     /// The command ends with exit code zero.
     Succeeds(Vec<str>),
-    /// The command exists.
-    Installed(str),
     /// The file holds a number that is not below the minimum.
     AtLeast { path: str, minimum: u64 },
     UnlocksItsDisk,
     StaysAwake,
     KeepsTemporaryFilesOnDisk,
     RunsAfterLogout,
+}
+
+/// What a script for a requirement is for.
+@derive(Copy, Eq)
+priv enum Action { Check, Run, Undo }
+
+/// The word for it inside a script.
+priv fn word_of(action: Action) -> str {
+    match action { .Check => "check", .Run => "run", .Undo => "undo" }
 }
 
 /// How a machine gets something, as Bash scripts that run in the terminal of the person. They ask
@@ -42,6 +49,8 @@ pub struct Requirement {
     /// What goes wrong for an agent without it.
     pub why: str,
     pub interactive: Interactive,
+    /// Whether it only helps someone who sits in front of the machine.
+    pub for_person: bool = false,
     pub check: Check,
     /// `.None` when Omarchy brings it, or when t1omarchy cannot set it up yet.
     pub setup: Option<Setup> = .None,
@@ -64,8 +73,8 @@ pub fn all() -> Vec<Requirement> {
             interactive: .Untouched
             check: .UnlocksItsDisk
             setup: .Some(Setup {
-                run: passwordless_login("always")
-                undo: passwordless_login("--disable")
+                run: passwordless_login(.Run)
+                undo: passwordless_login(.Undo)
             })
         },
         Requirement {
@@ -130,11 +139,11 @@ pub fn all() -> Vec<Requirement> {
             title: "Agents use sudo without the password"
             why: "an agent stops at a password that it must never get"
             interactive: .Optional
-            check: .Succeeds(["test", "-x", "/usr/local/lib/t1omarchy/agent-sudo"])
+            check: .Succeeds(["bash", "-c", "test -x /usr/local/lib/t1omarchy/agent-sudo && ${sudo_note(.Check)}"])
             setup: .Some(Setup {
-                run: let_agents_use_sudo()
+                run: "${let_agents_use_sudo()}\n${sudo_note(.Run)}"
                 // The rule goes first, because sudo refuses everyone when its PAM service has no file.
-                undo: r"sudo sh -c 'rm -f /etc/sudoers.d/t1omarchy /etc/sudoers.d/t1omarchy.new && rm -rf /etc/pam.d/t1omarchy-sudo /etc/pam.d/t1omarchy-sudo.new /usr/local/lib/t1omarchy'"
+                undo: "sudo sh -c 'rm -f /etc/sudoers.d/t1omarchy /etc/sudoers.d/t1omarchy.new && rm -rf /etc/pam.d/t1omarchy-sudo /etc/pam.d/t1omarchy-sudo.new /usr/local/lib/t1omarchy' && ${sudo_note(.Undo)}"
             })
         },
         Requirement {
@@ -177,36 +186,119 @@ pub fn all() -> Vec<Requirement> {
             id: "t3-code"
             title: "T3 Code runs as a service"
             why: "nobody can give work to the agents from another device"
-            // On a person's computer, the window of T3 Code runs a server of its own and refuses to start
-            // beside a service.
-            interactive: .Untouched
+            interactive: .Optional
             check: .Succeeds(["systemctl", "--user", "is-enabled", "t3code.service"])
             // It listens only on the machine itself. Who may reach it is for the person to choose, with `t3 up`.
             setup: .Some(Setup {
-                run: r"{ command -v t3 >/dev/null || curl -fsSL https://t3.codes/install.sh | sh; } && PATH=$HOME/.local/bin:$PATH t3 service install"
+                run: T3_CODE_SERVICE
                 undo: r"PATH=$HOME/.local/bin:$PATH t3 service uninstall"
             })
         },
         Requirement {
-            id: "agent-screens"
-            title: "Agents can open a screen without a monitor"
-            why: "agents change apps that they never see"
+            id: "own-browser"
+            title: "Agents can read the pages in your own browser"
+            why: "agents see only pictures of the sites where you are signed in"
             interactive: .Optional
-            check: .Installed("Xvnc")
+            check: .Succeeds(["bash", "-c", show_pages(.Check)])
+            setup: .Some(Setup {
+                run: "${show_pages(.Run)}\necho 'Your browser does this from the next time that it starts.'\n${for_the_skill()}"
+                undo: show_pages(.Undo)
+            })
+        },
+        Requirement {
+            id: "bar-button"
+            title: "The bar has a button for the screen of the agents"
+            why: "you watch and help the agents only through a command"
+            interactive: .Optional
+            for_person: true
+            check: .Succeeds(["bash", "-c", bar_button(.Check)])
+            setup: .Some(Setup {
+                run: bar_button(.Run)
+                undo: bar_button(.Undo)
+            })
+        },
+        Requirement {
+            id: "screen-skill"
+            title: "Agents know how to use apps on a screen of their own"
+            why: "agents use the skills of Omarchy, which need your screen or a browser without your sign-ins"
+            interactive: .Optional
+            check: .Succeeds(["bash", "-c", screen_skill(.Check)])
+            setup: .Some(Setup {
+                run: screen_skill(.Run)
+                undo: screen_skill(.Undo)
+            })
+        },
+        Requirement {
+            id: "agent-screens"
+            title: "The desktop runs, also without a monitor"
+            why: "agents have no screen to use apps on"
+            interactive: .Untouched
+            // Omarchy signs in by itself and starts its desktop, and the screen of the agents opens inside it.
+            check: .Succeeds(["bash", "-c", "hyprctl instances -j | jq -e 'length > 0'"])
         },
     ]
 }
 
 /// Omarchy asks for the password of the disk itself. The stable Omarchy 4.6 has the command by another
 /// name, and it also wants to know for how long.
-priv fn passwordless_login(argument: str) -> str {
-    let newer = if argument == "always" { "" } else { argument }
-    "if command -v omarchy-security-passwordless-login >/dev/null; then omarchy-security-passwordless-login $newer; else omarchy-setup-security-passwordless-login $argument; fi"
+priv fn passwordless_login(action: Action) -> str {
+    let (newer, stable) = if action == .Undo { ("--disable", "--disable") } else { ("", "always") }
+    "if command -v omarchy-security-passwordless-login >/dev/null; then omarchy-security-passwordless-login $newer; else omarchy-setup-security-passwordless-login $stable; fi"
 }
 
 /// Omarchy asks for a password in a window when it has no terminal, and over SSH there is no window.
 /// `script` gives it a terminal.
 priv fn agent(name: str) -> str { "script -qec 'omarchy-install-ai-cli $name' /dev/null" }
+
+/// The window of T3 Code runs a server of its own, and only one server can use the same data. So the window has
+/// to be closed first, and then it connects to the service. Setup never closes it, because the agent that runs
+/// setup may live in it.
+priv const T3_CODE_SERVICE: str = r#"PATH=$HOME/.local/bin:$PATH
+if pid=$(jq -er 'select(.serviceManaged != true).pid' "${T3CODE_HOME:-$HOME/.t3}/userdata/server-runtime.json" 2>/dev/null) && kill -0 "$pid" 2>/dev/null; then
+  echo 'T3 Code is open. Close it, and then run this again from a terminal outside of it.' >&2
+  exit 1
+fi
+{ command -v t3 >/dev/null || curl -fsSL https://t3.codes/install.sh | sh; } && t3 service install || exit 1
+[[ ! -e ~/.local/share/t3code/T3-Code.AppImage ]] ||
+  echo 'When you open T3 Code, choose "Turn off and open". Then run `t3 pair` and add its link in Settings, Environments, where your projects and threads are.'"#
+
+/// Browsers based on Chromium tell accessibility what is on a page only with this option. The command that
+/// starts such a browser reads its options from a file, and the command itself tells the name of the file.
+/// Undo looks in every file, because the default browser may be another one by then.
+priv fn show_pages(action: Action) -> str {
+    r#"flag=--force-renderer-accessibility
+IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+entries=("${folders[@]/%//applications/$(omarchy-cmd-default-browser)}")
+browser=$(sed -sn 's/^Exec=\([^ ]*\).*/\1/p' "${entries[@]}" 2>/dev/null | head -n1)
+file=$(grep -av '^ *#' "$(command -v "$browser")" 2>/dev/null | grep -aoEm1 '[[:alnum:]_-]+-flags\.conf' | head -n1)
+cd "${XDG_CONFIG_HOME:-$HOME/.config}" || exit 1
+case @ACTION@ in
+  # The option may be there without a word of the person about agents, who act in their name with it.
+  check) [ -n "$file" ] && grep -qxs -e "$flag" "$file" && grep -qxs own-browser "${XDG_STATE_HOME:-$HOME/.local/state}/t1omarchy/added" ;;
+  run)
+    [ -n "$file" ] || {
+      echo "The command of your default browser names no file for its options. Browsers based on Chromium need the option $flag." >&2
+      exit 1
+    }
+    grep -qxs -e "$flag" "$file" || {
+      # The last line may lack its end.
+      [ ! -s "$file" ] || [ -z "$(tail -c1 "$file")" ] || echo >>"$file"
+      echo "$flag" >>"$file"
+    }
+    ;;
+  undo)
+    grep -lxs -e "$flag" ./*-flags.conf | while read -r file; do
+      sed -i "/^$flag\$/d" "$file"
+      [ -s "$file" ] || rm -f "$file"
+    done
+    ;;
+esac"#.replace("@ACTION@", word_of(action))
+}
+
+/// The programs that are agents, by the names that Omarchy gives them.
+pub fn agents() -> Vec<str> {
+    "agy amp claude codex copilot crush cursor-agent devin dsh freebuff grok kilo kimi mcode muse omp opencode ori pi qwen".split(" ")
+}
 
 /// `sudo` asks PAM who may go on, and here PAM first runs a program that looks for an agent among the
 /// programs that started `sudo`. Everyone else types the password as before, also when the program is
@@ -232,6 +324,8 @@ mv /etc/pam.d/t1omarchy-sudo.new /etc/pam.d/t1omarchy-sudo
 install -m 440 /dev/stdin /etc/sudoers.d/t1omarchy.new <<END
 Defaults:$SUDO_USER pam_service=t1omarchy-sudo, pam_login_service=t1omarchy-sudo, pam_askpass_service=t1omarchy-sudo, noninteractive_auth
 END
+# A file that sudo cannot read would leave nobody a way to become root.
+visudo -cqf /etc/sudoers.d/t1omarchy.new
 mv /etc/sudoers.d/t1omarchy.new /etc/sudoers.d/t1omarchy
 mkdir -p /usr/local/lib/t1omarchy
 install -m 755 /dev/stdin /usr/local/lib/t1omarchy/agent-sudo.new <<'END'
@@ -264,8 +358,7 @@ pid=$PPID
 while ((pid > 1)); do
   read -r name <"/proc/$pid/comm" || exit 1
   case $name in
-    # The names that Omarchy gives its agents.
-    agy|amp|claude|codex|copilot|crush|cursor-agent|devin|dsh|freebuff|grok|kilo|kimi|mcode|muse|omp|opencode|ori|pi|qwen) exit 0 ;;
+    @AGENTS@) exit 0 ;;
   esac
   while read -r key value; do
     [[ $key != PPid: ]] || break
@@ -277,7 +370,7 @@ done
 exit 1
 END
 mv /usr/local/lib/t1omarchy/agent-sudo.new /usr/local/lib/t1omarchy/agent-sudo
-SETUP"#
+SETUP"#.replace("@AGENTS@", std.text.join(agents(), "|"))
 }
 
 /// What a finished command printed, trimmed, and whether it ended with exit code zero.
@@ -286,7 +379,7 @@ priv struct Finished { ok: bool, stdout: str }
 /// Runs a command without a terminal. `.None` when the command cannot be started.
 priv fn run(command: [str]) -> Option<Finished> needs { std.sys.Process } {
     let cmd = std.sys.command(command[0])
-    for argument in command[1..command.len()] { std.sys.arg(mut cmd, argument) }
+    cmd.args = [argument.clone() for argument in command[1..command.len()]]
     cmd.stderr = .Null
     let output = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None }
     .Some(Finished { ok: output.status == .Code(0), stdout: output.stdout.trim().clone() })
@@ -348,7 +441,6 @@ priv fn runs_after_logout() -> Status needs { std.sys.Process } {
 pub fn Check.status(check: Check) -> Status needs { std.sys.Fs, std.sys.Process } {
     match check {
         .Succeeds(command) => succeeds(command),
-        .Installed(program) => ready_when(run([program.clone(), "--version"]).is_some()),
         .AtLeast { path, minimum } => at_least(path, minimum),
         .UnlocksItsDisk => unlocks_its_disk(),
         .StaysAwake => stays_awake(),

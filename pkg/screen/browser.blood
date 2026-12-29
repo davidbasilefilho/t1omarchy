@@ -1,0 +1,111 @@
+namespace screen
+
+/// The person's default browser, as its desktop entry tells it.
+@derive(Eq, Show)
+priv struct Browser {
+    /// How a shell starts it.
+    command: str,
+    /// The name that its windows have.
+    class: str,
+}
+
+/// Reads the text of the entry `id`, such as `chromium.desktop`.
+priv fn read_entry(id: str, entry: str) -> Option<Browser> {
+    let lines = entry.lines()
+    let .Some(command) = value_of(lines, "Exec=") else { return .None }
+    // Signs such as %U stand for the address that the desktop would put there.
+    let words = command.split(" ").filter { word => !word.starts_with("%") && !word.starts_with("@@") }
+    .Some(Browser { command: std.text.join(words, " "), class: value_of(lines, "StartupWMClass=") ?? id.replace(".desktop", "") })
+}
+
+priv fn default_browser() -> Browser needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
+    let id = run(["omarchy-cmd-default-browser"], [])?.stdout.trim().clone()
+    if id.is_empty() || id.contains("/") { fail .Failed("Omarchy knows no default browser. `omarchy default browser` sets one.") }
+    let own = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.local/share"
+    let shared = std.sys.Env.var_non_empty("XDG_DATA_DIRS") ?? "/usr/local/share:/usr/share"
+    for folder in "$own:$shared".split(":") {
+        let entry = std.sys.Fs.read_text("$folder/applications/$id") catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => continue
+        }
+        if read_entry(id, entry) is .Some(found) { return found.clone() }
+    }
+    fail .Failed("The desktop entry $id of the default browser could not be read.")
+}
+
+/// What the first of `lines` that starts with `key` says.
+priv fn value_of(lines: Vec<str>, key: str) -> Option<str> {
+    let .Some(line) = lines.find { line => line.starts_with(key) } else { return .None }
+    try { std.text.strip_prefix(line, key)? }.ok()
+}
+
+/// Opens a window of the person's own browser for the agent, with the person's sign-ins. The person's other
+/// windows stay as they are, and the new one is on no workspace that they see.
+pub fn Screen.open_browser(screen: Screen, address: str, workspace: Option<str>) -> Window needs { Machine } fails { Error } {
+    if address.starts_with("-") { fail .Refused("'$address' is not an address.") }
+    let browser = default_browser()?
+    if screen.count_windows(browser)? == 0 { screen.start_browser(browser)? }
+    // Before the window, because a page may play at once. While one runs, systemd refuses another.
+    let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
+    launch("systemd-run --user --scope --collect --quiet --unit=t1omarchy-quiet ${shell_word(program)} screen quiet", "{}")?
+    screen.expect(browser, workspace)?
+    let opened = try { screen.open_expected(browser, address)? }
+    if opened.is_err() { let _ = ask(screen, "unexpect", [])? }
+    opened?
+}
+
+priv fn Screen.open_expected(screen: Screen, browser: Browser, address: str) -> Window needs { Machine } fails { Error } {
+    launch("${browser.command} --new-window ${shell_word(address)}", "{}")?
+    // A busy disk makes it slow, and once the rule has ended a late window would come up in front of the person.
+    for _ in 0..300 {
+        let id = ask(screen, "expected", [])?
+        if !id.is_empty() && (screen.windows()?.find { window => window.id == id }) is .Some(opened) { return opened.clone() }
+        std.time.sleep(std.time.millis(100))
+    }
+    fail .Failed("No new window of the person's browser came up in 30 seconds.")
+}
+
+/// How many windows of the browser are on the desktop.
+priv fn Screen.count_windows(screen: Screen, browser: Browser) -> u64 needs { Desktop } fails { Error } {
+    std.num.parse_u64(ask(screen, "browser_windows", [.Some(browser.class.clone())])?) ?? 0
+}
+
+/// Makes the next window of the browser one of the agent.
+priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) needs { Desktop, std.sys.Fs } fails { Error } {
+    // Another agent may open one at the moment, which takes 30 seconds at most.
+    for _ in 0..320 {
+        match ask(screen, "expect", [workspace.clone(), .Some(browser.class.clone()), .Some(myself()?)])? {
+            "open" => return,
+            "closed" => fail .Failed("The person's browser did not stay open."),
+            _ => {},
+        }
+        std.time.sleep(std.time.millis(100))
+    }
+    fail .Failed("Other agents kept opening windows of this browser. Try again.")
+}
+
+/// Starts the browser as the person would, on an empty workspace and without the focus. A browser brings
+/// back the windows of last time when it starts, and those belong to the person.
+priv fn Screen.start_browser(screen: Screen, browser: Browser) needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
+    // Before it starts, because a program looks for it only once.
+    let _ = run(["busctl", "--user", "set-property", "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true"], desktop_environment(screen)?)?
+    let _ = ask(screen, "browser_starts", [.Some(browser.class.clone())])?
+    launch(browser.command, "{}")?
+    // The windows of last time come one after the other, and none of them is for the agent. So it waits until
+    // no other has come for two seconds.
+    let open: u64 = 0
+    let calm = std.time.Timer.start()
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < 20_000 {
+        std.time.sleep(std.time.millis(100))
+        let now = screen.count_windows(browser)?
+        if now != open {
+            open = now
+            calm = std.time.Timer.start()
+        }
+        if open > 0 && calm.elapsed_ms() > 2000 {
+            let _ = ask(screen, "browser_started", [])?
+            return
+        }
+    }
+    fail .Failed("The person's browser did not start in 20 seconds.")
+}
