@@ -896,16 +896,21 @@ end
 
 -- Presses keys in a window. The keys mean what the keyboard that was used last says, so
 -- it has to be the one of `wtype` for the text of `wtype`, and any other one for the rest.
+-- Some programs, as Blender, know only of a Shift or Ctrl that they saw go down, so these are pressed too.
 local SEND = [[
   local typist, id, strokes = ...
   for _, device in ipairs(hl.get_devices()) do
     if device.type == "keyboard" and device.main and (device.name:match("wtype") ~= nil) ~= typist then return "wait" end
   end
+  local function send(modifiers, key, state)
+    return hl.dispatch(hl.dsp.send_key_state({ mods = modifiers, key = key, state = state, window = "stableid:" .. id })).ok
+  end
+  local KEYS = { SHIFT = "Shift_L", CTRL = "Control_L", ALT = "Alt_L", SUPER = "Super_L" }
   for modifiers, key in strokes:gmatch("([^:;]*):([^;]+);") do
-    for _, state in ipairs({ "down", "up" }) do
-      local done = hl.dispatch(hl.dsp.send_key_state({ mods = modifiers, key = key, state = state, window = "stableid:" .. id }))
-      if not done.ok then return "no " .. key end
-    end
+    for modifier in modifiers:gmatch("%u+") do send("", KEYS[modifier], "down") end
+    local done = send(modifiers, key, "down") and send(modifiers, key, "up")
+    for modifier in modifiers:gmatch("%u+") do send("", KEYS[modifier], "up") end
+    if not done then return "no " .. key end
   end
   return "sent"
 ]]
