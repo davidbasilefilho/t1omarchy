@@ -101,10 +101,14 @@ One cost of the headless mode: a machine that unlocks its disk by itself no long
 
 t3os gives agents `sudo` without a password. t1omarchy does not, in either mode: one bad package or web page that tricks an agent would then own the machine.
 
-An account of its own with a long random password was considered. It protects only while agents cannot read that password, and then they cannot use it either. So the split is by command and not by account:
+Two ways around the password were considered and left out. An account of its own with a long random password protects only while agents cannot read that password, and then they cannot use it either. A list of commands that need no password still gives root to whatever such a command can be made to do.
 
-- **Without a password:** a short list of commands that belong to root and check what they are given, such as installing a package from the official repositories by its name and updating the system. This list is still to be made, and an agent stops at the password until then.
-- **With the password:** everything else. The agent asks, and the person types it where the agent cannot see it, as in the private card of T3 Code.
+Instead, an agent should hardly ever need it:
+
+- **The tools are there from the start,** and what is missing goes into the folder of the user with mise, which needs no `sudo`.
+- **When something does need it,** the agent says what and why, goes on with the rest of the work, and the person types the password when they see it, where the agent cannot read it.
+
+What this leaves out is a system package that an agent needs at night: that part waits for the person. How a request reaches the person, and whether a container where agents are free to install anything is worth it, still have to be tried.
 
 ## A screen for the agents
 
