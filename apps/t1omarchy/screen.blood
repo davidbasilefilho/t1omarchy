@@ -146,8 +146,10 @@ priv fn act(action: ScreenAction) -> str needs { std.sys.Clock, std.sys.Env, std
 priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Process } fails { screen.Error } {
     let workspace = running.wait_for_person()?
     let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
+    // A text that starts with a dash would be read as an option.
+    let text = if message.starts_with("-") { " $message" } else { message.clone() }
     let cmd = std.sys.command("omarchy-notification-send")
-    for word in ["--app-name", "t1omarchy", "--sticky", "--body-text", message.clone(), "An agent needs you", "--exec", program, "screen", "show", workspace.clone()] { std.sys.arg(mut cmd, word) }
+    for word in ["--app-name", "t1omarchy", "--sticky", "An agent needs you", text, "--exec", program, "screen", "show", workspace.clone()] { std.sys.arg(mut cmd, word) }
     let sent = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("The notification could not be sent.") }
     if sent.status != .Code(0) { fail .Failed("The notification could not be sent.") }
     let .Some(seconds) = wait else { return "Asked. The person can use workspace $workspace until you go on.\n" }
