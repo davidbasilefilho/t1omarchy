@@ -59,7 +59,7 @@ On a machine that only agents use, write `headless` in place of `interactive`, a
 
 - **Tested on the real thing.** Every change is set up, restarted and taken back on the stable and the development Omarchy before it merges.
 
-A headless machine gives `sudo` without a password and unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
+`sudo` keeps its password in both modes. A headless machine unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
 
 ## 🔧 Development
 

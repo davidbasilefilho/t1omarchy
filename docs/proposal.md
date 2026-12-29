@@ -8,12 +8,12 @@ One command prepares a USB stick, the stick installs the stock Omarchy, and the 
 
 There are two modes, and both start in the same release because they share most of their steps:
 
-- **Headless** is for a machine that only agents use. It does for them on Omarchy what t3os does on Ubuntu, and asks nothing.
+- **Headless** is for a machine that only agents use. It does for them on Omarchy what t3os does on Ubuntu, and asks nothing after the setup.
 - **Interactive** is for a computer that a person uses while agents work on it too. It shows what it would change and lets the person choose.
 
 ## What makes t3os t3os
 
-t3os is an ordinary Ubuntu changed so that agents find what they need and nothing waits for a person. [Its own explanation](https://github.com/pingdotgg/t3os/blob/main/docs/why.md) lists the failures that it removes. Headless t1omarchy has to remove the same ones:
+t3os is an ordinary Ubuntu changed so that agents find what they need and nothing waits for a person. [Its own explanation](https://github.com/pingdotgg/t3os/blob/main/docs/why.md) lists the failures that it removes. Headless t1omarchy has to remove the same ones, but it keeps the password of `sudo`, [as explained below](#sudo-keeps-its-password):
 
 - **Nothing asks for permission.** The border is around the machine, not around each command, so `sudo` has no password and agents can run with full access: they run commands without asking and without a sandbox. t3os does not set this itself. T3 Code starts new threads in its Full access mode, and Claude Code or Codex opened over SSH still ask. This is safe only on a machine without private things.
 - **Every agent has its own screen,** with its own mouse and keyboard, and tools to look, click and type. A person can watch and take over.
@@ -48,7 +48,6 @@ Read in the code of both projects. t1omarchy adds only what the last two tables 
 | Go, Rust, Bun and other languages              | `omarchy install dev env`, which uses mise for most of them    |
 | Claude Code and Codex, updated with the system | `omarchy install ai cli`                                       |
 | SSH server with a key                          | `omarchy security sshd`                                        |
-| `sudo` without a password                      | `omarchy security passwordless sudo`                           |
 | Disk that unlocks by itself                    | `omarchy security passwordless login`                          |
 | Tailscale                                      | the unattended install, or `omarchy install service tailscale` |
 | Updates without a question                     | `omarchy update -y`                                            |
@@ -90,13 +89,25 @@ The difference is what the machine holds. A headless machine has nothing private
 | Restart after a kernel crash or a hang            | Yes       | No                                                         |
 | Work that goes on after logout                    | Yes       | Offered                                                    |
 | Reaching the machine over SSH                     | Yes       | Offered                                                    |
-| `sudo` without a password                         | Yes       | No                                                         |
+| `sudo` without a password                         | No        | No                                                         |
 | Agents with full access                           | If chosen | As the person already has it                               |
 | Disk that unlocks by itself                       | Yes       | No                                                         |
 
 A person with both kinds of machine runs the setup of the headless one from their own computer. The headless one gets its own logins, because t3os warns that a copied ChatGPT login breaks the machine it came from.
 
 One cost of the headless mode: a machine that unlocks its disk by itself no longer protects its files from someone who takes it.
+
+### sudo keeps its password
+
+t3os gives agents `sudo` without a password. t1omarchy does not, in either mode, but an agent on a headless machine should not have to stop for it either.
+
+Handing over the password of the person is not an option: the installer of Omarchy uses one password for the account, for root and for the disk. So the agents of a headless machine get an account of their own, still to be made and tried:
+
+- **A long random password,** different on each machine and never the one of the person or the disk. `sudo` gets it by itself when an agent runs it (`SUDO_ASKPASS`), so nothing asks and nobody types.
+- **A way back:** a snapshot before the first change of the system on a day.
+- **A trace:** `sudo` writes down each command, and a person can take the right away from this one account without touching their own.
+
+This stops mistakes, programs that only try whether `sudo` is open, and the loss of the disk password. It does not stop a program that runs as the agents and looks for the password, because what an agent can read, that program can read too. So it is only for a machine without private things. On a computer that a person uses, the agent asks, goes on with other work, and the person types the password where the agent cannot read it.
 
 ## A screen for the agents
 
@@ -211,7 +222,7 @@ They cover the base and not the agents: none mentions a private screen for each 
 Each step is a release that is useful by itself.
 
 1. **0.1.0, check.** Say what a machine is missing. Done in this repository.
-2. **0.2.0, setup in both modes.** Fix what the check finds, with a snapshot first and a way back. The check learns the two modes, so that it does not ask a person's computer for `sudo` without a password. It runs Omarchy's commands where they exist and adds only what is [missing](#what-omarchy-already-does).
+2. **0.2.0, setup in both modes.** Fix what the check finds, with a snapshot first and a way back. The check learns the two modes, so that it does not ask a person's computer to give up its protections. It runs Omarchy's commands where they exist and adds only what is [missing](#what-omarchy-already-does).
 3. **0.3.0, agent screens.** [A screen for the agents](#a-screen-for-the-agents) with a workspace for each, any app and a memory limit, which a person can watch, and use when the agent stops or asks. In the interactive mode it opens beside the person's own screen, and can use the person's apps.
 4. **0.4.0, install stick.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick.
 5. **0.5.0, proof.** The same agent tasks on t1omarchy, stock Omarchy and t3os, published with the numbers.

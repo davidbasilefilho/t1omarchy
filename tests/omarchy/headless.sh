@@ -3,7 +3,7 @@
 set -euo pipefail
 source "$(dirname "$0")/machine.sh"
 
-added=(awake crash-restart linger sudo codex claude-code)
+added=(awake crash-restart linger codex claude-code)
 # The image is encrypted and has Passwordless Login on.
 expect headless ready omarchy disk-unlock ssh file-watchers browser-sandbox
 expect headless missing "${added[@]}" temporary-files
@@ -18,6 +18,8 @@ vm ./t1omarchy setup headless && fail "the setup did not say that the screens ar
 restart
 expect headless ready "${added[@]}" temporary-files disk-unlock
 [[ $(vm 'sudo snapper -c root --csvout list | wc -l') -gt 1 ]] || fail "there is no snapshot"
+
+vm sudo -k -n true && fail "sudo asks for no password"
 
 echo "== a second run has nothing to do"
 second=$(vm ./t1omarchy setup headless) || true
