@@ -134,10 +134,7 @@ Neither project has all of it:
 - **The person goes first.** In both, the person's own input stops or pauses the agent.
 - **The limits are outside the model.** One local service holds the sites and apps that agents may use, and checks the target again right before each action. Sending, deleting, signing in and paying wait for the person.
 
-**One screen or one for each agent underneath.** What the person sees is one screen with a workspace for each agent. Two ways can be under it, and a trial decides:
-
-- **One Hyprland for all agents.** It is the lightest, and Omarchy already starts one. It has one pointer and one keyboard focus, so agents that work by name go on side by side, and the ones that need the pointer or the keyboard take short turns.
-- **A Hyprland inside each workspace.** Every agent has its own pointer and keyboard, for about 100 MB more each. This is what the first trial below ran.
+**One Hyprland for all agents.** The screen is one Hyprland in a window of the person's session. Each agent's workspace is on an output of its own inside it, because a workspace that is not shown is not drawn: its pictures are old, and fields of a page take no text. When the person looks, the workspace moves to the window that they see. There is one keyboard focus and one pointer, so agents that work by name go on side by side, and typing and the pointer go in short turns.
 
 **The apps of the person.** On a computer that a person uses, agents use the person's own browser with the person's own profile, not a copy, so its sign-ins and its password manager are there. A browser keeps all windows of a profile in one program, which belongs to the screen where it started. So an agent gets a new window of the browser that is already open, on a workspace that is not shown, and works there by name, because the pointer on that screen is the person's. Two things have to be tried: how much of a page can be used that way, and how this window appears in the workspace of the agent. Other apps that are closed can start on the agents' screen with the same files and sign-ins.
 
@@ -158,7 +155,7 @@ An agent in these apps acts as the person. That is why it is offered and never t
 - Agents take pictures straight from their own Hyprland. That does not go through PipeWire, so nobody is asked which screen to share. An app that shares its screen in a call would still ask, on the agent's screen.
 - Sound is not separate in Omarchy's agent desktop, so an app there can probably be heard on the person's speakers. Each screen gets a silent output of its own.
 
-**First trial, on 2026-12-27.** Up to four screens ran at once, hidden, on an Omarchy 4.6.0 computer that a person was using, with an AMD graphics card:
+**First trial, on 2026-12-27, with a Hyprland for each agent.** Up to four screens ran at once, hidden, on an Omarchy 4.6.0 computer that a person was using, with an AMD graphics card:
 
 | Measured                                         | Result                                                     |
 | ------------------------------------------------ | ---------------------------------------------------------- |
@@ -170,6 +167,39 @@ An agent in these apps acts as the person. That is why it is offered and never t
 | Focus of the person                              | Never moved                                                |
 
 The commands were Omarchy's own, and the browser was one that Omarchy's agent browser does not support, with an empty profile. Each screen was in a systemd scope with a memory limit.
+
+**Second trial, on 2026-12-28, with one Hyprland for all.** It ran in the virtual machine of the tests, with the development version of Omarchy, no real graphics card and two agents at the same time, while a script typed on the person's screen without a pause:
+
+| Measured                                          | Result                                                                                        |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Start of the screen                               | 2 to 3 seconds                                                                                |
+| Two agents at once, each in a browser of its own  | Both finished every step, with accents, and nothing went into the workspace of the other one   |
+| A page with every kind of control                 | Fields, lists, checkboxes, a rich text field, a dialog, a frame and a list that loads more     |
+| Something to click that the page gives no name to | Not by name. It needs a picture and the pointer                                               |
+| One action by name                                | About 1 second here, of which most is reading the window again                                |
+| Pictures of a workspace that is not in front      | Current, with an output for each workspace. Old without it                                    |
+| Watching                                          | A click of the person did nothing while the agent worked, and worked after the lock was lifted |
+| Focus and pointer of the person                   | Never moved                                                                                   |
+| What was typed on the person's screen             | Whole in three of four runs. In one it came out different, and the cause is not known yet      |
+
+What it showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
+
+**The browser needs no tool of its own.** The same commands did the whole page above, so there is no second tool for the browser. It would come back only if the trial with the person's own browser, or the [benchmark](#how-well-agents-use-it), shows something that these commands cannot do.
+
+**Omarchy's own tools for this are turned off,** so that an agent does not find two ways to do the same. Omarchy teaches them to agents through the skills `omarchy-computer` and `omarchy-browser`, which are links in the folder of each agent. The setup takes these links away, and `undo` puts them back.
+
+### How well agents use it
+
+Two benchmarks with the same tasks:
+
+- **The real one** runs in CI, only when somebody starts it, with an API key and a limit on what it may spend. The agent is always [pi](https://pi.dev), which Omarchy already brings, with the same model and the same settings each time. It compares t1omarchy with the tools of the stock Omarchy.
+- **The informal one** runs on a person's computer with the agents and settings that they really use. Its numbers say how it works for them and are not published as a comparison.
+
+The tasks are ours: short ones in real apps and pages, where a script looks at the result and not at what the agent says. Each run writes down whether it worked, the time, the steps and the cost.
+
+[OSWorld 2.0](https://github.com/xlang-ai/OSWorld-V2) is current and is a good source of ideas, but it does not fit here. Its 108 tasks run in its own Ubuntu images and need its websites, so it would measure Ubuntu and not Omarchy. A task takes a skilled person [about 1.6 hours and an agent over 300 steps](https://arxiv.org/abs/2606.29537), and the best agents finish about one in five, so small improvements of a tool would not show.
+
+The speed of the code itself is measured where a person or an agent waits for it, which today is nowhere: the program starts other commands and ends. The screen changes that, so 0.3.0 brings a `blood bench` for the time of an action.
 
 Not tried yet: one Hyprland with a workspace for each agent, the person's sign-ins, an app that is already open, watching without control, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
 
@@ -225,7 +255,7 @@ Each step is a release that is useful by itself.
 2. **0.2.0, setup in both modes.** Fix what the check finds, with a snapshot first and a way back. The check learns the two modes, so that it does not ask a person's computer to give up its protections. It runs Omarchy's commands where they exist and adds only what is [missing](#what-omarchy-already-does).
 3. **0.3.0, agent screens.** [A screen for the agents](#a-screen-for-the-agents) with a workspace for each, any app and a memory limit, which a person can watch, and use when the agent stops or asks. In the interactive mode it opens beside the person's own screen, and can use the person's apps.
 4. **0.4.0, install stick.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick.
-5. **0.5.0, proof.** The same agent tasks on t1omarchy, stock Omarchy and t3os, published with the numbers.
+5. **0.5.0, proof.** The [same agent tasks](#how-well-agents-use-it) on t1omarchy, stock Omarchy and t3os, published with the numbers.
 
 An ISO of our own comes only if typing the password once turns out to be a real problem.
 
