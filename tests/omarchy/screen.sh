@@ -291,11 +291,12 @@ bar() { sleep 0.5; jq -r "$1" "$XDG_RUNTIME_DIR/t1omarchy-bar.json"; }
 # A key goes through the shortcuts here, not to a window. This keyboard has its keys in other places.
 export WAYLAND_DISPLAY=$(hyprctl instances -j | jq -r --arg it "$HYPRLAND_INSTANCE_SIGNATURE" '.[] | select(.instance == $it) | .wl_socket')
 hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
-  hl.bind("ALT + 3", hl.dsp.focus({ workspace = "3" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
+  hl.bind("ALT + 3", hl.dsp.focus({ workspace = "9" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
 set -ex
 home=$(under)
 screen open foot >/dev/null
-for n in 3 4; do
+# The agents from before have the others.
+for n in 9 10; do
   screen claim "$n"
   windows+=("$(screen open --workspace "$n" foot | cut -d' ' -f2)")
 done
@@ -305,19 +306,19 @@ screen show
 [[ $(dark) == special:t1omarchy ]]
 [[ $(bar .inside) == true ]]
 wtype -M alt -k 3 -m alt
-[[ $(bar .shown) == 3 ]]
+[[ $(bar .shown) == 9 ]]
 wtype -M alt -k n -m alt
-[[ $(bar .shown) == 4 ]]
+[[ $(bar .shown) == 10 ]]
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
-[[ $(bar .inside) == false && $(under) == 5 && $(dark) == special:t1omarchy-rest ]]
+[[ $(bar .inside) == false && $(under) == 11 && $(dark) == special:t1omarchy-rest ]]
 hyprctl dispatch "hl.dsp.focus({ workspace = '$home' })"
 # The last window of a workspace closes in front of the person.
-screen show 4
+screen show 10
 screen close "${windows[1]}"
 [[ $(bar .inside) == false && $(under) == "$home" && $(dark) == special:t1omarchy-rest ]]
-screen show 3
-[[ $(bar .shown) == 3 ]]
+screen show 9
+[[ $(bar .shown) == 9 ]]
 # What the button does.
 hyprctl --instance "$(bar .screen)" eval 'screen.hide()'
 [[ $(bar .inside) == false && $(under) == "$home" ]]
