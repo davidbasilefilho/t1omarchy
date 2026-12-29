@@ -414,14 +414,26 @@ local function not_yours(id, workspace)
     " Workspace " .. workspace .. " is free: `t1omarchy screen claim " .. workspace .. "` takes it with its windows."))
 end
 
+-- A window may have been only the picture of an app that starts, or closed by itself, so the answer has what is there.
+local function gone(agent, id)
+  local there = {}
+  for _, window in ipairs(hl.get_windows()) do
+    if window.workspace and holder(window.workspace.name) == agent then there[#there + 1] = "w" .. window.stable_id .. " (" .. (window.title:gsub("%c", " ")) .. ")" end
+  end
+  for other, window in pairs(describe_guests()) do
+    if holder(guests[other]) == agent then there[#there + 1] = other .. " (" .. window.title .. ")" end
+  end
+  refuse("There is no window " .. (guests[id] and "" or "w") .. id .. "." .. (#there > 0 and " Yours: " .. table.concat(there, ", ") .. "." or " You have none open."))
+end
+
 local function own(agent, id)
   if guests[id] then
     if holder(guests[id]) ~= agent then not_yours(id, guests[id]) end
-    return { guest = describe_guests()[id] or refuse("There is no window " .. id .. "."), workspace = { name = guests[id] } }
+    return { guest = describe_guests()[id] or gone(agent, id), workspace = { name = guests[id] } }
   end
   -- Not by address: Hyprland gives the address of a closed window to the next one.
   local window = hl.get_window("stableid:" .. id)
-  if not window or not window.workspace then refuse("There is no window " .. id .. ".") end
+  if not window or not window.workspace then gone(agent, id) end
   if holder(window.workspace.name) ~= agent then not_yours(id, window.workspace.name) end
   return window
 end
@@ -727,11 +739,25 @@ local function read_process(pid, name)
   return text
 end
 
+local function state_of(pid)
+  local state = read_process(pid, "stat"):match("^.*%) (%a)")
+  return state == "S" and read_process(pid, "wchan"):match("nanosleep") and "naps" or state
+end
+
+-- The programs that sleep a moment between two looks for something to do, as Blender.
+local naps = {}
+
+-- Before a program gets its keys, because after them a sleep may also be the wait for another program.
+local function learn_rest(pid)
+  local state = state_of(pid)
+  if state ~= "R" then naps[pid] = state == "naps" or nil end
+end
+
 -- What a program does: "works", "rests" when it waits for something to do, and so has read what it was sent, or
 -- "stuck" when it waits for the disk, or sleeps until another program lets go of a file.
 local function doing(pid)
-  local state = read_process(pid, "stat"):match("^.*%) (%a)")
-  if state == "D" or state == "S" and read_process(pid, "wchan"):match("nanosleep") then return "stuck" end
+  local state = state_of(pid)
+  if state == "D" or state == "naps" and not naps[pid] then return "stuck" end
   return state == "R" and "works" or "rests"
 end
 
@@ -827,6 +853,7 @@ end
 
 -- Whether the keys for a window can go to it now. If not, it is the next one, or another one has its turn.
 local function has_focus(id, pid)
+  if not unread[id] then learn_rest(pid) end
   if not is_free() and turn.owner then return false end
   -- The keys of a person who types right now stay with them, and the window gets its own without the focus.
   if person_types() then return true end

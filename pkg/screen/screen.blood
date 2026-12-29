@@ -266,12 +266,16 @@ priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Optio
     words.append_cloned(command)
     let opened_on = ask(screen, "open", [workspace.clone(), .Some(std.text.join([shell_word(word) for word in words], " "))])?
     let ended: u64 = 0
+    let nameless: u64 = 0
     for _ in 0..1000 {
-        for window in screen.windows()? {
-            if !before.contains(window.id) { return window.clone() }
-        }
+        let new = screen.windows()?.filter { window => !before.contains(window.id) }
+        // A window without the name of its program is most often the picture that a large app shows while it starts,
+        // and it goes when the real one comes.
+        let found = new.find { window => !window.program.is_empty() || nameless > 500 }
+        if found is .Some(window) { return window.clone() }
+        if !new.is_empty() { nameless += 1 }
         // One that only starts another program ends before the window is there.
-        if ended == 100 { break }
+        if ended == 100 && new.is_empty() { break }
         if ended > 0 || (std.sys.Fs.exists("$waits.end") catch { std.sys.IoError { .. } => false }) { ended += 1 }
         std.time.sleep(std.time.millis(20))
     }
@@ -388,9 +392,13 @@ pub fn Screen.go_to(screen: Screen, window: str, address: str) -> str needs { Ma
     let before = screen.ask_page(target, "printf %s \"$$node\"", "")?.stdout.clone()
     screen.press_keys(window, shortcut("ctrl+t")?)?
     screen.write_letters(target, address.replace(" ", "%20").replace("\t", "%09"))?
+    // The page of the new tab, which every browser has at an address of its own, is not the one to wait for either.
+    let timer = std.time.Timer.start()
+    let blank = ""
+    while (blank.is_empty() || blank == before) && timer.elapsed_ms() < 500 { blank = screen.ask_page(target, "printf %s \"$$node\"", "")?.stdout.clone() }
     // The browser completes an address that it knows, and Delete takes that away again.
     screen.press_keys(window, "${shortcut("Delete")?}${shortcut("Return")?}${shortcut("ctrl+Page_Up")?}${shortcut("ctrl+w")?}")?
-    before
+    "$before $blank"
 }
 
 /// What the window showed after typing.
@@ -616,7 +624,7 @@ priv fn Screen.without_bars(screen: Screen, target: Target, said: str) -> str ne
     let on_page = answer.stdout.lines()
     let kept = lines.filter { line => if read_control(line) is .Some(control) { on_page.contains(control.number) } else { true } }
     if kept.len() == lines.len() { return said.clone() }
-    "${std.text.join(kept, "\n")}\nThe ${lines.len() - kept.len()} controls of the browser around the page are not here. `t1omarchy screen use ${target.window} controls --find <TEXT>` finds them.\n"
+    "${std.text.join(kept, "\n")}\nThe ${lines.len() - kept.len()} controls of the browser around the page are not here. `t1omarchy screen use ${called(target.window)} controls --find <TEXT>` finds them.\n"
 }
 
 /// Finds the page that the window of a browser shows, which the window names in its relations: `$app` and `$node`.
@@ -633,8 +641,8 @@ done
 [[ $node == /* && $(ask call "$app" "$node" $at GetRoleName) == 's "document web"' ]] || exit 1"#
 
 /// The page is empty until it comes, and then busy while it loads, which is state 3. Before it, the window may show the
-/// page that it takes the place of, given as `$3`, and one of the browser for a new tab.
-priv const HAS_LOADED: str = r#"[[ $node != "$3" && $(ask get-property "$app" "$node" $at ChildCount) != "i 0" ]] || exit 1
+/// page that it takes the place of and one of the browser for a new tab. `$3` has those that are known.
+priv const HAS_LOADED: str = r#"[[ " $3 " != *" $node "* && $(ask get-property "$app" "$node" $at ChildCount) != "i 0" ]] || exit 1
 [[ $(ask call "$app" "$node" org.a11y.atspi.Document GetAttributeValue s URI) != 's "chrome://new'* ]] || exit 1
 read -r _ _ states _ < <(ask call "$app" "$node" $at GetState)
 (( !(states >> 3 & 1) ))"#
@@ -731,8 +739,11 @@ priv fn Screen.use_pointer(screen: Screen, window: str, verb: Verb, options: Vec
     }
     screen.give_turn()?
     let _ = finished(answer?, screen.target(window, false)?)?
-    "Done. `t1omarchy screen use $window screenshot` shows what it did.\n"
+    "Done. `t1omarchy screen use ${called(window)} screenshot` shows what it did.\n"
 }
+
+/// The name of a window for agents. A number alone reads like a count, and one of the person's browser has a letter.
+pub fn called(id: str) -> str { if id.starts_with("p") { id.clone() } else { "w$id" } }
 
 /// A number without the end of a whole one, as in 3.0.
 priv fn plain(number: f64) -> str {
@@ -779,7 +790,7 @@ priv fn as_here(text: str, target: Target) -> str {
     for option in [" [--foreground]", " [--window query]", " --foreground", " --window ${target.address}"] { named = named.replace(option, "") }
     for verb in Verb.all() {
         for end in [" ", "`", ")", "\n"] {
-            named = named.replace("omarchy agent computer ${verb.name()}$end", "t1omarchy screen use ${target.window} ${verb.name()}$end")
+            named = named.replace("omarchy agent computer ${verb.name()}$end", "t1omarchy screen use ${called(target.window)} ${verb.name()}$end")
         }
     }
     let kept = [std.text.join([part.clone() for part in line.split(". ") if !part.contains("omarchy agent computer")], ". ") for line in named.lines()]

@@ -20,6 +20,7 @@ test "the entry of a browser tells how it starts and what its windows are called
 
 test "a shortcut cannot carry a command into the screen" {
     assert shortcut("ctrl+shift+Return")? == "CTRL SHIFT:Return;"
+    assert shortcut("ctrl+KP_7")? == "CTRL:code:79;"
     for combo in ["", "ctrl+", "hold+a", "a;b", "a:b", "]] os.execute"] {
         let refused = try { let _ = shortcut(combo)?; false } catch { Error.Refused(_) => true, Error.Failed(_) => false }
         assert refused

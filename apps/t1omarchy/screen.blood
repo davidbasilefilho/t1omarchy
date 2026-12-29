@@ -93,7 +93,7 @@ pub enum ScreenAction {
 
 /// The name of a window for agents, which is a word also when the number of the window is one, so that an answer needs
 /// no quotes around it. Those in the browser of the person have a letter already.
-priv fn name_of(window: screen.Window) -> str { if window.id.starts_with("p") { window.id.clone() } else { "w${window.id}" } }
+priv fn name_of(window: screen.Window) -> str { screen.called(window.id) }
 
 /// The window that an agent names.
 priv fn id_of(name: str) -> str { try { std.text.strip_prefix(name, "w")? }.ok() ?? name.clone() }

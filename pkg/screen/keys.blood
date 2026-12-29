@@ -81,7 +81,15 @@ pub fn shortcut(combo: str) -> str fails { Error } {
     if !(modifiers.all { modifier => known.contains(modifier) }) || !is_key(key) {
         fail .Refused("'$combo' is not a shortcut. Write it as in ctrl+shift+t or Return.")
     }
-    stroke(std.text.join(modifiers, " "), key)
+    stroke(std.text.join(modifiers, " "), on_keypad(key) ?? key.clone())
+}
+
+/// The place of a digit of the number pad, as `KP_7`. Its name alone finds no key while Num Lock is off.
+priv fn on_keypad(key: str) -> Option<str> {
+    let names: Vec<str> = ["KP_0", "KP_1", "KP_2", "KP_3", "KP_4", "KP_5", "KP_6", "KP_7", "KP_8", "KP_9"]
+    let places: Vec<u64> = [90, 87, 88, 89, 83, 84, 85, 79, 80, 81]
+    let digit = names.index_of(key) catch { std.NotFound { .. } => return .None }
+    .Some("code:${places[digit]}")
 }
 
 /// A key goes into a command of the screen, so it holds nothing but what a name of a key has.
