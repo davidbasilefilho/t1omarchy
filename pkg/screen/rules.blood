@@ -22,6 +22,12 @@ hl.env("PATH", os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy/bin:" .. os.getenv("P
 hl.env("PULSE_SINK", "t1omarchy")
 hl.env("PIPEWIRE_NODE", "t1omarchy")
 
+-- An input method answers an app a moment after the keys, and what comes once the focus is elsewhere is lost. Agents
+-- write any letter without one, and a person still has the accents of their keyboard.
+for _, name in ipairs({ "GTK_IM_MODULE", "SDL_IM_MODULE" }) do hl.env(name, "") end
+hl.env("QT_IM_MODULE", "compose")
+hl.env("XMODIFIERS", "@im=none")
+
 -- Each workspace has an output of its own, because Hyprland draws only workspaces that are shown.
 local count = 10
 for n = 1, count do
@@ -592,39 +598,75 @@ function screen.desktop()
   ]]))
 end
 
--- Many apps take shortcuts, and some take any key, only in the window with the focus, and they learn of the focus a
--- moment after they get it. So agents take turns with it: a window has the focus for that moment, gets its keys, and
--- the person, if they are in the screen, has it back.
-local LEARNS, HOLDS, FORGETS = 30, 20, 500 -- milliseconds
-local turn -- { id = the window that has the focus for its keys, ready = whether its app knows }
-
 local function after(time, code) hl.timer(code, { type = "oneshot", timeout = time }) end
 
+-- Whether a program waits for something to do, and so has read what it was sent.
+local function rests(pid)
+  local file = io.open("/proc/" .. pid .. "/stat")
+  if not file then return true end
+  local state = file:read("a"):match("^.*%) (%a)")
+  file:close()
+  return state ~= "R" and state ~= "D"
+end
+
+-- Goes on after `least` milliseconds, once the program was seen at rest twice. How long that takes depends on the
+-- machine and on what the program does, and one that never rests gets no more than `MOST`.
+local STEP, MOST = 10, 400 -- milliseconds
+local function once_read(pid, least, code)
+  local waited, rested = least, 0
+  local function look()
+    rested = rests(pid) and rested + 1 or 0
+    if rested == 2 or waited >= MOST then return code() end
+    waited = waited + STEP
+    after(STEP, look)
+  end
+  after(least, look)
+end
+
+-- Many apps take shortcuts, and some take any key, only in the window with the focus, and they learn of the focus a
+-- moment after they get it. So agents take turns with it: a window has the focus until its app knows, gets its keys,
+-- keeps the focus until the app has read them, and the person, if they are in the screen, has it back.
+local LEARNS, HOLDS, FORGETS = 20, 10, 500 -- milliseconds
+local turn -- { id = the window that has the focus for its keys, ready = whether its app knows }
+local unread = {} -- how often keys went to a window that has not read them yet
+
 -- Whether the keys for a window can go to it now. If not, it is the next one, or another one has its turn.
-local function has_focus(id)
+local function has_focus(id, pid)
   -- The keys of a person who types right now stay with them, and the window gets its own without the focus.
   if inside and mode == "use" and os.time() - touched < PERSON_USES then return true end
   if turn then return turn.id == id and turn.ready end
   local before = hl.get_active_window()
-  local mine = { id = id, ready = before and before.stable_id == id, before = inside and before and before.stable_id }
+  -- A window that just opened has the focus before its app knows.
+  local mine = { id = id, ready = before and before.stable_id == id and rests(pid), before = inside and before and before.stable_id }
   turn = mine
-  after(FORGETS, function() if turn == mine then turn = nil end end)
   if mine.ready then return true end
   hl.dispatch(hl.dsp.focus({ window = "stableid:" .. id }))
-  after(LEARNS, function() mine.ready = true end)
+  once_read(pid, LEARNS, function()
+    mine.ready = true
+    -- The agent may never come back for it.
+    after(FORGETS, function() if turn == mine and not unread[id] then turn = nil end end)
+  end)
   return false
 end
 
-local function end_turn()
-  local mine = turn
-  if not mine then return end
-  after(HOLDS, function()
-    if turn ~= mine then return end
+-- Keys are on their way to a window, and its turn ends when it has read them.
+local function sent_keys(id, pid)
+  local mine, count = turn and turn.id == id and turn, (unread[id] or 0) + 1
+  unread[id] = count
+  once_read(pid, HOLDS, function()
+    if unread[id] ~= count then return end -- more came meanwhile
+    unread[id] = nil
+    if not mine or turn ~= mine then return end
     turn = nil
     if mine.before and hl.get_window("stableid:" .. mine.before) then
       hl.dispatch(hl.dsp.focus({ window = "stableid:" .. mine.before }))
     end
   end)
+end
+
+-- Whether a window still has keys to read. The keys may have closed it.
+function screen.is_reading(_, id)
+  answer(tostring(unread[id] ~= nil))
 end
 
 -- Presses keys in a window. The keys mean what the keyboard that was used last says, so
@@ -649,12 +691,14 @@ function screen.keys(agent, id, strokes, typist)
   if not window.guest then
     local send = load(SEND)
     -- Without strokes it only looks at the keyboard.
-    if send(typist ~= nil, id, "") == "wait" or not has_focus(id) then answer("wait") end
+    if send(typist ~= nil, id, "") == "wait" or not has_focus(id, window.pid) then answer("wait") end
     send(typist ~= nil, id, strokes)
-    end_turn()
+    sent_keys(id, window.pid)
     answer("sent")
   end
-  answer(desktop(GUESTS .. ("answer((function(...) %s end)(%s, %q, %q))"):format(SEND, tostring(typist ~= nil), id:sub(2), strokes)))
+  local said = desktop(GUESTS .. ("answer((function(...) %s end)(%s, %q, %q))"):format(SEND, tostring(typist ~= nil), id:sub(2), strokes))
+  if said == "sent" and strokes ~= "" then sent_keys(id, window.guest.pid) end
+  answer(said)
 end
 
 function screen.move(agent, id, workspace)
@@ -672,9 +716,11 @@ local function close_guest(id)
   desktop(GUESTS .. ("hl.dispatch(hl.dsp.window.close({ window = %q }))"):format("stableid:" .. id:sub(2)))
 end
 
+-- Answers "wait" while the window has keys to read, which it would lose.
 function screen.close(agent, id)
   local window = own(agent, id)
   act(window.workspace.name, id)
+  if unread[id] then answer("wait") end
   if window.guest then return close_guest(id) end
   hl.dispatch(hl.dsp.window.close({ window = "stableid:" .. id }))
 end

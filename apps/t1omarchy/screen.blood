@@ -130,6 +130,8 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             for shortcut in shortcuts { keys.push(screen.shortcut(shortcut)?) }
             let before = running.windows()?
             running.press_keys(window, keys)?
+            // A dialog that they open is there by then, unless another program shows it.
+            running.wait_until_read(window)?
             let after = running.windows()?
             for other in after {
                 if !(before.any { old => old.id == other.id }) { std.sys.Stdio.write_out("Opened: ${describe_window(other)}")? }
