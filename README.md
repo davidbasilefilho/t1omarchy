@@ -1,40 +1,69 @@
+<div align="center">
+
 # t1omarchy
 
-Omarchy ready for coding agents, on a machine that only they use or on the computer that you use too.
+Your Omarchy, ready for coding agents.
 
-It takes what [t3os](https://github.com/pingdotgg/t3os) gets right for agents and puts it on top of the stock [Omarchy](https://omarchy.org) ISO. t3os does this on Ubuntu; t1omarchy does it on Omarchy, so you keep its installer, snapshots, updates and agent tools.
+[Install](#-how-do-i-install-it) · [Proposal](docs/proposal.md)
 
-Early days: it checks a machine and sets it up, and the screens for agents come next. [The proposal](docs/proposal.md) says what comes next and why.
+</div>
 
-## Check a machine
+t1omarchy prepares an [Omarchy](https://omarchy.org) for agents: on a machine that only they use, or on the computer that you use too. It takes what [t3os](https://github.com/pingdotgg/t3os) gets right for them on Ubuntu and keeps what Omarchy already does well.
 
-You need Omarchy. Download the program from the newest [release](https://github.com/davidbasilefilho/t1omarchy/releases); until the first stable one, they are pre-releases, one for every change.
+It is early: it checks a machine and sets it up, and the screen for the agents comes next.
+
+## 📦 How do I install it?
+
+It goes on top of the Omarchy that you already have, so nothing is installed again. Paste this into your agent, on the machine that you want to prepare:
+
+```text
+Set up t1omarchy on this machine:
+https://github.com/davidbasilefilho/t1omarchy
+
+Download t1omarchy-linux-x86_64.tar.gz and SHA256SUMS from the newest
+release, a pre-release if there is no stable one, check the file
+against SHA256SUMS and put the program in ~/.local/bin.
+
+Ask me which one this machine is: headless, if only agents use it, or
+interactive, if I use it too. Then run t1omarchy check with that mode
+and --json, and show me in plain words what is missing.
+
+Show me what t1omarchy setup would change, with --dry-run. On a
+computer that I use too, ask me what to add and pass the ids to --add.
+Run the setup only after my yes. It asks for my password: let me type
+it myself, and never ask me to paste it in the chat.
+
+Report what you verified and what is left for me to do.
+```
+
+Or do it yourself:
 
 ```sh
 tar -xzf t1omarchy-linux-x86_64.tar.gz
-./t1omarchy check headless
+./t1omarchy check interactive   # only reads, and says what is missing
+./t1omarchy setup interactive   # choose what to add from a list
+./t1omarchy undo                # take away what the setup added
 ```
 
-It lists what is missing before agents can work there with nobody in front of the machine. For a computer that you use too, run `./t1omarchy check interactive`: it leaves out what should stay as it is, such as the `sudo` password, and lists the rest of what helps agents as optional. It only reads and changes nothing. Add `--json` for agents and scripts.
+On a machine that only agents use, write `headless` in place of `interactive`, and it sets up everything. Restart the machine at the end.
 
-## Set it up
+## 💡 Why t1omarchy?
 
-It goes on top of the Omarchy that is already there, so nothing is reinstalled. Run it as the user that the agents use:
+- **Your Omarchy stays yours.** It adds to the installer, the updates and the tools of Omarchy with Omarchy's own commands, and edits no file of its packages.
 
-```sh
-./t1omarchy setup headless      # a machine that only agents use
-./t1omarchy setup interactive   # a computer that you use too: choose what to add from a list
-```
+- **There is a way back.** A snapshot comes before any change, and `undo` takes away only what t1omarchy added.
 
-It takes a snapshot first and then sets up only what is missing, with Omarchy's own commands where there is one, so you can run it again at any time. `--dry-run` prints the commands and changes nothing. `--add linger,codex` chooses without the list, by the ids of `check --json`. Restart the machine at the end.
+- **You choose on your own computer.** It keeps your protections and offers the rest in a list. A machine that only agents use gets everything without a question.
+
+- **Made for agents too.** `--json`, `--dry-run` and `--add` do without a list or a prompt, and each check says what goes wrong for an agent without it.
+
+- **Tested on the real thing.** Every change is set up, restarted and taken back on the stable and the development Omarchy before it merges.
 
 A headless machine gives `sudo` without a password and unlocks its disk by itself, so whoever takes it can read its files. Omarchy asks for the password of the disk to turn that on.
 
-`./t1omarchy undo` takes away what the setup added, and leaves what was there before.
+## 🔧 Development
 
-## Work on it
-
-t1omarchy is written in [Blood](https://blood-lang.org) and builds to one program that needs nothing else installed. [mise](https://mise.jdx.dev) installs Blood and the other tools, and building needs Clang 16 or newer.
+The contributing rules are in [AGENTS.md](AGENTS.md), and what comes next and why is in [the proposal](docs/proposal.md). It is written in [Blood](https://blood-lang.org), and building it needs Clang 16 or newer.
 
 ```sh
 mise trust && mise install
@@ -42,4 +71,14 @@ mise run prepare
 mise run verify
 ```
 
-`prepare` installs the Git hooks. `verify` checks the types, the lint and the workflows, runs the tests and builds the program into `dist`. Pull requests go to `dev`, where each one that merges becomes a pre-release. A merge into `main` publishes the version.
+Pull requests go to `dev`, where each one that merges becomes a pre-release. A merge into `main` publishes the version.
+
+## ❤️ Special thanks
+
+- [t3os](https://github.com/pingdotgg/t3os), for finding out what agents need from a machine.
+- [Omarchy](https://omarchy.org), the system it builds on.
+- [Blood](https://blood-lang.org), [mise](https://mise.jdx.dev), [hk](https://hk.jdx.dev), [arbitre](https://github.com/jdx/arbitre) and [Worker App](https://github.com/davidbasilefilho/worker-app), the software it is built with.
+
+## 📄 License
+
+t1omarchy is licensed under the Apache License 2.0. See [LICENSE](LICENSE).
