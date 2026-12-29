@@ -46,6 +46,11 @@ vm 'cd ~/agent
   done' || fail "an agent lost text or reached another one"
 [[ $(vm 'hyprctl --instance 0 -j activewindow | jq -r .class') == person ]] || fail "the person's window is not in front any more"
 
+echo "== typing tells whether the text arrived"
+# The second terminal hides what is typed, as for a password.
+said=$(vm "~/agent/claude -c 'for echo in echo -echo; do ~/t1omarchy screen type \$(~/t1omarchy screen open foot sh -c \"stty \$echo; cat\" | cut -d\" \" -f2) Hello; done; true'" 2>&1) || true
+[[ $said == "The text is in the window."*"does not tell whether"* ]] || fail "typing said: $said"
+
 echo "== the workspace of an agent is free when the agent ends"
 vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
