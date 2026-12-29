@@ -783,7 +783,43 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
         screen.press_keys(window, shortcut("Return")?)?
         return "$printed\nPressed Return.\n"
     }
-    finished(answer, target)?
+    if verb == .Press && answer.stderr.contains(CLOSED_LIST) { return screen.choose_in_list(window, target, words)? }
+    if verb == .Press && answer.stderr.contains(NOT_FILLED) {
+        screen.settle(window)?
+        answer = screen.look(target, verb, words)?
+    }
+    let said = finished(answer, target)?
+    // A field for a number shows the text at once, and many programs take it only when the cursor leaves the field.
+    if verb == .Press && said.contains("filled spin button") && !words.contains("--enter") {
+        screen.press_keys(window, shortcut("Tab")?)?
+        screen.settle(window)?
+    }
+    said
+}
+
+/// Omarchy's command looks at once whether a field has its text, and some programs, as Chrome for a number, take it a
+/// moment later.
+priv const NOT_FILLED: str = "after filling it, not the text given"
+
+/// Omarchy's command chooses only an option that it can read, and many programs tell none before their list is open.
+priv const CLOSED_LIST: str = "first to see the options this app provides"
+
+/// Opens a list and chooses an option of it. Some programs, as LibreOffice, never tell their options, but an open list
+/// goes to the one that is typed.
+priv fn Screen.choose_in_list(screen: Screen, window: str, target: Target, options: Vec<str>) -> str needs { Machine } fails { Error } {
+    let list = options.clone()
+    let option = take_option(mut list, "--text") ?? ""
+    list.retain { word => word != "--enter" && word != "--no-changes" }
+    list.push("--no-changes")
+    let _ = finished(screen.look(target, .Press, list)?, target)?
+    screen.settle(window)?
+    let answer = screen.look(target, .Press, options)?
+    if answer.status == .Code(0) { return finished(answer, target)? }
+    if strokes(option) is .Some(keys) { screen.press_keys(window, keys)? } else { screen.write_letters(target, option)? }
+    screen.settle(window)?
+    screen.press_keys(window, shortcut("Return")?)?
+    screen.settle(window)?
+    "Typed '$option' in the open list and pressed Return. The program does not tell its options, so a screenshot shows which one it took.\n"
 }
 
 /// Omarchy's command leaves a button that buys, sends or deletes to a question on the desktop.
