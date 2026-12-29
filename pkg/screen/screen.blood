@@ -450,7 +450,7 @@ priv fn finished(answer: std.sys.Output, target: Target) -> str fails { Error } 
         fail .Refused("This version of Omarchy has no `omarchy agent computer`, so there are no names and pictures of a window. `type`, `key` and the text of a terminal work.")
     }
     if said.contains(SAME_TITLE) {
-        fail .Failed("This browser has more than one window, and this one plays sound or has the same title as another, so its buttons and fields cannot be told apart. Stop the sound, or go to another page with `key ctrl+l`, `type` and `key Return`, or use `screenshot`.")
+        fail .Failed("This browser has more than one window, and this one plays sound or has the same title as another, so its buttons and fields cannot be told apart. Stop the sound, or close this window and open another page with `t1omarchy screen browser`, or use `screenshot`.")
     }
     fail .Failed(said)
 }
@@ -479,7 +479,7 @@ priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options:
         focus.push("--no-changes")
         let focused = finished(screen.look(target, .Press, focus)?, target)?
         // A page can move the focus to another field, also to one for a password.
-        if !focused.contains("focused") || focused.contains("secret") { fail .Failed("The field did not take the focus, so nothing was written. `key ctrl+l` goes to the address of a browser, and `type` writes where the focus is.") }
+        if !focused.contains("focused") || focused.contains("secret") { fail .Failed("The field did not take the focus, so nothing was written. For another address, use `t1omarchy screen browser` and close this window.") }
         screen.press_keys(window, shortcut("ctrl+a")?)?
         if words.is_empty() { screen.press_keys(window, shortcut("BackSpace")?)? } else { screen.write_letters(window, true, words)? }
         std.time.sleep(READS)

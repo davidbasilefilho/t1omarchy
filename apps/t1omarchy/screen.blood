@@ -27,7 +27,7 @@ pub enum ScreenAction {
         @cli.Command(positional: true, allow_hyphen_values: true, help: "The text")
         text: str,
     },
-    @cli.Command(help: "Press shortcuts in a window, such as ctrl+l or Return")
+    @cli.Command(help: "Press shortcuts in a window, such as ctrl+s or Return")
     Key {
         @cli.Command(positional: true, help: "The number of the window")
         window: str,
