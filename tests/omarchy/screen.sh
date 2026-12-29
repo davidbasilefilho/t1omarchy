@@ -49,7 +49,20 @@ vm 'cd ~/agent
 echo "== typing tells whether the text arrived"
 # The second terminal hides what is typed, as for a password.
 said=$(vm "~/agent/claude -c 'for echo in echo -echo; do ~/t1omarchy screen type \$(~/t1omarchy screen open foot sh -c \"stty \$echo; cat\" | cut -d\" \" -f2) Hello; done; true'" 2>&1) || true
-[[ $said == "The text is in the window."*"does not tell whether"* ]] || fail "typing said: $said"
+[[ $said == "The text is in the window."*"does not show all of the text"* ]] || fail "typing said: $said"
+
+echo "== an agent hears why there is no window, and that one is closed"
+vm "cat >~/agent/fails" <<'END'
+screen() { ~/t1omarchy screen "$@"; }
+set -ex
+screen open no-such-program 2>&1 | grep "There is no program"
+screen open sh -c "echo no such file; exit 3" 2>&1 | grep "no such file"
+window=$(screen open foot | cut -d' ' -f2)
+# The person has not chosen that agents may use their browser.
+screen browser example.org 2>&1 | grep "has not chosen"
+screen close "$window" | grep "^Closed"
+END
+vm 'cd ~/agent && ./claude fails' || fail "an agent does not hear what happened"
 
 echo "== the person watches an agent that works, and can type when it asks"
 vm "cat >~/agent/watched" <<'END'
@@ -71,9 +84,9 @@ screen show
 press x
 screen ask "Type a letter" >/dev/null
 press y
-! screen type "$window" "too early" 2>/dev/null
+! timeout 3 ~/t1omarchy screen type "$window" "too early"
 screen hide
-sleep 11
+# It waits until the person has stopped.
 screen type "$window" " again
 " >/dev/null
 sleep 0.5
@@ -114,7 +127,7 @@ screen hide
 screen ask "Write the city" >/dev/null
 screen show
 [[ $(hyprctl -j activewindow | jq -r .title) == Form* ]]
-! screen type "$window" wrong
+! timeout 3 ~/t1omarchy screen type "$window" wrong
 screen hide
 # The window belongs to the workspace, so another agent cannot use it.
 ~/agent/codex -c "~/t1omarchy screen type $window wrong; true" 2>&1 | grep "not on a workspace of yours"

@@ -56,8 +56,14 @@ pub fn Screen.open_browser(screen: Screen, address: str, workspace: Option<str>)
     fail .Failed("No new window of the person's browser came up in ten seconds.")
 }
 
-priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) -> str needs { std.sys.Process } fails { Error } {
-    ask(screen, "expect", [workspace.clone(), .Some(browser.class.clone())])?
+priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) -> str needs { std.sys.Clock, std.sys.Process } fails { Error } {
+    // Another agent may open one at the moment, which takes 10 seconds at most.
+    for _ in 0..120 {
+        let state = ask(screen, "expect", [workspace.clone(), .Some(browser.class.clone())])?
+        if state != "wait" { return state }
+        std.time.sleep(std.time.millis(100))
+    }
+    fail .Failed("Other agents kept opening windows of this browser. Try again.")
 }
 
 /// Starts the browser as the person would, on an empty workspace and without the focus. A browser brings

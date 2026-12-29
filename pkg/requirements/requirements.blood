@@ -256,7 +256,8 @@ browser=$(sed -sn 's/^Exec=\([^ ]*\).*/\1/p' "${entries[@]}" 2>/dev/null | head 
 file=$(grep -av '^ *#' "$(command -v "$browser")" 2>/dev/null | grep -aoEm1 '[[:alnum:]_-]+-flags\.conf' | head -n1)
 cd "${XDG_CONFIG_HOME:-$HOME/.config}" || exit 1
 case @ACTION@ in
-  check) [ -n "$file" ] && grep -qxs -e "$flag" "$file" ;;
+  # The option may be there without a word of the person about agents, who act in their name with it.
+  check) [ -n "$file" ] && grep -qxs -e "$flag" "$file" && grep -qxs own-browser "${XDG_STATE_HOME:-$HOME/.local/state}/t1omarchy/added" ;;
   run)
     [ -n "$file" ] || {
       echo "The command of your default browser names no file for its options. Browsers based on Chromium need the option $flag." >&2

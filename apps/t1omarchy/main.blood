@@ -22,15 +22,15 @@ pub enum Mode {
 pub enum Action {
     @cli.Command(help: "Check whether this machine is ready for coding agents. It only reads and changes nothing")
     Check {
-        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too")
-        mode: Mode,
+        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too. Without it, the one of the last setup")
+        mode: Option<Mode>,
         @cli.Command(help: "Print the result as JSON")
         json: bool,
     },
     @cli.Command(help: "Set up what this machine lacks, on the Omarchy that is already there. It takes a snapshot first")
     Setup {
-        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too")
-        mode: Mode,
+        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too. Without it, the one of the last setup")
+        mode: Option<Mode>,
         @cli.Command(help: "Something optional to add on a computer that you use too, by its id from `check --json`. Without it, you choose from a list", delimiter: ",")
         add: Vec<str>,
         @cli.Command(help: "Only print the commands that would run")
@@ -111,12 +111,19 @@ priv fn check(mode: Mode, json: bool) -> u8 needs { std.sys.Fs, std.sys.Process,
     if report.ready { 0 } else { 1 }
 }
 
+/// The mode that the command names, or the one of the last setup.
+priv fn mode_of(named: Option<Mode>) -> Option<Mode> needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let mode = if named.is_some() { named } else { saved_mode() }
+    if mode.is_none() { std.sys.Stdio.eprintln("Say which machine it is: headless when only agents use it, interactive when you use it too.") }
+    mode
+}
+
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let action = cli.parse<Action>(std.os.args()) catch { usage => return cli.report(usage) }
     provide { std.tasks.PoolTasks } {
         match action {
-            .Check { mode, json } => check(mode, json)?,
-            .Setup { mode, add, dry_run, no_snapshot } => setup(mode, add, dry_run, !no_snapshot)?,
+            .Check { mode, json } => if mode_of(mode) is .Some(known) { check(known, json)? } else { 2 },
+            .Setup { mode, add, dry_run, no_snapshot } => if mode_of(mode) is .Some(known) { setup(known, add, dry_run, !no_snapshot)? } else { 2 },
             .Undo => undo()?,
             .Screen(action) => use_screen(action)?,
         }
