@@ -553,10 +553,10 @@ function screen.expect(agent, workspace, class)
       hl.dispatch(hl.dsp.window.tag({ tag = "+t1omarchy-guest", window = "stableid:" .. window.stable_id }))
       finish()
     end)
-    hl.timer(function() if t1omarchy_new == "" then finish() end end, { type = "oneshot", timeout = 10000 })
+    hl.timer(function() if t1omarchy_new == "" then finish() end end, { type = "oneshot", timeout = 30000 })
     answer("open")
   ]])
-  if state == "open" then expected = { agent = agent, workspace = workspace, until_then = os.time() + 10 } end
+  if state == "open" then expected = { agent = agent, workspace = workspace, until_then = os.time() + 30 } end
   answer(state)
 end
 
