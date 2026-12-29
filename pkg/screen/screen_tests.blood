@@ -1,0 +1,33 @@
+namespace screen
+
+test "text becomes the keys of a US keyboard, and a letter that it lacks is refused" {
+    assert strokes("aZ 1!\n")? == ":a;SHIFT:z;:space;:1;SHIFT:1;:Return;"
+    let refused = try { let _ = strokes("ação")?; false } catch { Error.Refused(_) => true, Error.Failed(_) => false }
+    assert refused
+}
+
+test "a shortcut cannot carry a command into the screen" {
+    assert shortcut("ctrl+shift+Return")? == "CTRL SHIFT:Return;"
+    for combo in ["", "ctrl+", "hold+a", "a;b", "a:b", "]] os.execute"] {
+        let refused = try { let _ = shortcut(combo)?; false } catch { Error.Refused(_) => true, Error.Failed(_) => false }
+        assert refused
+    }
+}
+
+test "no text ends its own quotes" {
+    assert quoted("plain") == "[=[\nplain]=]"
+    assert quoted("a ]=] b") == "[==[\na ]=] b]==]"
+    // One bracket at the end would close it together with the first sign of the end.
+    assert quoted("a ]=") == "[==[\na ]=]==]"
+}
+
+test "the agent is the nearest one, also when it runs a copy of itself for a command" {
+    provide { std.sys.MemFs } {
+        // The name of a program may hold a bracket and a space.
+        for (id, name, parent) in [("self", "t1omarchy", "50"), ("50", "a) b", "40"), ("40", "codex", "30"), ("30", "codex", "20"), ("20", "bash", "10"), ("10", "claude", "1")] {
+            std.sys.Fs.make_dir_all("/proc/$id")?
+            std.sys.write_text("/proc/$id/stat", "$id ($name) S $parent 1 20 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 7$id 0")?
+        }
+        assert caller()? == "30:730"
+    }
+}

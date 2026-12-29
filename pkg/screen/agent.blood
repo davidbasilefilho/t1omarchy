@@ -1,0 +1,41 @@
+namespace screen
+
+/// A process as `/proc/<id>/stat` tells it.
+priv struct Process { name: str, parent: str, session: str, started: str }
+
+priv fn read_process(id: str) -> Option<Process> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/$id/stat") catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .None
+    }
+    // The name stands in brackets and may hold any character, also a bracket.
+    let start = text.find("(") catch { NotFound => return .None }
+    let end = text.rfind(")") catch { NotFound => return .None }
+    let fields = text[end + 1..text.len()].trim().split(" ")
+    if fields.len() < 20 { return .None }
+    .Some(Process {
+        name: text[start + 1..end].clone()
+        parent: fields[1].clone()
+        session: fields[3].clone()
+        started: fields[19].clone()
+    })
+}
+
+/// Who asks: the nearest agent among the programs that started this one, or else the terminal session.
+/// The commands of one agent come from the same process, and its workspaces are free when that ends. An
+/// agent may start a copy of itself for one command, so of several in a row the first one counts.
+priv fn caller() -> str needs { std.sys.Fs } fails { Error } {
+    let agents = requirements.agents()
+    let id = "self"
+    let session = ""
+    let agent: Option<(str, str)> = .None
+    while id != "0" {
+        let .Some(process) = read_process(id) else { break }
+        if id == "self" { session = process.session.clone() }
+        if agent is .Some((name, found)) && name != process.name { return found.clone() }
+        if agents.contains(process.name) { agent = .Some((process.name.clone(), "$id:${process.started}")) }
+        id = process.parent.clone()
+    }
+    if agent is .Some((_, found)) { return found.clone() }
+    let .Some(terminal) = read_process(session) else { fail .Failed("The program that asks could not be found in /proc.") }
+    "$session:${terminal.started}"
+}

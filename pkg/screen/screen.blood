@@ -1,0 +1,253 @@
+/// The screen of the agents: one Hyprland that nobody has to look at, where each agent has workspaces
+/// that no other agent can use. docs/proposal.md says why it is built this way.
+namespace screen
+
+pub enum Error {
+    /// The rules of the screen do not allow it. The text tells the agent what to do.
+    Refused(str),
+    /// The machine did not do it.
+    Failed(str),
+}
+
+/// A window on a workspace of the agent that asks.
+@derive(Eq, Show)
+pub struct Window {
+    /// Hyprland's `stableId`, which no later window gets.
+    pub id: str,
+    pub workspace: str,
+    pub program: str,
+    pub title: str,
+}
+
+/// The screen as one agent uses it.
+pub struct Screen {
+    /// The settings that a program needs to reach the screen, as `KEY=VALUE`.
+    priv environment: Vec<str>,
+    /// The process of the agent and when it started.
+    priv agent: str,
+}
+
+priv fn folder() -> str needs { std.sys.Env } fails { Error } {
+    let .Some(runtime) = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") else {
+        fail .Failed("XDG_RUNTIME_DIR is not set, so there is no desktop here.")
+    }
+    std.path.join(runtime, "t1omarchy")
+}
+
+priv fn run(program: str, arguments: Vec<str>, environment: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { Error } {
+    let cmd = std.sys.command("env")
+    for argument in environment { std.sys.arg(mut cmd, argument) }
+    std.sys.arg(mut cmd, program)
+    for argument in arguments { std.sys.arg(mut cmd, argument) }
+    cmd.stderr = .Capture
+    std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("$program did not start.") }
+}
+
+/// The screen when it runs, and `.None` when nobody has started it.
+pub fn find() -> Option<Screen> needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
+    let path = std.path.join(folder()?, "screen")
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .None
+    }
+    let found = Screen { environment: text.lines(), agent: caller()? }
+    // The file stays when the screen ends.
+    let answer = run("hyprctl", ["eval", ""], found.environment)?
+    if answer.status == .Code(0) { .Some(found) } else { .None }
+}
+
+/// The screen, started when it does not run yet. It opens on a workspace that is not shown, and the
+/// person's window stays in front.
+pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
+    if find()? is .Some(running) { return running }
+    let home = folder()?
+    write(home, "screen.lua", rules())?
+    write(home, "ready.sh", ready())?
+    let host = std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE") ?? ""
+    let where: Vec<str> = if host.is_empty() { ["hyprctl", "--instance", "0"] } else { ["hyprctl"] }
+    // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
+    // keeps the memory of all apps from filling the machine, and at the end takes along what they left.
+    let inside = "dbus-run-session -- Hyprland --config $home/screen.lua; systemctl --user stop t1omarchy-screen.scope"
+    let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=75% env --unset=NOTIFY_SOCKET sh -c '$inside'"
+    let rule = r#"{ workspace = "special:t1omarchy silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true }"#
+    where.push("dispatch")
+    where.push("hl.dsp.exec_cmd([==[$screen]==], $rule)")
+    // More than once, because the unit of a screen that just ended may still be there.
+    for _ in 0..5 {
+        let answer = run("env", where, [])?
+        if answer.status != .Code(0) { fail .Failed("The desktop did not start the screen: ${answer.stdout.trim()}") }
+        for _ in 0..30 {
+            if find()? is .Some(running) { return running }
+            std.time.sleep(std.time.millis(100))
+        }
+    }
+    fail .Failed("The screen did not start in 15 seconds.")
+}
+
+priv fn write(home: str, name: str, text: str) needs { std.sys.Fs } fails { Error } {
+    let path = std.path.join(home, name)
+    try {
+        std.sys.Fs.make_dir_all(home)?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    } catch { std.sys.IoError { .. } => fail .Failed("$path could not be written.") }
+}
+
+/// Ends the screen with everything in it, unless another agent still uses it.
+pub fn Screen.stop(screen: Screen) needs { std.sys.Process } fails { Error } {
+    let _ = screen.ask("stop", [])?
+}
+
+/// Text as Lua reads it. The number in the brackets is one that the text does not have.
+priv fn quoted(text: str) -> str {
+    let marks = "="
+    while text.contains("]$marks") { marks.push("=") }
+    // Lua leaves out a line break at the start.
+    "[$marks[\n$text]$marks]"
+}
+
+/// Calls a function of the rules and gives its answer.
+priv fn Screen.ask(screen: Screen, name: str, arguments: Vec<Option<str>>) -> str needs { std.sys.Process } fails { Error } {
+    let words: Vec<str> = [quoted(screen.agent)]
+    for argument in arguments {
+        words.push(match argument { .Some(text) => quoted(text), .None => "nil" })
+    }
+    let answer = run("hyprctl", ["eval", "screen.$name(${std.text.join(words, ", ")})"], screen.environment)?
+    let text = answer.stdout.trim()
+    if answer.status == .Code(0) { return "" }
+    if text.starts_with("error: =") { return text[8..text.len()].clone() }
+    if text.starts_with("error: !") { fail .Refused(text[8..text.len()].clone()) }
+    fail .Failed("The screen answered: $text")
+}
+
+/// Takes a workspace that no other agent has, the first free one unless `workspace` names it.
+pub fn Screen.claim(screen: Screen, workspace: Option<str>) -> str needs { std.sys.Process } fails { Error } {
+    screen.ask("claim", [workspace.clone()])?
+}
+
+/// Gives a workspace without windows back.
+pub fn Screen.release(screen: Screen, workspace: str) needs { std.sys.Process } fails { Error } {
+    let _ = screen.ask("release", [.Some(workspace.clone())])?
+}
+
+/// The workspaces that the agent has.
+pub fn Screen.workspaces(screen: Screen) -> Vec<str> needs { std.sys.Process } fails { Error } {
+    screen.ask("workspaces", [])?.lines()
+}
+
+/// The windows on the workspaces of the agent.
+pub fn Screen.windows(screen: Screen) -> Vec<Window> needs { std.sys.Process } fails { Error } {
+    let lines = screen.ask("windows", [])?.lines()
+    let rows = [line.split("\t") for line in lines]
+    [Window { id: row[0].clone(), workspace: row[1].clone(), program: row[2].clone(), title: row[3].clone() } for row in rows if row.len() == 4]
+}
+
+/// Starts a program and gives the window that it opens. Without `workspace` it opens on the first one of
+/// the agent, which gets one when it has none.
+pub fn Screen.open(screen: Screen, command: Vec<str>, workspace: Option<str>) -> Window needs { std.sys.Clock, std.sys.Process } fails { Error } {
+    let before = [window.id.clone() for window in screen.windows()?]
+    let words = ["'${word.replace("'", r"'\''")}'" for word in command]
+    let opened_on = screen.ask("open", [workspace.clone(), .Some(std.text.join(words, " "))])?
+    for _ in 0..200 {
+        for window in screen.windows()? {
+            if !before.contains(window.id) { return window.clone() }
+        }
+        std.time.sleep(std.time.millis(100))
+    }
+    fail .Failed("No window of '${std.text.join(command, " ")}' came up on workspace $opened_on in 20 seconds.")
+}
+
+/// Presses keys, as [[screen.strokes]] and [[screen.shortcut]] give them, in a window of the agent. The
+/// focus stays where it is.
+pub fn Screen.press_keys(screen: Screen, window: str, keys: str) needs { std.sys.Clock, std.sys.Process } fails { Error } {
+    let _ = screen.ask("keys", [.Some(window.clone()), .Some(keys.clone())])?
+    // A program that is closed right after the last key loses what it did not read yet.
+    std.time.sleep(std.time.millis(50))
+}
+
+/// Writes text with the keyboard and looks whether it is in the window afterwards. `false` when the window
+/// does not tell, as a terminal does not, or when the text is not there.
+pub fn Screen.type_text(screen: Screen, window: str, text: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Process } fails { Error } {
+    let keys = strokes(text)?
+    let lines = text.trim().lines()
+    let line = lines.pop() ?? ""
+    let before = screen.times_shown(window, line)?
+    screen.press_keys(window, keys)?
+    let .Some(old) = before else { return false }
+    for _ in 0..5 {
+        // The same text may have been there before.
+        if screen.times_shown(window, line)? is .Some(now) && now > old { return true }
+        std.time.sleep(std.time.millis(50))
+    }
+    false
+}
+
+/// How often `line` is in the text of the window, and `.None` for a window that shows no text to others.
+priv fn Screen.times_shown(screen: Screen, window: str, line: str) -> Option<u64> needs { std.sys.Env, std.sys.Process } fails { Error } {
+    // Asking such a window takes a third of a second, so the screen remembers which ones they are.
+    if line.is_empty() || screen.ask("is_silent", [.Some(window.clone())])? == "yes" { return .None }
+    let answer = screen.look(window, .Read, [])?
+    if answer.status != .Code(0) {
+        let _ = screen.ask("silent", [.Some(window.clone())])?
+        return .None
+    }
+    .Some(answer.stdout.split(line).len() - 1)
+}
+
+/// Moves a window to another workspace of the same agent.
+pub fn Screen.move_window(screen: Screen, window: str, workspace: str) needs { std.sys.Process } fails { Error } {
+    let _ = screen.ask("move", [.Some(window.clone()), .Some(workspace.clone())])?
+}
+
+/// Asks a window to close. A program with unsaved work may ask back instead.
+pub fn Screen.close(screen: Screen, window: str) needs { std.sys.Process } fails { Error } {
+    let _ = screen.ask("close", [.Some(window.clone())])?
+}
+
+/// What `omarchy agent computer` does with one window by the names of its buttons and fields.
+@derive(Copy, Eq, Show)
+pub enum Verb { Controls, Read, Press, Screenshot }
+
+/// The verb that an agent wrote, and `.None` for a word that is none.
+pub fn Verb.from_name(name: str) -> Option<Verb> {
+    match name {
+        "controls" => .Some(.Controls),
+        "read" => .Some(.Read),
+        "press" => .Some(.Press),
+        "screenshot" => .Some(.Screenshot),
+        _ => .None,
+    }
+}
+
+priv fn Verb.name(verb: Verb) -> str {
+    match verb {
+        .Controls => "controls",
+        .Read => "read",
+        .Press => "press",
+        .Screenshot => "screenshot",
+    }
+}
+
+/// Works a window of the agent by names, and gives what Omarchy's command printed.
+pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { std.sys.Env, std.sys.Process } fails { Error } {
+    if (options.any { option => option.starts_with("--window") }) { fail .Refused("The window is the one before '${verb.name()}'.") }
+    let answer = screen.look(window, verb, options)?
+    if answer.status == .Code(0) { return answer.stdout }
+    fail .Failed("${answer.stdout}${answer.stderr.trim()}")
+}
+
+priv fn Screen.look(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> std.sys.Output needs { std.sys.Env, std.sys.Process } fails { Error } {
+    let address = screen.ask("address", [.Some(window.clone())])?
+    let arguments: Vec<str> = ["omarchy", "agent", "computer", verb.name()]
+    arguments.append_move(options.clone())
+    // Its `--foreground` is the screen that the settings lead to, and that is this one.
+    arguments.append_move(["--foreground", "--window", address])
+    let environment = screen.environment.clone()
+    environment.push("OMARCHY_PATH=/usr/share/omarchy")
+    // Omarchy fills a field of a browser with the one keyboard that follows the focus, so agents take turns.
+    if verb == .Press {
+        let turn: Vec<str> = [std.path.join(folder()?, "turn")]
+        turn.append_move(move arguments)
+        run("flock", turn, environment)?
+    } else {
+        run("env", arguments, environment)?
+    }
+}

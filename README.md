@@ -10,7 +10,7 @@ Your Omarchy, ready for coding agents.
 
 t1omarchy prepares an [Omarchy](https://omarchy.org) for agents: on a machine that only they use, or on the computer that you use too. It takes what [t3os](https://github.com/pingdotgg/t3os) gets right for them on Ubuntu and keeps what Omarchy already does well.
 
-It is early: it checks a machine and sets it up, and the screen for the agents comes next.
+It is early: it checks a machine and sets it up. The screen for the agents is being built, and `t1omarchy screen` has its first commands.
 
 ## 📦 How do I install it?
 

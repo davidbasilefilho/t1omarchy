@@ -1,6 +1,6 @@
 Package {
     name: "t1omarchy"
     entry: "t1omarchy.main"
-    deps: [Dep { name: "requirements", caps: [] }]
-    caps: [.Env, .Fs, .Process, .Scheduler, .Stdio]
+    deps: [Dep { name: "requirements", caps: [] }, Dep { name: "screen", caps: [] }]
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
 }

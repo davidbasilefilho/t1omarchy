@@ -40,6 +40,8 @@ pub enum Action {
     },
     @cli.Command(help: "Take away what setup added to this machine, and nothing else")
     Undo,
+    @cli.Command(help: "Use apps on a screen that is only for agents, away from the person's mouse, keyboard and windows")
+    Screen(ScreenAction),
 }
 
 /// What was found out about one requirement. These are also its fields in the JSON.
@@ -109,13 +111,14 @@ priv fn check(mode: Mode, json: bool) -> u8 needs { std.sys.Fs, std.sys.Process,
     if report.ready { 0 } else { 1 }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let action = cli.parse<Action>(std.os.args()) catch { usage => return cli.report(usage) }
     provide { std.tasks.PoolTasks } {
         match action {
             .Check { mode, json } => check(mode, json)?,
             .Setup { mode, add, dry_run, no_snapshot } => setup(mode, add, dry_run, !no_snapshot)?,
             .Undo => undo()?,
+            .Screen(action) => use_screen(action)?,
         }
     }
 }
