@@ -42,3 +42,9 @@ priv fn caller() -> str needs { std.sys.Fs } fails { Error } {
     let .Some(asks) = if leader.is_some() { leader } else { read_process("self") } else { fail .Failed("The program that asks could not be found in /proc.") }
     "${asks.id}:${asks.started}"
 }
+
+/// This command itself, in the same form.
+priv fn myself() -> str needs { std.sys.Fs } fails { Error } {
+    let .Some(process) = read_process("self") else { fail .Failed("This program could not be found in /proc.") }
+    "${process.id}:${process.started}"
+}

@@ -66,7 +66,7 @@ vm 'cd ~/agent && ./claude fails' || fail "an agent does not hear what happened"
 
 echo "== an agent points at what has no name, and saves with a shortcut, while the person's pointer stays"
 vm "cat >~/agent/spot.html" <<'END'
-<!doctype html><title>Spot</title><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script>
+<!doctype html><title>Spot</title><input aria-label=Field oninput="document.title = 'Typed ' + value.length"><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script>
 END
 vm "cat >~/agent/points" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
@@ -97,7 +97,14 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   becomes Left
   screen use "$browser" click 200 300 --button right
   becomes Right
-  ! screen use "$browser" click 200 30000
+  ! screen use "$browser" click 200 30000 || false
+  ! screen key "$other" Retrun || false
+  # Omarchy fills this field with a keyboard that writes wherever the focus is.
+  long=$(printf 'field%.0s' {1..60})
+  screen use "$browser" press Field --text "$long" --no-changes &
+  for n in {1..6}; do screen type "$other" "x"; done
+  wait $!
+  becomes "Typed 300"
   [[ $(hyprctl cursorpos) == "$pointer" ]]
 fi
 screen close "$editor"
@@ -120,19 +127,28 @@ press() {
   sleep 0.3
 }
 set -e
+elsewhere=$(screen claim | cut -d' ' -f2)
+hidden=$(screen open --workspace "$elsewhere" foot sh -c "exec cat >~/agent/hidden.txt" | cut -d' ' -f2)
 window=$(screen open foot sh -c "exec cat >~/agent/watched.txt" | cut -d' ' -f2)
 screen type "$window" "agent" >/dev/null
 screen show
 press x
 screen ask "Type a letter" >/dev/null
+# What the agent does elsewhere takes no key of the person, not even the first one.
+for n in {1..8}; do screen type "$hidden" "$n" >/dev/null; done &
+sleep 0.2
 press y
-! timeout 3 ~/t1omarchy screen type "$window" "too early"
+wait $!
+! timeout 3 ~/t1omarchy screen type "$window" "too early" || false
 screen hide
 # It waits until the person has stopped.
 screen type "$window" " again
 " >/dev/null
 sleep 0.5
-[[ $(<~/agent/watched.txt) == "agenty again" ]] || { cat ~/agent/watched.txt; exit 1; }
+screen type "$hidden" "
+" >/dev/null
+sleep 0.5
+[[ $(<~/agent/watched.txt) == "agenty again" && $(<~/agent/hidden.txt) == 12345678 ]] || { cat ~/agent/watched.txt ~/agent/hidden.txt; exit 1; }
 END
 vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or could not help it"
 
@@ -158,7 +174,7 @@ if screen use "$window" press City --text "São José"; then
   becomes "Form for São José"
   screen use "$window" press City
   screen type "$window" " II" | grep "is in the window"
-  ! screen use "$window" press Code --text secret
+  ! screen use "$window" press Code --text secret || false
 else
   screen use "$window" controls 2>&1 | grep "This version of Omarchy"
   screen type "$window" "São José II"
@@ -172,7 +188,7 @@ screen hide
 screen ask "Write the city" >/dev/null
 screen show
 [[ $(hyprctl -j activewindow | jq -r .title) == Form* ]]
-! timeout 3 ~/t1omarchy screen type "$window" wrong
+! timeout 3 ~/t1omarchy screen type "$window" wrong || false
 screen hide
 # The window belongs to the workspace, so another agent cannot use it.
 ~/agent/codex -c "~/t1omarchy screen type $window wrong; true" 2>&1 | grep "not on a workspace of yours"

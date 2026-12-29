@@ -4,7 +4,7 @@ namespace screen
 priv const TELLS_WITHIN: u64 = 1000
 
 /// How long to stay without a window of an agent, which is more than one takes to open.
-priv const STAYS: u64 = 20000
+priv const STAYS: u64 = 70000
 
 /// A window of the person's browser, as the desktop knows it.
 priv struct Tab { is_guest: bool, process: str, title: str }
@@ -41,12 +41,18 @@ priv fn follow(mut events: std.sys.IoChild) needs { Machine } fails { Error } {
             }
         }
         let news = std.bytes.Bytes.new()
-        while !(std.text.from_utf8_slice(news.view_of()) ?? "").contains("'new' on sink-input") {
+        let timer = std.time.Timer.start()
+        while timer.elapsed_ms() < 5000 {
             let read = events.read_stdout_within(mut news, 5_000_000_000) catch {
                 std.sys.IoError { kind: .TimedOut, .. } => break,
                 std.sys.IoError { .. } => return,
             }
             if read == 0 { return }
+            let text = std.text.from_utf8_slice(news.view_of()) ?? ""
+            if text.contains("'new' on sink-input") { break }
+            // An event may have come only in part.
+            news.clear()
+            news.push_str(text[text.rfind("\n") ?? 0..text.len()])
         }
     }
 }
