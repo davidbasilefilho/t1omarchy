@@ -825,6 +825,7 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
         screen.settle(window)?
         answer = screen.look(target, verb, words)?
     }
+    if verb == .Press && !target.is_on_desktop && answer.stderr.contains(NO_FOCUS) { let _ = ask(screen, "behind", [.Some(window.clone())])? }
     let said = finished(answer, target)?
     // A field for a number shows the text at once, and many programs take it only when the cursor leaves the field.
     if verb == .Press && said.contains("filled spin button") && !words.contains("--enter") {
@@ -833,6 +834,9 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
     }
     said
 }
+
+priv const NO_FOCUS: str = "did not take focus"
+priv const AMBIGUOUS: str = "is ambiguous"
 
 /// Omarchy's command looks at once whether a field has its text, and some programs, as Chrome for a number, take it a
 /// moment later.
@@ -1040,6 +1044,12 @@ priv const SAME_TITLE: str = "and none is clearly"
 
 priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Machine } fails { Error } {
     let answer = screen.look_once(target, verb, options)?
+    // A number that is also a part of a name, as 8 of "8-bit", is the one of the list.
+    if verb == .Press && answer.stderr.contains(AMBIGUOUS) && !options.contains("--role") && !options.is_empty() && (try { std.num.parse_u64(options[0])? }.ok()).is_some() {
+        let listed = options.clone()
+        listed.push("--listed")
+        answer = screen.look_once(target, verb, listed)?
+    }
     for _ in 0..40 {
         if !answer.stderr.contains(SAME_TITLE) && !answer.stdout.contains(SAME_TITLE) { break }
         // Waiting helps only when the title is late.

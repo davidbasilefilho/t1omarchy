@@ -898,6 +898,16 @@ local function interrupt()
   if turn.owner then turn.stopped = true else turn = nil end
 end
 
+-- Refuses when another window of the same program stays in front, as a dialog that keeps the focus from the rest.
+local function refuse_behind(id, pid)
+  local front = hl.get_active_window()
+  if front and front.pid == pid and front.stable_id ~= id then
+    refuse("The window '" .. front.title:gsub("%c", " ") .. "', w" .. front.stable_id .. ", is in front of this one and keeps the keys, so nothing was done. Answer or close it first.")
+  end
+end
+
+local missed = {} -- how often a window was given the focus and another came in front
+
 -- Whether the keys for a window can go to it now. If not, it is the next one, or another one has its turn.
 local function has_focus(id, pid)
   if not unread[id] then learn_rest(pid) end
@@ -906,8 +916,16 @@ local function has_focus(id, pid)
   if person_types() then return true end
   if turn then
     if turn.id ~= id or not turn.ready then return false end
-    if in_front() == id then return true end
+    if in_front() == id then
+      missed[id] = nil
+      return true
+    end
     end_turn() -- something else came in front meanwhile
+    missed[id] = (missed[id] or 0) + 1
+    if missed[id] > 2 then
+      missed[id] = nil
+      refuse_behind(id, pid)
+    end
   end
   local mine = take_turn(id)
   local function begin()
@@ -992,6 +1010,12 @@ function screen.settle(agent, id, looks)
     if settling[id] == mine then settling[id] = nil end
   end, not restless[pid] and not window.guest and DOES or nil, looks and LOOKS or RESTS)
   answer(id)
+end
+
+-- Says which window of the same program is in front of one that took no focus, by refusing.
+function screen.behind(agent, id)
+  refuse_behind(id, own(agent, id).pid)
+  answer("")
 end
 
 -- Whether a window lies above the others, as a dialog and the picture that a large app shows while it starts.

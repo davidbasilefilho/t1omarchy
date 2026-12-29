@@ -90,7 +90,7 @@ vm 'cd ~/agent && ./claude links' || fail "a link of an app did not reach the ag
 
 echo "== an agent points at what has no name, and saves with a shortcut, while the person's pointer stays"
 vm "cat >~/agent/spot.html" <<'END'
-<!doctype html><title>Spot</title><input aria-label=Field oninput="document.title = 'Typed ' + value.length"><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script><button onclick="document.title = 'Bought'">Buy now</button>
+<!doctype html><title>Spot</title><input aria-label=Field oninput="document.title = 'Typed ' + value.length"><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script><button onclick="document.title = 'Bought'">Buy now</button><input type=number aria-label=Size onchange="document.title = 'Size ' + value"><select aria-label=Place onchange="document.title = value"><option>Inside<option>Outside</select><button onclick="document.title = 'Counted'">1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30</button>
 END
 vm "cat >~/agent/points" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
@@ -133,6 +133,12 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   # Omarchy's command would ask on the desktop before this one.
   screen use "$browser" press "Buy now"
   becomes Bought
+  # The page takes a number only when the cursor leaves the field, and a name may have the number of a control in it.
+  size=$(screen use "$browser" controls | grep -oP '^  \K\d+(?=,spin button,Size)')
+  screen use "$browser" press "$size" --text 42 --no-changes
+  becomes "Size 42"
+  screen use "$browser" press Place --text Outside --no-changes
+  becomes Outside
   ! screen use "$browser" click 200 30000 || false
   ! screen key "$other" Retrun || false
   [[ $(hyprctl cursorpos) == "$pointer" ]]

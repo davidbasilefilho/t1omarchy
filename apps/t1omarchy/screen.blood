@@ -162,7 +162,7 @@ priv fn say_news(running: screen.Screen, except: str, said: str, with_controls: 
     if !with_controls { return }
     for window in opened {
         // Omarchy's command lists a dialog itself when the press gave it the focus.
-        if !window.title.is_empty() && said.contains(window.title) { continue }
+        if !window.title.is_empty() && said.contains("(another window)") && said.contains(window.title) { continue }
         std.sys.Stdio.write_out(running.look_into(window.id)?)?
     }
 }
