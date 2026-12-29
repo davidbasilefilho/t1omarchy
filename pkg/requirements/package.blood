@@ -1,0 +1,5 @@
+Package {
+    name: "requirements"
+    // It reaches the machine only through what its caller hands it.
+    caps: []
+}

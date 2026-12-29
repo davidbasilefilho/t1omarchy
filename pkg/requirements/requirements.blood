@@ -1,0 +1,358 @@
+namespace requirements
+
+/// `Unknown` means the check could not find out, which is neither a pass nor a failure.
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "lowercase")
+pub enum Status { Ready, Missing, Unknown }
+
+/// What a requirement is on a person's computer: needed, a choice of the person, or left as the
+/// person has it. A machine that only agents use needs all of them.
+@derive(Copy, Eq)
+pub enum Interactive { Needed, Optional, Untouched }
+
+/// How a requirement is checked. A check only reads the machine.
+pub enum Check {
+    /// The command ends with exit code zero.
+    Succeeds(Vec<str>),
+    /// The command exists.
+    Installed(str),
+    /// The file holds a number that is not below the minimum.
+    AtLeast { path: str, minimum: u64 },
+    UnlocksItsDisk,
+    StaysAwake,
+    KeepsTemporaryFilesOnDisk,
+    RunsAfterLogout,
+}
+
+/// How a machine gets something, as Bash scripts that run in the terminal of the person. They ask
+/// `sudo` for what needs it, may run again after they were done or cut short, and use the command of
+/// Omarchy wherever it has one.
+pub struct Setup {
+    pub run: str,
+    /// Takes away what `run` did.
+    pub undo: str,
+    /// It counts only after the next restart.
+    pub restart: bool = false,
+}
+
+/// One thing that helps agents work on a machine.
+pub struct Requirement {
+    pub id: str,
+    pub title: str,
+    /// What goes wrong for an agent without it.
+    pub why: str,
+    pub interactive: Interactive,
+    pub check: Check,
+    /// `.None` when Omarchy brings it, or when t1omarchy cannot set it up yet.
+    pub setup: Option<Setup> = .None,
+}
+
+/// What t1omarchy promises, in the order a machine needs it.
+pub fn all() -> Vec<Requirement> {
+    [
+        Requirement {
+            id: "omarchy"
+            title: "Omarchy is installed"
+            why: "t1omarchy adds to Omarchy and does not replace it"
+            interactive: .Needed
+            check: .Succeeds(["omarchy", "version"])
+        },
+        Requirement {
+            id: "disk-unlock"
+            title: "The disk unlocks by itself at boot"
+            why: "after a restart the machine waits for a password that nobody types"
+            interactive: .Untouched
+            check: .UnlocksItsDisk
+            setup: .Some(Setup {
+                run: passwordless_login("always")
+                undo: passwordless_login("--disable")
+            })
+        },
+        Requirement {
+            id: "awake"
+            title: "The machine never sleeps"
+            why: "the work stops when the machine suspends"
+            interactive: .Untouched
+            check: .StaysAwake
+            setup: .Some(Setup {
+                run: r"sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target"
+                undo: r"sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target"
+            })
+        },
+        Requirement {
+            id: "crash-restart"
+            title: "The machine restarts after a kernel crash"
+            why: "a crash at night waits for a person"
+            interactive: .Untouched
+            check: .AtLeast { path: "/proc/sys/kernel/panic", minimum: 1 }
+            // The values of t3os.
+            setup: .Some(Setup {
+                run: r"printf 'kernel.panic = 10\nkernel.panic_on_oops = 1\n' | sudo tee /etc/sysctl.d/90-t1omarchy.conf >/dev/null && sudo sysctl -qp /etc/sysctl.d/90-t1omarchy.conf"
+                undo: r"sudo rm -f /etc/sysctl.d/90-t1omarchy.conf && sudo sysctl -qw kernel.panic=0 kernel.panic_on_oops=0"
+            })
+        },
+        Requirement {
+            id: "ssh"
+            title: "SSH starts at boot"
+            why: "nobody can reach a machine without a screen"
+            interactive: .Optional
+            check: .Succeeds(["systemctl", "is-enabled", "sshd.service"])
+            setup: .Some(Setup {
+                run: r"if command -v omarchy-security-sshd >/dev/null; then omarchy-security-sshd; else omarchy-setup-security-sshd; fi"
+                undo: r"sudo systemctl disable --now sshd.service"
+            })
+        },
+        Requirement {
+            id: "linger"
+            title: "Agents keep running after logout"
+            why: "the user's services stop with the last session"
+            interactive: .Optional
+            check: .RunsAfterLogout
+            setup: .Some(Setup {
+                run: r"sudo loginctl enable-linger $(id -un)"
+                undo: r"sudo loginctl disable-linger $(id -un)"
+            })
+        },
+        Requirement {
+            id: "temporary-files"
+            title: "/tmp is on the disk"
+            why: "large builds fill the memory"
+            interactive: .Optional
+            check: .KeepsTemporaryFilesOnDisk
+            setup: .Some(Setup {
+                run: r"sudo systemctl mask tmp.mount"
+                undo: r"sudo systemctl unmask tmp.mount"
+                restart: true
+            })
+        },
+        Requirement {
+            id: "agent-sudo"
+            title: "Agents use sudo without the password"
+            why: "an agent stops at a password that it must never get"
+            interactive: .Optional
+            check: .Succeeds(["test", "-x", "/usr/local/lib/t1omarchy/agent-sudo"])
+            setup: .Some(Setup {
+                run: let_agents_use_sudo()
+                // The rule goes first, because sudo refuses everyone when its PAM service has no file.
+                undo: r"sudo sh -c 'rm -f /etc/sudoers.d/t1omarchy /etc/sudoers.d/t1omarchy.new && rm -rf /etc/pam.d/t1omarchy-sudo /etc/pam.d/t1omarchy-sudo.new /usr/local/lib/t1omarchy'"
+            })
+        },
+        Requirement {
+            id: "file-watchers"
+            title: "Dev servers can watch enough files"
+            why: "several dev servers at once run out of file watchers"
+            interactive: .Needed
+            check: .AtLeast { path: "/proc/sys/fs/inotify/max_user_watches", minimum: 524_288 }
+        },
+        Requirement {
+            id: "browser-sandbox"
+            title: "Browser sandboxes work"
+            why: "Chrome, Electron and Playwright do not start"
+            interactive: .Needed
+            check: .Succeeds(["unshare", "-Ur", "true"])
+        },
+        Requirement {
+            id: "claude-code"
+            title: "Claude Code is installed"
+            why: "there is no agent to give work to"
+            interactive: .Optional
+            check: .Succeeds(["omarchy-install-ai-cli", "--check", "claude"])
+            setup: .Some(Setup {
+                run: agent("claude")
+                undo: "omarchy-pkg-drop claude-code"
+            })
+        },
+        Requirement {
+            id: "codex"
+            title: "Codex is installed"
+            why: "there is no agent to give work to"
+            interactive: .Optional
+            check: .Succeeds(["omarchy-install-ai-cli", "--check", "codex"])
+            setup: .Some(Setup {
+                run: agent("codex")
+                undo: "omarchy-pkg-drop openai-codex"
+            })
+        },
+        Requirement {
+            id: "t3-code"
+            title: "T3 Code runs as a service"
+            why: "nobody can give work to the agents from another device"
+            // On a person's computer, the window of T3 Code runs a server of its own and refuses to start
+            // beside a service.
+            interactive: .Untouched
+            check: .Succeeds(["systemctl", "--user", "is-enabled", "t3code.service"])
+            // It listens only on the machine itself. Who may reach it is for the person to choose, with `t3 up`.
+            setup: .Some(Setup {
+                run: r"{ command -v t3 >/dev/null || curl -fsSL https://t3.codes/install.sh | sh; } && PATH=$HOME/.local/bin:$PATH t3 service install"
+                undo: r"PATH=$HOME/.local/bin:$PATH t3 service uninstall"
+            })
+        },
+        Requirement {
+            id: "agent-screens"
+            title: "Agents can open a screen without a monitor"
+            why: "agents change apps that they never see"
+            interactive: .Optional
+            check: .Installed("Xvnc")
+        },
+    ]
+}
+
+/// Omarchy asks for the password of the disk itself. The stable Omarchy 4.6 has the command by another
+/// name, and it also wants to know for how long.
+priv fn passwordless_login(argument: str) -> str {
+    let newer = if argument == "always" { "" } else { argument }
+    "if command -v omarchy-security-passwordless-login >/dev/null; then omarchy-security-passwordless-login $newer; else omarchy-setup-security-passwordless-login $argument; fi"
+}
+
+/// Omarchy asks for a password in a window when it has no terminal, and over SSH there is no window.
+/// `script` gives it a terminal.
+priv fn agent(name: str) -> str { "script -qec 'omarchy-install-ai-cli $name' /dev/null" }
+
+/// `sudo` asks PAM who may go on, and here PAM first runs a program that looks for an agent among the
+/// programs that started `sudo`. Everyone else types the password as before, also when the program is
+/// missing, so a setup that was cut short locks nobody out. `false` ends `sudo -n` at once, where
+/// `pam_deny` makes `sudo` try again as after a wrong password. The program is the last file, so the check
+/// finds it only when the rest is there.
+priv fn let_agents_use_sudo() -> str {
+    r#"sudo bash <<'SETUP'
+set -e
+# Moved into place whole, because sudo refuses everyone when half of its PAM service is there.
+cat >/etc/pam.d/t1omarchy-sudo.new <<'END'
+#%PAM-1.0
+auth     sufficient                  pam_exec.so quiet quiet_log seteuid /usr/local/lib/t1omarchy/agent-sudo
+auth     [success=ignore default=1]  pam_exec.so quiet quiet_log seteuid /usr/local/lib/t1omarchy/agent-sudo --must-not-ask
+auth     requisite                   pam_exec.so quiet quiet_log /usr/bin/false
+auth     include                     sudo
+account  include                     sudo
+session  include                     sudo
+END
+chmod 644 /etc/pam.d/t1omarchy-sudo.new
+mv /etc/pam.d/t1omarchy-sudo.new /etc/pam.d/t1omarchy-sudo
+# sudo reads no file with a dot in its name.
+install -m 440 /dev/stdin /etc/sudoers.d/t1omarchy.new <<END
+Defaults:$SUDO_USER pam_service=t1omarchy-sudo, pam_login_service=t1omarchy-sudo, pam_askpass_service=t1omarchy-sudo, noninteractive_auth
+END
+mv /etc/sudoers.d/t1omarchy.new /etc/sudoers.d/t1omarchy
+mkdir -p /usr/local/lib/t1omarchy
+install -m 755 /dev/stdin /usr/local/lib/t1omarchy/agent-sudo.new <<'END'
+#!/bin/bash -p
+# PAM runs this for sudo and lets an agent go on without a password. It runs as root, so it uses
+# nothing but Bash itself and trusts nothing that it reads.
+
+# `sudo -n` must not ask, and PAM would count each one as a wrong password and lock the account.
+if [[ ${1:-} == --must-not-ask ]]; then
+  mapfile -d '' -t words <"/proc/$PPID/cmdline"
+  value_follows='[ugpCDRTUhrt]' none_yet='[^-ugpCDRTUhrt]*'
+  for ((i = 1; i < ${#words[@]}; i++)); do
+    case ${words[i]} in
+      --) break ;;
+      --non*) exit 0 ;;
+      --user|--group|--other-user|--host|--prompt|--chdir|--chroot|--close-from|--command-timeout|--role|--type) ((i++)) ;;
+      --*) ;;
+      -*)
+        [[ ! ${words[i]} =~ ^-${none_yet}n ]] || exit 0
+        [[ ! ${words[i]} =~ ^-${none_yet}${value_follows}$ ]] || ((i++))
+        ;;
+      *=*) ;;
+      *) break ;;
+    esac
+  done
+  exit 1
+fi
+
+pid=$PPID
+while ((pid > 1)); do
+  read -r name <"/proc/$pid/comm" || exit 1
+  case $name in
+    # The names that Omarchy gives its agents.
+    agy|amp|claude|codex|copilot|crush|cursor-agent|devin|dsh|freebuff|grok|kilo|kimi|mcode|muse|omp|opencode|ori|pi|qwen) exit 0 ;;
+  esac
+  while read -r key value; do
+    [[ $key != PPid: ]] || break
+  done <"/proc/$pid/status" || exit 1
+  # A program that renames itself can put its own text here, and Bash runs what is in a number.
+  [[ $value =~ ^[0-9]+$ ]] || exit 1
+  pid=$value
+done
+exit 1
+END
+mv /usr/local/lib/t1omarchy/agent-sudo.new /usr/local/lib/t1omarchy/agent-sudo
+SETUP"#
+}
+
+/// What a finished command printed, trimmed, and whether it ended with exit code zero.
+priv struct Finished { ok: bool, stdout: str }
+
+/// Runs a command without a terminal. `.None` when the command cannot be started.
+priv fn run(command: [str]) -> Option<Finished> needs { std.sys.Process } {
+    let cmd = std.sys.command(command[0])
+    for argument in command[1..command.len()] { std.sys.arg(mut cmd, argument) }
+    cmd.stderr = .Null
+    let output = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None }
+    .Some(Finished { ok: output.status == .Code(0), stdout: output.stdout.trim().clone() })
+}
+
+priv fn ready_when(condition: bool) -> Status { if condition { .Ready } else { .Missing } }
+
+priv fn succeeds(command: [str]) -> Status needs { std.sys.Process } {
+    match run(command) { .Some(result) => ready_when(result.ok), .None => .Unknown }
+}
+
+priv fn at_least(path: str, minimum: u64) -> Status needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .Unknown
+    }
+    let value = std.num.parse_u64(text.trim()) catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .Unknown
+    }
+    ready_when(value >= minimum)
+}
+
+priv fn unlocks_its_disk() -> Status needs { std.sys.Process } {
+    let .Some(root) = run(["findmnt", "-vno", "SOURCE", "/"]) else { return .Unknown }
+    if !root.ok { return .Unknown }
+    let .Some(layers) = run(["lsblk", "-nsro", "FSTYPE", root.stdout.clone()]) else { return .Unknown }
+    if !layers.ok { return .Unknown }
+    if !layers.stdout.lines().contains("crypto_LUKS") { return .Ready }
+    // The stable Omarchy 4.6 has it by the second name.
+    match succeeds(["omarchy-security-passwordless-login", "--active"]) {
+        .Unknown => succeeds(["omarchy-setup-security-passwordless-login", "--active"]),
+        status => status,
+    }
+}
+
+priv fn stays_awake() -> Status needs { std.sys.Process } {
+    // systemctl exits with 1 for a masked unit, so only the text counts.
+    match run(["systemctl", "is-enabled", "sleep.target"]) {
+        .Some(result) => ready_when(result.stdout == "masked"),
+        .None => .Unknown,
+    }
+}
+
+priv fn keeps_temporary_files_on_disk() -> Status needs { std.sys.Process } {
+    match run(["findmnt", "-no", "FSTYPE", "--target", "/tmp"]) {
+        .Some(result) if result.ok => ready_when(result.stdout != "tmpfs"),
+        _ => .Unknown,
+    }
+}
+
+priv fn runs_after_logout() -> Status needs { std.sys.Process } {
+    let .Some(user) = run(["id", "-un"]) else { return .Unknown }
+    match run(["loginctl", "show-user", user.stdout.clone(), "--property=Linger", "--value"]) {
+        .Some(result) if result.ok => ready_when(result.stdout == "yes"),
+        _ => .Unknown,
+    }
+}
+
+/// Finds out whether this machine already has what `check` looks for.
+pub fn Check.status(check: Check) -> Status needs { std.sys.Fs, std.sys.Process } {
+    match check {
+        .Succeeds(command) => succeeds(command),
+        .Installed(program) => ready_when(run([program.clone(), "--version"]).is_some()),
+        .AtLeast { path, minimum } => at_least(path, minimum),
+        .UnlocksItsDisk => unlocks_its_disk(),
+        .StaysAwake => stays_awake(),
+        .KeepsTemporaryFilesOnDisk => keeps_temporary_files_on_disk(),
+        .RunsAfterLogout => runs_after_logout(),
+    }
+}

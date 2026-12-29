@@ -1,0 +1,121 @@
+namespace t1omarchy
+
+/// Which kind of machine is checked.
+@derive(cli.Value, std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "lowercase")
+pub enum Mode {
+    /// A machine that only agents use, with nobody in front of it.
+    Headless,
+    /// A computer that a person uses too. It keeps its passwords and its sleep, and what is only
+    /// useful to have is optional.
+    Interactive,
+}
+
+/// What the command line asks for. A test holds its version to the one of `package.json`.
+@derive(cli.Command, Eq, Show)
+@cli.Command(
+    name: "t1omarchy",
+    about: "Omarchy ready for coding agents",
+    version: "0.2.0",
+    after_help: "Exit code: 0 when everything needed is ready, 1 when something needed is missing or could not be checked, 2 when the command is wrong.",
+)
+pub enum Action {
+    @cli.Command(help: "Check whether this machine is ready for coding agents. It only reads and changes nothing")
+    Check {
+        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too")
+        mode: Mode,
+        @cli.Command(help: "Print the result as JSON")
+        json: bool,
+    },
+    @cli.Command(help: "Set up what this machine lacks, on the Omarchy that is already there. It takes a snapshot first")
+    Setup {
+        @cli.Command(positional: true, help: "headless for a machine that only agents use, interactive for a computer that you use too")
+        mode: Mode,
+        @cli.Command(help: "Something optional to add on a computer that you use too, by its id from `check --json`. Without it, you choose from a list", delimiter: ",")
+        add: Vec<str>,
+        @cli.Command(help: "Only print the commands that would run")
+        dry_run: bool,
+        @cli.Command(help: "Go on without a snapshot, on a machine that cannot take one")
+        no_snapshot: bool,
+    },
+    @cli.Command(help: "Take away what setup added to this machine, and nothing else")
+    Undo,
+}
+
+/// What was found out about one requirement. These are also its fields in the JSON.
+@derive(std.Json)
+pub struct Finding {
+    pub id: str,
+    pub title: str,
+    pub why: str,
+    pub optional: bool,
+    pub status: requirements.Status,
+}
+
+/// Whether the machine must have it and does not.
+priv fn Finding.blocks(finding: Finding) -> bool { !finding.optional && finding.status != .Ready }
+
+/// The whole answer of a check, as `--json` prints it.
+@derive(std.Json)
+pub struct Report {
+    pub version: str,
+    pub mode: Mode,
+    pub ready: bool,
+    pub requirements: Vec<Finding>,
+}
+
+/// Checks everything that `mode` promises, side by side, because each check waits for a command.
+/// What is optional never makes a machine count as not ready.
+pub fn inspect(mode: Mode) -> Report needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+    let promised = requirements.all()
+    promised.retain { requirement => mode == .Headless || requirement.interactive != .Untouched }
+    let findings = std.tasks.par_map(promised) { requirement =>
+        Finding {
+            id: requirement.id.clone()
+            title: requirement.title.clone()
+            why: requirement.why.clone()
+            optional: mode == .Interactive && requirement.interactive == .Optional
+            status: requirement.check.status()
+        }
+    }
+    let ready = !findings.any { finding => finding.blocks() }
+    Report { version: Action.header().version, mode, ready, requirements: move findings }
+}
+
+priv fn Finding.describe(finding: Finding) -> str {
+    let label = match finding.status {
+        .Ready => "ready   ",
+        .Missing if finding.optional => "optional",
+        .Missing => "MISSING ",
+        .Unknown => "UNKNOWN ",
+    }
+    let line = "$label ${finding.title}\n"
+    if finding.status == .Missing { line.push("         Without it: ${finding.why}.\n") }
+    line
+}
+
+/// The report as a person reads it.
+pub fn Report.describe(report: Report) -> str {
+    let lines = std.text.join([finding.describe() for finding in report.requirements], "")
+    let needed = report.requirements.count { finding => !finding.optional }
+    let blocking = report.requirements.count { finding => finding.blocks() }
+    "$lines\n${needed - blocking} of $needed needed are ready.\n"
+}
+
+priv fn check(mode: Mode, json: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.json.Bad } {
+    let report = inspect(mode)
+    let text = if json { "${std.json.format_pretty(std.json.encode(report))?}\n" } else { report.describe() }
+    std.sys.Stdio.write_out(text)?
+    if report.ready { 0 } else { 1 }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let action = cli.parse<Action>(std.os.args()) catch { usage => return cli.report(usage) }
+    provide { std.tasks.PoolTasks } {
+        match action {
+            .Check { mode, json } => check(mode, json)?,
+            .Setup { mode, add, dry_run, no_snapshot } => setup(mode, add, dry_run, !no_snapshot)?,
+            .Undo => undo()?,
+        }
+    }
+}

@@ -1,0 +1,33 @@
+namespace t1omarchy
+
+test "the check asks for a mode, and a wrong command exits with 2" {
+    for line in ["check", "check interactive --jsn", "check both"] {
+        let code: u8 = try { let _ = cli.parse<Action>(line.split(" "))?; 0 } catch { usage => usage.code }
+        assert code == 2
+    }
+    assert cli.parse<Action>(["check", "interactive", "--json"])? == .Check { mode: .Interactive, json: true }
+}
+
+test "a person's computer keeps its protections, and what is optional never fails the check" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("/proc/sys/fs/inotify")?
+        std.sys.write_text("/proc/sys/fs/inotify/max_user_watches", "524288\n")?
+        let person = inspect(.Interactive)
+        assert !person.requirements.any { finding => finding.id == "disk-unlock" || finding.id == "awake" }
+        // Every command of this machine prints nothing, so linger is missing but optional, and the
+        // sleep that only a headless machine turns off is missing.
+        assert person.ready
+        let headless = inspect(.Headless)
+        assert !headless.ready
+        // The words that scripts look for.
+        let json = std.json.encode(headless)
+        assert json.contains(r#""mode":"headless""#) && json.contains(r#""status":"missing""#)
+    }
+}
+
+test "the version is the one of package.json" {
+    provide { std.sys.SystemFs } {
+        let manifest = std.sys.Fs.read_text("package.json")?
+        assert std.json.Cursor.new(std.bytes.of_str(manifest)).field("version")?.as_str()? == Action.header().version
+    }
+}

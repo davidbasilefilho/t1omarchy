@@ -1,0 +1,39 @@
+amends "package://github.com/jdx/hk/releases/download/v2.19.0/hk@2.19.0#/Config.pkl"
+
+hooks {
+  ["pre-commit"] {
+    stash = "git"
+    steps {
+      ["blood"] {
+        glob = List("**/*.blood")
+        check = new Command {
+          argv = List("mise", "run", "check")
+        }
+      }
+      ["lint"] {
+        depends = "blood"
+        glob = List("**/*.blood")
+        check = new Command {
+          argv = List("mise", "run", "lint")
+        }
+      }
+      ["workflows"] {
+        glob = List(".github/**/*.yml", ".github/**/*.yaml")
+        check = new Command {
+          argv = List("mise", "run", "lint:workflows")
+        }
+      }
+    }
+  }
+
+  ["commit-msg"] {
+    steps {
+      // The same titles as in .github/workflows/pull-request.yml.
+      ["title"] {
+        check = new Command {
+          argv = List("mise", "run", "lint:title", "{{commit_msg_file}}")
+        }
+      }
+    }
+  }
+}
