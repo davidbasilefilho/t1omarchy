@@ -23,7 +23,8 @@ done
 echo "RESULT $BIN ok=$ok bad=$bad ms=$((($(date +%s%N)-start)/1000000))"
 screen close $a; screen close $b; rm -f ~/agent/[ab].md; screen stop; sleep 2
 END
-for v in "30, 20" "90, 20" "30, 90" "90, 90"; do
-  n=t$(tr -d ', ' <<<"$v")
-  vm "sed 's/FORGETS = 30, 20, 500/FORGETS = $v, 500/' t1omarchy >$n; chmod +x $n; cd ~/agent; BIN=~/$n timeout 200 ./claude round" || true
+for run in 1 2 3; do
+  vm "cp t1omarchy new; cd ~/agent; BIN=~/new timeout 200 ./claude round" || true
 done
+# While other programs want the processor.
+vm 'for _ in 1 2 3 4; do (timeout 150 sh -c "while :; do :; done" &) ; done; cp t1omarchy busy; cd ~/agent; BIN=~/busy timeout 200 ./claude round' || true
