@@ -90,6 +90,8 @@ Agents use apps and websites on a screen that you do not see, each on workspaces
 - `own-browser` lets them use your own browser, where you are signed in. They act as you there, so choose it only if you want that.
 - `bar-button` puts a button beside the workspace numbers of the bar. It takes you to the screen and back, starts the screen when no agent uses it yet, and turns to the color for warnings when an agent waits for you.
 
+It uses apps and websites alike, so turn off the other skills and MCP servers that give your agents a desktop or a browser, such as Claude in Chrome or a Playwright server. With two ways to do the same, an agent may take the other one, and then it works in front of you or in a browser without your sign-ins. `screen-skill` turns off only the ones of Omarchy. The rest is in the settings of each agent, so ask the agent which ones it has. Keep one that does something else, such as the tests of a website that you build.
+
 On the screen you change workspace with your own shortcuts. You watch while an agent works, and you can type and click when it stops or asks for you. For a key instead of the button, let one of your shortcuts run `t1omarchy screen toggle`.
 
 ## 🔧 Development
