@@ -29,7 +29,7 @@ vm 'sudo loginctl enable-linger omarchy
 state() {
   vm 'sudo find /etc ~/project ~/.bashrc ~/.config/hypr -type f -exec sha256sum {} + | grep -vE " /etc/(sudoers.d/00-test|\.updated|ld.so.cache)$" | sort -k2
     find /etc/systemd/system -type l -printf "%p %l\n" | sort
-    find ~/.agents ~/.claude/skills ~/.codex/skills -printf "%p %l\n" | sort; cat ~/.agents/AGENTS.md
+    find ~/.agents ~/.claude/skills ~/.codex/skills -name .system -prune -o -printf "%p %l\n" | sort; cat ~/.agents/AGENTS.md
     pacman -Qq
     ls /var/lib/systemd/linger'
 }
