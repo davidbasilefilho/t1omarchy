@@ -5,8 +5,8 @@ namespace requirements
 priv fn bar_files() -> Vec<(str, str)> {
     [
         ("manifest.json", BAR_MANIFEST),
-        ("i18n/en.json", r#"{ "enter": "Enter the screen of the agents", "leave": "Leave", "leaveHint": "Go back to your own workspaces", "waits": "An agent waits for you. Click to go there", "empty": "No agent uses the screen now. Click to open it" }"#),
-        ("i18n/pt-BR.json", r#"{ "enter": "Entrar na tela dos agentes", "leave": "Sair", "leaveHint": "Voltar aos seus workspaces", "waits": "Um agente espera por você. Clique para ir até lá", "empty": "Nenhum agente está usando a tela agora. Clique para abrir" }"#),
+        ("i18n/en.json", r#"{ "enter": "Screen of the agents: in use. Click to watch", "leave": "Leave", "leaveHint": "Go back to your own workspaces", "waits": "Screen of the agents: one waits for you. Click to go there", "left": "Screen of the agents: an agent left windows there. Click to see them", "empty": "Screen of the agents: nobody there now" }"#),
+        ("i18n/pt-BR.json", r#"{ "enter": "Tela dos agentes: em uso. Clique para ver", "leave": "Sair", "leaveHint": "Voltar aos seus workspaces", "waits": "Tela dos agentes: um agente espera por você. Clique para ir até lá", "left": "Tela dos agentes: um agente deixou janelas lá. Clique para ver", "empty": "Tela dos agentes: ninguém lá agora" }"#),
         ("Workspaces.qml", BAR_WIDGET),
     ]
 }
@@ -84,7 +84,9 @@ BarWidget {
     return root.nobody
   }
 
-  readonly property bool running: agents.screen !== ""
+  // The windows of an agent that ended stay for a while, and nobody works there any more.
+  readonly property bool used: agents.workspaces.some(function(workspace) { return workspace.held === true })
+  readonly property bool leftover: !used && agents.workspaces.length > 0
   readonly property bool inside: agents.inside === true
   readonly property bool waits: agents.workspaces.some(function(workspace) { return workspace.asks === true })
 
@@ -95,13 +97,8 @@ BarWidget {
   }
   readonly property bool insideHere: inside && (monitor === null || monitor.name === agents.monitor)
 
-  // The first five, as Omarchy shows them, and any other that is in use.
-  readonly property var numbers: {
-    var found = [1, 2, 3, 4, 5, Number(agents.shown)]
-    agents.workspaces.forEach(function(workspace) { found.push(Number(workspace.number)) })
-    return found.filter(function(number, index) { return number > 0 && found.indexOf(number) === index })
-      .sort(function(left, right) { return left - right })
-  }
+  // Only those with windows, because the others lead back to the workspaces of the person.
+  readonly property var numbers: agents.workspaces.map(function(workspace) { return Number(workspace.number) })
 
   function tell(code) {
     root.bar.run("hyprctl --instance " + root.agents.screen + " eval " + Util.shellQuote(code) + " >/dev/null")
@@ -151,7 +148,6 @@ BarWidget {
         bar: root.bar
         text: shown ? "󱓻" : String(modelData % 10)
         active: workspace !== undefined && workspace.asks === true
-        opacity: workspace !== undefined || shown ? 1 : 0.5
         horizontalMargin: 6
         verticalPadding: 6
         fixedWidth: root.vertical ? root.barSize : Style.space(20)
@@ -164,23 +160,23 @@ BarWidget {
       id: button
       bar: root.bar
       text: root.inside ? (root.vertical ? "󰿅" : "󰿅 " + strings.t("leave")) : "󱎴"
-      foreground: root.inside ? Commons.Color.background : (root.bar ? root.bar.barForeground : Commons.Color.foreground)
-      active: root.waits && !root.inside
-      dimmed: !root.running
+      foreground: root.used || root.inside ? Commons.Color.background : (root.bar ? root.bar.barForeground : Commons.Color.foreground)
+      dimmed: !root.used && !root.leftover && !root.inside
       fixedHeight: root.barSize
-      tooltipText: strings.t(root.inside ? "leaveHint" : root.waits ? "waits" : root.running ? "enter" : "empty")
-      // It also starts the screen when it does not run.
+      tooltipText: strings.t(root.inside ? "leaveHint" : root.waits ? "waits" : root.used ? "enter" : root.leftover ? "left" : "empty")
       onPressed: root.bar.run("t1omarchy screen toggle")
 
-      // Filled while the person is on the screen of the agents, so that they remember to go back.
+      // Filled while an agent uses the screen, so that it shows at a glance, and while the person is there, so that
+      // they remember to go back.
       Rectangle {
         z: -1
         anchors.centerIn: parent
         width: parent.width - Style.space(2)
         height: Math.min(parent.height, Style.space(20))
         radius: Math.max(Style.cornerRadius, Style.space(4))
-        color: Commons.Color.accent
-        visible: root.inside
+        // An older Omarchy has no color for warnings.
+        color: root.inside ? Commons.Color.urgent : root.waits ? Commons.Color.warning || Commons.Color.urgent : Commons.Color.accent
+        visible: root.used || root.inside
       }
     }
   }
