@@ -70,3 +70,5 @@ test "a kernel setting is compared as a number, and one that cannot be read is u
         assert status_with(watches, commands([]), commands([])) == .Unknown
     }
 }
+
+test "the instructions of the agents have been written" { assert skill().starts_with("---\nname: t1omarchy-screen\n") }

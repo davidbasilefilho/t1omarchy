@@ -258,7 +258,7 @@ Each step is a release that is useful by itself.
 1. **0.1.0, check.** Say what a machine is missing. Done in this repository.
 2. **0.2.0, setup in both modes.** Fix what the check finds, with a snapshot first and a way back. The check learns the two modes, so that it does not ask a person's computer to give up its protections. It runs Omarchy's commands where they exist and adds only what is [missing](#what-omarchy-already-does).
 3. **0.3.0, agent screens.** [A screen for the agents](#a-screen-for-the-agents) with a workspace for each, any app and a memory limit, which a person can watch, and use when the agent stops or asks. In the interactive mode it opens beside the person's own screen, and can use the person's apps.
-4. **0.3.1, install stick and Firefox.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick. Agents can also use the person's own browser when it is Firefox or based on it, such as Zen, tested with Zen.
+4. **0.3.1, install stick and Firefox.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick. Agents can also use the person's own browser when it is Firefox or based on it, such as Zen, tested with Zen. The sound of an agent in the person's own browser no longer reaches the person, while an agent that understands sound or video can still take it in.
 
 The proof is not a version, because it changes nothing in the program: the [same agent tasks](#how-well-agents-use-it) on t1omarchy, stock Omarchy and t3os, published with the numbers. It can run at any time after 0.3.0.
 

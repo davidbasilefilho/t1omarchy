@@ -14,8 +14,6 @@ pub enum Interactive { Needed, Optional, Untouched }
 pub enum Check {
     /// The command ends with exit code zero.
     Succeeds(Vec<str>),
-    /// The command exists.
-    Installed(str),
     /// The file holds a number that is not below the minimum.
     AtLeast { path: str, minimum: u64 },
     UnlocksItsDisk,
@@ -132,11 +130,11 @@ pub fn all() -> Vec<Requirement> {
             title: "Agents use sudo without the password"
             why: "an agent stops at a password that it must never get"
             interactive: .Optional
-            check: .Succeeds(["test", "-x", "/usr/local/lib/t1omarchy/agent-sudo"])
+            check: .Succeeds(["bash", "-c", "test -x /usr/local/lib/t1omarchy/agent-sudo && ${sudo_note("check")}"])
             setup: .Some(Setup {
-                run: let_agents_use_sudo()
+                run: "${let_agents_use_sudo()}\n${sudo_note("run")}"
                 // The rule goes first, because sudo refuses everyone when its PAM service has no file.
-                undo: r"sudo sh -c 'rm -f /etc/sudoers.d/t1omarchy /etc/sudoers.d/t1omarchy.new && rm -rf /etc/pam.d/t1omarchy-sudo /etc/pam.d/t1omarchy-sudo.new /usr/local/lib/t1omarchy'"
+                undo: "sudo sh -c 'rm -f /etc/sudoers.d/t1omarchy /etc/sudoers.d/t1omarchy.new && rm -rf /etc/pam.d/t1omarchy-sudo /etc/pam.d/t1omarchy-sudo.new /usr/local/lib/t1omarchy' && ${sudo_note("undo")}"
             })
         },
         Requirement {
@@ -194,7 +192,7 @@ pub fn all() -> Vec<Requirement> {
             interactive: .Optional
             check: .Succeeds(["bash", "-c", show_pages("check")])
             setup: .Some(Setup {
-                run: "${show_pages("run")}\necho 'Your browser does this from the next time that it starts.'"
+                run: "${show_pages("run")}\necho 'Your browser does this from the next time that it starts.'\n${for_the_skill()}"
                 undo: show_pages("undo")
             })
         },
@@ -208,6 +206,17 @@ pub fn all() -> Vec<Requirement> {
             setup: .Some(Setup {
                 run: bar_button("run")
                 undo: bar_button("undo")
+            })
+        },
+        Requirement {
+            id: "screen-skill"
+            title: "Agents know how to use apps on a screen of their own"
+            why: "agents use the skills of Omarchy, which need your screen or a browser without your sign-ins"
+            interactive: .Optional
+            check: .Succeeds(["bash", "-c", screen_skill("check")])
+            setup: .Some(Setup {
+                run: screen_skill("run")
+                undo: screen_skill("undo")
             })
         },
         Requirement {
@@ -422,7 +431,6 @@ priv fn runs_after_logout() -> Status needs { std.sys.Process } {
 pub fn Check.status(check: Check) -> Status needs { std.sys.Fs, std.sys.Process } {
     match check {
         .Succeeds(command) => succeeds(command),
-        .Installed(program) => ready_when(run([program.clone(), "--version"]).is_some()),
         .AtLeast { path, minimum } => at_least(path, minimum),
         .UnlocksItsDisk => unlocks_its_disk(),
         .StaysAwake => stays_awake(),

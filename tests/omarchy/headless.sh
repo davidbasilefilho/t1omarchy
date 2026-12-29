@@ -3,7 +3,7 @@
 set -euo pipefail
 source "$(dirname "$0")/machine.sh"
 
-added=(awake crash-restart linger agent-sudo codex claude-code t3-code)
+added=(awake crash-restart linger agent-sudo codex claude-code t3-code screen-skill)
 # The image is encrypted and has Passwordless Login on.
 expect headless ready omarchy disk-unlock ssh file-watchers browser-sandbox
 expect headless missing "${added[@]}" temporary-files
