@@ -4,7 +4,7 @@
 
 Everything is in Blood, a young language that changes each release. `mise.toml` pins the version; read the `blood` skill in `.agents/skills` for `.blood` files, and run `mise run skill` after upgrades. Write Blood, not translated TypeScript (`blood guide style` and `blood guide naming` cover what the linter misses).
 
-A change serves someone: UX is the person who uses the machine, AX the agent that uses it, and DX whoever develops the project, a person or an agent alike. Say so when it helps one and costs another.
+A change serves someone: UX is the person who uses the machine, AX the agent that uses it, and DX is HDX and ADX together, the human and the agent who develop the project. Say so when it helps one and costs another.
 
 `pkg/requirements` lists each mode's promises with a read-only check. t1omarchy layers on stock Omarchy: prefer Omarchy's commands (`omarchy commands`), never edit files its packages own, and keep MIT notices on parts from t3os. No disk password or key enters the repository, logs, or command output.
 
