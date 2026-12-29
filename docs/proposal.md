@@ -169,6 +169,7 @@ The commands were Omarchy's own, and the browser was one that Omarchy's agent br
 | Pictures of a workspace that is not in front      | Current, with an output for each workspace. Old without it                                    |
 | Watching                                          | A click of the person did nothing while the agent worked, and worked after the lock was lifted |
 | Focus and pointer of the person                   | Never moved                                                                                   |
+| What was typed on the person's screen             | Whole in three of four runs. In one it came out different, and the cause is not known yet      |
 
 What it showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
 
