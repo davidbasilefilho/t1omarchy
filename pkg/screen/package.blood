@@ -1,6 +1,6 @@
 Package {
     name: "screen"
-    deps: [Dep { name: "requirements", caps: [] }]
+    deps: [Dep { name: "requirements", caps: [] }, Dep { name: "toon", source: .Git { url: "https://github.com/davidbasilefilho/toon-blood.git", tag: "v0.1.0" } }]
     // It reaches the machine only through what its caller hands it.
     caps: []
 }

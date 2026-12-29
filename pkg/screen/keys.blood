@@ -66,6 +66,23 @@ priv fn parts(text: str) -> Vec<Part> {
     found
 }
 
+/// A text in parts that a program has to read one by one. Some, as LibreOffice, take a Tab or an Enter that comes again
+/// before they have read the first for one key, and do what comes right after the second before it.
+/// The first may be the same as the last of the text before.
+priv fn pieces(text: str) -> Vec<str> {
+    let found: Vec<str> = [""]
+    let last = ""
+    let was_again = false
+    for character in characters(text) {
+        let is_again = (character == last || last.is_empty()) && (character == "\t" || character == "\n")
+        if !last.is_empty() && (is_again || was_again) { found.push("") }
+        was_again = is_again
+        found[found.len() - 1].push(character)
+        last = character.clone()
+    }
+    found
+}
+
 /// Whether the key at this place of a keyboard writes a character, and not Escape, Tab, Enter, Shift and such.
 priv fn writes(place: u64) -> bool {
     let silent: Vec<u64> = [9, 22, 23, 36, 37, 50, 62, 63, 64]
@@ -81,7 +98,15 @@ pub fn shortcut(combo: str) -> str fails { Error } {
     if !(modifiers.all { modifier => known.contains(modifier) }) || !is_key(key) {
         fail .Refused("'$combo' is not a shortcut. Write it as in ctrl+shift+t or Return.")
     }
-    stroke(std.text.join(modifiers, " "), key)
+    stroke(std.text.join(modifiers, " "), on_keypad(key) ?? key.clone())
+}
+
+/// The place of a digit of the number pad, as `KP_7`. Its name alone finds no key while Num Lock is off.
+priv fn on_keypad(key: str) -> Option<str> {
+    let names: Vec<str> = ["KP_0", "KP_1", "KP_2", "KP_3", "KP_4", "KP_5", "KP_6", "KP_7", "KP_8", "KP_9"]
+    let places: Vec<u64> = [90, 87, 88, 89, 83, 84, 85, 79, 80, 81]
+    let digit = names.index_of(key) catch { std.NotFound { .. } => return .None }
+    .Some("code:${places[digit]}")
 }
 
 /// A key goes into a command of the screen, so it holds nothing but what a name of a key has.

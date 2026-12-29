@@ -42,7 +42,7 @@ vm ./t1omarchy setup interactive --add temporary-files,claude-code,agent-sudo,t3
 vm curl -fsS --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:3773/ || fail "T3 Code does not answer"
 expect_agent_sudo yes
 expect interactive ready agent-sudo claude-code codex linger t3-code screen-skill
-vm 'grep -q "^## Sudo" ~/.agents/AGENTS.md && grep -q "^name: t1omarchy-screen" ~/.claude/skills/t1omarchy-screen/SKILL.md' || fail "the agents have no instructions"
+vm 'grep -q "^## Sudo" ~/.agents/AGENTS.md && grep -q "^name: omarchydive-computer-use" ~/.claude/skills/omarchydive-computer-use/SKILL.md' || fail "the agents have no instructions"
 # As with an update of Omarchy.
 vm '! command -v omarchy-agent-skills-link >/dev/null || omarchy-agent-skills-link /usr/share/omarchy'
 expect interactive ready screen-skill
