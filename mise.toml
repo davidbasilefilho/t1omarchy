@@ -15,13 +15,19 @@ lockfile_platforms = ["linux-x64"]
 description = "Install the git hooks"
 run = "hk install --mise"
 
+[tasks.packages]
+description = "Fetch the packages that package.lock names"
+run = "blood pkg fetch"
+
 [tasks.check]
 description = "Check types and ownership"
 run = "blood check"
+depends = ["packages"]
 
 [tasks.lint]
 description = "Lint the Blood code, without fixing"
 run = "blood lint"
+depends = ["packages"]
 
 [tasks."lint:workflows"]
 # shellcheck and pyflakes are off because they are not tools of this file: with them the result would
@@ -44,8 +50,10 @@ kinds=':tada: (feat|perf|release)|:wrench: fix|:blue_book: docs|:broom: (chore|r
 [tasks.test]
 description = "Run the tests"
 run = "blood test"
+depends = ["packages"]
 
 [tasks.build]
+depends = ["packages"]
 description = "Build the program into dist/t1omarchy (needs Clang 16 or newer)"
 run = "mkdir -p dist && blood build t1omarchy.main -o dist/t1omarchy"
 # Blood builds for processors of 2013 and newer unless told otherwise, and an old computer is a good
