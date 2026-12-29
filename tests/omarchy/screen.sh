@@ -258,6 +258,8 @@ for n in 1 2; do
   hyprctl dispatch 'hl.dsp.exec_cmd("'"$program"' --new-window about:blank", { workspace = "9 silent", no_initial_focus = true })'
   for _ in {1..50}; do [[ $(persons | wc -l) == "$n" ]] && break; sleep 0.2; done
 done
+# It writes down which windows are open only every few seconds.
+sleep 3
 process=$(hyprctl -j clients | jq '[.[] | select(.class | test("chrom"))][0].pid')
 kill "$process"
 while kill -0 "$process" 2>/dev/null; do sleep 0.2; done
