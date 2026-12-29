@@ -96,6 +96,9 @@ vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or 
 
 echo "== an agent works in the person's own browser, which stays where it is"
 vm './t1omarchy setup interactive --add own-browser --no-snapshot >/dev/null'
+vm "cat >~/agent/plays.html" <<'END'
+<!doctype html><title>Plays</title><script>onkeydown = () => { const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination); o.start() }</script>
+END
 vm "cat >~/agent/page.html" <<'END'
 <!doctype html><meta charset=utf-8><title>Form</title>
 <label>City <input autofocus oninput="document.title = 'Form for ' + value"></label> <label>Code <input type=password></label>
@@ -134,6 +137,16 @@ screen hide
 screen close "$window"
 sleep 1
 [[ -z $(where) ]]
+# What a page plays does not reach the person, and the agent hears it.
+window=$(screen browser "file://$HOME/agent/plays.html" | cut -d' ' -f2)
+screen key "$window" a
+sleep 2
+screen listen 2 | grep "sound-"
+pw-dump | jq -e '. as $all | [.[] | select(.info.props?["media.class"] == "Stream/Output/Audio").id] as $streams |
+  [.[] | select(.type == "PipeWire:Interface:Link" and (.info["output-node-id"] | IN($streams[]))).info["input-node-id"] as $sink |
+    $all[] | select(.id == $sink).info.props["node.name"]] | unique == ["t1omarchy"]'
+screen close "$window"
+sleep 1
 [[ $(hyprctl -j clients | jq '[.[] | select(.class | test("chrom"))] | length') == 1 ]]
 END
 vm 'cd ~/agent && ln -sf /bin/bash codex && ./claude browses' || fail "an agent could not use the person's browser, or disturbed the person"

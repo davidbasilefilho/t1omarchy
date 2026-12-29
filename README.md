@@ -82,7 +82,7 @@ T3 Code runs as a service on a headless machine, and on your computer if you cho
 
 ## 🖥️ A screen for the agents
 
-Agents use apps and websites on a screen that you do not see, each on workspaces of its own. They never move your mouse, take your keyboard or change the window that you are in, and you hear nothing of it. Only a window in your own browser is different: it plays on your speakers, a window that a page opens by itself comes up in front of you, and each key that the agent presses takes the focus from your window for an instant. It also works while the computer is locked, and on a machine without a monitor.
+Agents use apps and websites on a screen that you do not see, each on workspaces of its own. They never move your mouse, take your keyboard or change the window that you are in, and you hear nothing of it. Only a window in your own browser is different: you may hear the first moment of a sound there, a window that a page opens by itself comes up in front of you, and each key that the agent presses takes the focus from your window for an instant. It also works while the computer is locked, and on a machine without a monitor.
 
 `t1omarchy setup interactive` offers three things for it:
 
