@@ -255,7 +255,8 @@ persons() { hyprctl -j clients | jq -r '.[] | select(.class | test("chrom")) | .
 # All the windows that the browser brings back stay out of the way of the person.
 program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
 for n in 1 2; do
-  hyprctl dispatch 'hl.dsp.exec_cmd("'"$program"' --new-window about:blank", { workspace = "9 silent", no_initial_focus = true })'
+  # The first one starts the browser as the person does, and only such windows come back the next time.
+  hyprctl dispatch 'hl.dsp.exec_cmd("'"$program$([[ $n == 1 ]] || echo " --new-window about:blank")"'", { workspace = "9 silent", no_initial_focus = true })'
   for _ in {1..50}; do [[ $(persons | wc -l) == "$n" ]] && break; sleep 0.2; done
 done
 process=$(hyprctl -j clients | jq '[.[] | select(.class | test("chrom"))][0].pid')
