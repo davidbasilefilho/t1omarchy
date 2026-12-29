@@ -174,7 +174,7 @@ sink=$(pactl list short sinks | awk '$2 == "t1omarchy" { print $1 }')
 for _ in {1..50}; do [[ $(pactl list short sink-inputs | cut -f2 | grep -cx "$sink") == 2 ]] && break; sleep 0.2; done
 [[ $(pactl list short sink-inputs | cut -f2 | grep -cx "$sink") == 2 ]] || { pactl list short sinks; pactl list short sink-inputs; pactl get-default-sink; exit 1; }
 heard=$(~/t1omarchy screen listen 3 | head -n1)
-ffmpeg -i "$heard" -af volumedetect -f null - 2>&1 | grep "max_volume: -[1-4]" || { echo "recorded: $heard"; exit 1; }
+ffmpeg -i "$heard" -af volumedetect -f null - 2>&1 | grep "max_volume: -[1-4]" || { echo "recorded: $heard"; pactl list sink-inputs; pactl list sinks; pw-link -l; exit 1; }
 pkill paplay; pkill pw-play
 ~/t1omarchy screen listen 1 | grep "Nothing on the screen"
 END
