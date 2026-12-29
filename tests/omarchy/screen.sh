@@ -75,8 +75,9 @@ becomes() { for _ in {1..50}; do screen windows | grep -q "$1" && return; sleep 
 set -ex
 # Omarchy's editor takes ctrl+s only in the window with the focus. Another window has it here.
 editor=$(screen open omawrite ~/agent/saved.md | cut -d' ' -f2)
-browser=$(screen open chromium --user-data-dir="$HOME/agent/own" --no-first-run "file://$HOME/agent/spot.html" | cut -d' ' -f2)
-screen type "$editor" "São José" | grep "is in the window"
+program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
+browser=$(screen open "$program" --user-data-dir="$HOME/agent/own" --no-first-run "file://$HOME/agent/spot.html" | cut -d' ' -f2)
+screen type "$editor" "São José"
 screen key "$editor" ctrl+s
 for _ in {1..50}; do grep -qs "São José" ~/agent/saved.md && break; sleep 0.1; done
 grep "São José" ~/agent/saved.md
@@ -182,11 +183,13 @@ sleep 1
 persons() { hyprctl -j clients | jq -r '.[] | select(.class | test("chrom")) | .workspace.name'; }
 [[ $(persons | wc -l) == 1 ]]
 # All the windows that the browser brings back stay out of the way of the person.
-hyprctl dispatch 'hl.dsp.exec_cmd("chromium --new-window about:blank", { workspace = "9 silent", no_initial_focus = true })'
+program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
+hyprctl dispatch 'hl.dsp.exec_cmd("'"$program"' --new-window about:blank", { workspace = "9 silent", no_initial_focus = true })'
 for _ in {1..50}; do [[ $(persons | wc -l) == 2 ]] && break; sleep 0.2; done
-pkill -o -TERM chromium
-while pgrep chromium >/dev/null; do sleep 0.2; done
-preferences=~/.config/chromium/Default/Preferences
+process=$(hyprctl -j clients | jq '[.[] | select(.class | test("chrom"))][0].pid')
+kill "$process"
+while kill -0 "$process" 2>/dev/null; do sleep 0.2; done
+preferences=$(echo ~/.config/*/Default/Preferences)
 jq -c '.session.restore_on_startup = 1' "$preferences" >preferences.new && mv preferences.new "$preferences"
 here=$(hyprctl -j activeworkspace | jq -r .name)
 window=$(screen browser "file://$HOME/agent/page.html" | cut -d' ' -f2)
