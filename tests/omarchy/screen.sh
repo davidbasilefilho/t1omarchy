@@ -95,16 +95,16 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   pointer=$(hyprctl cursorpos)
   screen use "$browser" click 200 300
   becomes Left
-  screen use "$browser" click 200 300 --button right
-  becomes Right
-  ! screen use "$browser" click 200 30000 || false
-  ! screen key "$other" Retrun || false
   # Omarchy fills this field with a keyboard that writes wherever the focus is.
   long=$(printf 'field%.0s' {1..60})
   screen use "$browser" press Field --text "$long" --no-changes &
   for n in {1..6}; do screen type "$other" "x"; done
   wait $!
   becomes "Typed 300"
+  screen use "$browser" click 200 300 --button right
+  becomes Right
+  ! screen use "$browser" click 200 30000 || false
+  ! screen key "$other" Retrun || false
   [[ $(hyprctl cursorpos) == "$pointer" ]]
 fi
 screen close "$editor"
@@ -127,9 +127,9 @@ press() {
   sleep 0.3
 }
 set -e
+window=$(screen open foot sh -c "exec cat >~/agent/watched.txt" | cut -d' ' -f2)
 elsewhere=$(screen claim | cut -d' ' -f2)
 hidden=$(screen open --workspace "$elsewhere" foot sh -c "exec cat >~/agent/hidden.txt" | cut -d' ' -f2)
-window=$(screen open foot sh -c "exec cat >~/agent/watched.txt" | cut -d' ' -f2)
 screen type "$window" "agent" >/dev/null
 screen show
 press x
