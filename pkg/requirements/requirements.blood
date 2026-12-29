@@ -209,7 +209,8 @@ priv fn agent(name: str) -> str { "script -qec 'omarchy-install-ai-cli $name' /d
 
 /// `sudo` asks PAM who may go on, and here PAM first runs a program that looks for an agent among the
 /// programs that started `sudo`. Everyone else types the password as before, also when the program is
-/// missing, so a setup that was cut short locks nobody out. The program is the last file, so the check
+/// missing, so a setup that was cut short locks nobody out. `false` ends `sudo -n` at once, where
+/// `pam_deny` makes `sudo` try again as after a wrong password. The program is the last file, so the check
 /// finds it only when the rest is there.
 priv fn let_agents_use_sudo() -> str {
     r#"sudo bash <<'SETUP'
@@ -219,7 +220,7 @@ cat >/etc/pam.d/t1omarchy-sudo.new <<'END'
 #%PAM-1.0
 auth     sufficient                  pam_exec.so quiet quiet_log seteuid /usr/local/lib/t1omarchy/agent-sudo
 auth     [success=ignore default=1]  pam_exec.so quiet quiet_log seteuid /usr/local/lib/t1omarchy/agent-sudo --must-not-ask
-auth     requisite                   pam_deny.so
+auth     requisite                   pam_exec.so quiet quiet_log /usr/bin/false
 auth     include                     sudo
 account  include                     sudo
 session  include                     sudo
