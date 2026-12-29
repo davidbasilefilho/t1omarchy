@@ -218,7 +218,7 @@ Each agent was in its own workspace and its own browser. What they share is the 
 It showed three things that the screen has to do:
 
 - **Know a window by its `stableId`, not by its address.** Hyprland gives the address of a closed window to the next one: 40 windows opened one after another had one address. An agent that remembers an address could type into the window of another one.
-- **Check that the text arrived.** Both lost lines were typed about 20 ms before their window was closed. So `type` looks for the text in the window before it answers, and tells the agent when the window does not show it, as a terminal does not. An app knows nothing of the agent and confirms nothing itself, so looking is enough and a further step would add nothing.
+- **Check that the text arrived.** Both lost lines were typed about 20 ms before their window was closed. So `type` looks for the text in the window before it answers, and tells the agent when the window does not show it. Terminals tell accessibility nothing, but foot and Ghostty can write their text to a file, and the screen starts them so that they do. This takes about 0.04 seconds in a terminal and 0.07 in Helium. An app knows nothing of the agent and confirms nothing itself, so looking is enough and a further step would add nothing.
 - **Fill in text with accents by name.** Keys are for the rest.
 
 The claims were files that the system unlocks when their program ends. `t1omarchy screen` keeps them in Hyprland itself, and `tests/omarchy/screen.sh` tries them with four agents at once.

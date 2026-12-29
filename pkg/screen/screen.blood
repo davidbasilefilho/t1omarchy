@@ -62,6 +62,9 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     let home = folder()?
     write(home, "screen.lua", rules())?
     write(home, "ready.sh", ready())?
+    write(home, "bin/foot", foot())?
+    write(home, "bin/ghostty", ghostty())?
+    write(home, "bin/xdg-open", xdg_open())?
     let host = std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE") ?? ""
     let where: Vec<str> = if host.is_empty() { ["hyprctl", "--instance", "0"] } else { ["hyprctl"] }
     // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
@@ -86,7 +89,7 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
 priv fn write(home: str, name: str, text: str) needs { std.sys.Fs } fails { Error } {
     let path = std.path.join(home, name)
     try {
-        std.sys.Fs.make_dir_all(home)?
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? home)?
         std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
     } catch { std.sys.IoError { .. } => fail .Failed("$path could not be written.") }
 }
@@ -158,38 +161,76 @@ pub fn Screen.open(screen: Screen, command: Vec<str>, workspace: Option<str>) ->
 /// Presses keys, as [[screen.strokes]] and [[screen.shortcut]] give them, in a window of the agent. The
 /// focus stays where it is.
 pub fn Screen.press_keys(screen: Screen, window: str, keys: str) needs { std.sys.Clock, std.sys.Process } fails { Error } {
-    let _ = screen.ask("keys", [.Some(window.clone()), .Some(keys.clone())])?
+    screen.send_keys(window, keys)?
     // A program that is closed right after the last key loses what it did not read yet.
     std.time.sleep(std.time.millis(50))
 }
 
+priv fn Screen.send_keys(screen: Screen, window: str, keys: str) needs { std.sys.Process } fails { Error } {
+    let _ = screen.ask("keys", [.Some(window.clone()), .Some(keys.clone())])?
+}
+
 /// Writes text with the keyboard and looks whether it is in the window afterwards. `false` when the window
-/// does not tell, as a terminal does not, or when the text is not there.
-pub fn Screen.type_text(screen: Screen, window: str, text: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Process } fails { Error } {
+/// does not tell, as some terminals do not, or when the text is not there.
+pub fn Screen.type_text(screen: Screen, window: str, text: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
     let keys = strokes(text)?
     let lines = text.trim().lines()
     let line = lines.pop() ?? ""
-    let before = screen.times_shown(window, line)?
-    screen.press_keys(window, keys)?
-    let .Some(old) = before else { return false }
-    for _ in 0..5 {
+    let before: Option<str> = if line.is_empty() { .None } else { screen.text_of(window)? }
+    let .Some(old) = before else {
+        screen.press_keys(window, keys)?
+        return false
+    }
+    screen.send_keys(window, keys)?
+    for _ in 0..10 {
         // The same text may have been there before.
-        if screen.times_shown(window, line)? is .Some(now) && now > old { return true }
-        std.time.sleep(std.time.millis(50))
+        if screen.text_of(window)? is .Some(now) && times(now, line) > times(old, line) { return true }
+        std.time.sleep(std.time.millis(10))
     }
     false
 }
 
-/// How often `line` is in the text of the window, and `.None` for a window that shows no text to others.
-priv fn Screen.times_shown(screen: Screen, window: str, line: str) -> Option<u64> needs { std.sys.Env, std.sys.Process } fails { Error } {
-    // Asking such a window takes a third of a second, so the screen remembers which ones they are.
-    if line.is_empty() || screen.ask("is_silent", [.Some(window.clone())])? == "yes" { return .None }
-    let answer = screen.look(window, .Read, [])?
-    if answer.status != .Code(0) {
-        let _ = screen.ask("silent", [.Some(window.clone())])?
-        return .None
+priv fn times(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+
+/// What the window shows as text, and `.None` when it tells nobody.
+priv fn Screen.text_of(screen: Screen, window: str) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
+    let target = screen.target(window)?
+    if target.silent { return .None }
+    if screen.terminal_text(window, target)? is .Some(text) { return .Some(text.clone()) }
+    let answer = screen.look(target, .Read, [])?
+    if answer.status == .Code(0) { return .Some(answer.stdout) }
+    // Asking such a window takes a third of a second, so the screen remembers it.
+    let _ = screen.ask("silence", [.Some(window.clone())])?
+    .None
+}
+
+/// What a terminal shows, and `.None` for a window that is not a terminal which can tell it.
+priv fn Screen.terminal_text(screen: Screen, window: str, target: Target) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
+    let path = std.path.join(folder()?, "text-${target.process}")
+    try {
+        if !std.sys.Fs.exists(path)? { return .None }
+        // An empty file is written again only when the terminal has answered.
+        std.sys.Fs.remove(path)?
+        screen.send_keys(window, shortcut(SHOW_TEXT)?)?
+        for _ in 0..50 {
+            if std.sys.Fs.exists(path)? { return .Some(std.sys.Fs.read_text(path)?) }
+            std.time.sleep(std.time.millis(5))
+        }
+        std.sys.write_text(path, "")?
+        .None
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => .None,
+        _ => ?,
     }
-    .Some(answer.stdout.split(line).len() - 1)
+}
+
+/// How Omarchy and the machine know a window.
+priv struct Target { address: str, process: str, silent: bool }
+
+priv fn Screen.target(screen: Screen, window: str) -> Target needs { std.sys.Process } fails { Error } {
+    let parts = screen.ask("target", [.Some(window.clone())])?.split("\t")
+    if parts.len() != 3 { fail .Failed("The screen did not describe window $window.") }
+    Target { address: parts[0].clone(), process: parts[1].clone(), silent: parts[2] == "silent" }
 }
 
 /// Moves a window to another workspace of the same agent.
@@ -227,19 +268,20 @@ priv fn Verb.name(verb: Verb) -> str {
 }
 
 /// Works a window of the agent by names, and gives what Omarchy's command printed.
-pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { std.sys.Env, std.sys.Process } fails { Error } {
+pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
     if (options.any { option => option.starts_with("--window") }) { fail .Refused("The window is the one before '${verb.name()}'.") }
-    let answer = screen.look(window, verb, options)?
+    let target = screen.target(window)?
+    if verb == .Read && screen.terminal_text(window, target)? is .Some(text) { return text.clone() }
+    let answer = screen.look(target, verb, options)?
     if answer.status == .Code(0) { return answer.stdout }
     fail .Failed("${answer.stdout}${answer.stderr.trim()}")
 }
 
-priv fn Screen.look(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> std.sys.Output needs { std.sys.Env, std.sys.Process } fails { Error } {
-    let address = screen.ask("address", [.Some(window.clone())])?
+priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { std.sys.Env, std.sys.Process } fails { Error } {
     let arguments: Vec<str> = ["omarchy", "agent", "computer", verb.name()]
     arguments.append_move(options.clone())
     // Its `--foreground` is the screen that the settings lead to, and that is this one.
-    arguments.append_move(["--foreground", "--window", address])
+    arguments.append_move(["--foreground", "--window", target.address.clone()])
     let environment = screen.environment.clone()
     environment.push("OMARCHY_PATH=/usr/share/omarchy")
     // Omarchy fills a field of a browser with the one keyboard that follows the focus, so agents take turns.

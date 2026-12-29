@@ -19,6 +19,9 @@ priv fn rules() -> str {
 })
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1, bitdepth = 8 })
 
+-- The folder has a foot and a ghostty that let the commands read what the terminal shows.
+hl.env("PATH", os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy/bin:" .. os.getenv("PATH"))
+
 local count = @WORKSPACES@
 for n = 1, count do
   hl.workspace_rule({ workspace = tostring(n), monitor = "agent-" .. n, default = true, persistent = true })
@@ -139,13 +142,14 @@ function screen.close(agent, id)
   hl.dispatch(hl.dsp.window.close({ window = "stableid:" .. id }))
 end
 
-function screen.address(agent, id) answer(own(agent, id).address) end
+local silent = {} -- windows that show their text to nobody, as most terminals
 
-local silent = {} -- windows that show their text to nobody, as terminals
+function screen.silence(agent, id) silent[own(agent, id).stable_id] = true end
 
-function screen.silent(agent, id) silent[own(agent, id).stable_id] = true end
-
-function screen.is_silent(agent, id) answer(silent[own(agent, id).stable_id] and "yes" or "no") end
+function screen.target(agent, id)
+  local window = own(agent, id)
+  answer(table.concat({ window.address, window.pid, silent[window.stable_id] and "silent" or "open" }, "\t"))
+end
 
 -- A dialog, or a window that a program opens later, would come up wherever the focus is. It belongs with
 -- the other windows of its program, or else where the agent started the program.
@@ -220,9 +224,50 @@ for property in IsEnabled ScreenReaderEnabled; do
   busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status "$property" b true
 done
 cd "$XDG_RUNTIME_DIR/t1omarchy"
+rm -f text-*
+chmod +x bin/*
 printf '%s\n' "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE" "WAYLAND_DISPLAY=$WAYLAND_DISPLAY" \
   "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >screen.new
 mv screen.new screen
 wait
 "#.replace("@WORKSPACES@", "$WORKSPACES")
+}
+
+/// The shortcut that makes a terminal of the screen write down what it shows.
+priv const SHOW_TEXT: str = "ctrl+shift+F12"
+
+/// Stands before the terminal foot in the screen. Terminals tell accessibility nothing, but foot gives its
+/// text to a command, here one that writes it to a file with the number of its process. The empty file says
+/// that the terminal can do it.
+priv fn foot() -> str {
+    r#"#!/bin/sh
+text="$XDG_RUNTIME_DIR/t1omarchy/text-$$"
+: >"$text"
+exec /usr/bin/foot --override "key-bindings.pipe-visible=[sh -c 'cat >$text.new; mv $text.new $text'] Control+Shift+F12" "$@"
+"#
+}
+
+/// Does the same for Ghostty. It writes its text to a file itself and calls `xdg-open` with it.
+priv fn ghostty() -> str {
+    r#"#!/bin/bash
+export T1OMARCHY_TEXT="$XDG_RUNTIME_DIR/t1omarchy/text-$$"
+: >"$T1OMARCHY_TEXT"
+# One process for each window, because its number says whose text it is.
+options=(--gtk-single-instance=false "--keybind=ctrl+shift+f12=write_screen_file:open,plain")
+while (($#)) && [[ $1 != -e ]]; do
+  [[ $1 == --gtk-single-instance* ]] || options+=("$1")
+  shift
+done
+exec /usr/bin/ghostty "${options[@]}" "$@"
+"#
+}
+
+/// Takes the text of a Ghostty, and leaves everything else to the real `xdg-open`.
+priv fn xdg_open() -> str {
+    r#"#!/bin/sh
+case $T1OMARCHY_TEXT:$1 in
+  ?*:/*/screen.txt) mv "$1" "$T1OMARCHY_TEXT.new" && mv "$T1OMARCHY_TEXT.new" "$T1OMARCHY_TEXT" && rmdir "${1%/*}" ;;
+  *) exec /usr/bin/xdg-open "$@" ;;
+esac
+"#
 }
