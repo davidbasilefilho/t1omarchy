@@ -5,9 +5,11 @@ namespace screen
 pub fn Screen.listen(screen: Screen, seconds: u64) -> Option<str> needs { std.sys.Env, std.sys.Process } fails { Error } {
     if seconds == 0 || seconds > 300 { fail .Refused("Listen for 1 to 300 seconds.") }
     // Silence is nothing but zeros after the head of the file. Recordings take memory, so old ones go.
-    let script = r#"find "$1" -name 'sound-*.wav' -mmin +60 -delete
+    // Without its target, PipeWire would record what the person hears.
+    let script = r#"pactl list short sinks | cut -f2 | grep -qx t1omarchy || { echo "the silent output of the screen is gone" >&2; exit 1; }
+find "$1" -name 'sound-*.wav' -mmin +60 -delete
 file=$(mktemp "$1/sound-XXXXXX.wav") || exit
-timeout -s INT "$2" pw-record --target t1omarchy -P '{ stream.capture.sink=true }' --format s16 "$file"
+timeout -s INT "$2" pw-record --target t1omarchy -P '{ stream.capture.sink=true node.dont-fallback=true }' --format s16 "$file"
 [[ -s $file ]] || exit 1
 if [[ $(tail -c +4097 "$file" | tr -d '\0' | head -c1 | wc -c) == 0 ]]; then rm "$file"; else echo "$file"; fi"#
     let answer = run(["bash", "-c", script, "listen", folder()?, "$seconds"], screen.environment)?
