@@ -175,8 +175,8 @@ local function refresh()
   hl.dispatch(hl.dsp.submap(mode))
   place_guests()
   if not shown then return end
-  local text = mode == "use" and "Workspace " .. shown .. ": you can use it. Ctrl+Alt+1 to 0 shows another one"
-    or "Workspace " .. shown .. ": its agent is working, so you only watch. 1 to 0 shows another one, Esc leaves"
+  local text = mode == "use" and "Workspace " .. shown .. ": you can use it"
+    or "Workspace " .. shown .. ": its agent is working, so you only watch"
   if notice and notice:is_alive() then notice:dismiss() end
   notice = hl.notification.create({ text = text, timeout = 4000, font_size = 16 })
 end
@@ -210,6 +210,66 @@ local function focus()
   end
 end
 
+-- The person changes workspace here with their own shortcuts, whatever they are. Those act on the desktop,
+-- so while the person is in the screen, the desktop under it is on the workspace with the same number, and
+-- each follows the other. Omarchy gives every monitor ten numbers of its own, so the last digit counts. The
+-- desktop goes back to where it was when the person leaves.
+local inside = false
+
+local FOLLOW = [[
+  local special = hl.get_workspace("special:t1omarchy")
+  t1omarchy = t1omarchy or { listeners = {} }
+  local function focus(id) hl.dispatch(hl.dsp.focus({ workspace = tostring(id) })) end
+  local function tell(code) hl.exec_cmd("hyprctl --instance " .. screen .. " eval '" .. code .. "'") end
+  local function stop()
+    for _, listener in ipairs(t1omarchy.listeners) do listener:remove() end
+    t1omarchy.listeners = {}
+  end
+  local function is_up(monitor) return monitor.active_special_workspace and monitor.active_special_workspace.name == "special:t1omarchy" end
+  local monitor
+  for _, other in ipairs(hl.get_monitors()) do monitor = is_up(other) and other or monitor end
+  if not monitor then
+    stop()
+    monitor = hl.get_active_monitor()
+    t1omarchy.home = monitor.active_workspace.id
+    hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy"))
+  end
+  local name = monitor.name
+  t1omarchy.shown = shown
+  local block = math.floor((t1omarchy.home - 1) / 10) * 10
+  focus(block + shown)
+  if #t1omarchy.listeners == 0 then
+    t1omarchy.listeners = {
+      hl.on("workspace.active", function(workspace)
+        if not workspace or workspace.id < 1 or not workspace.monitor or workspace.monitor.name ~= name then return end
+        local number = (workspace.id - 1) % 10 + 1
+        if number == t1omarchy.shown then return end
+        t1omarchy.shown = number
+        tell(("screen.show(nil, \"%d\")"):format(number))
+      end),
+      hl.on("workspace.special_active", function(_, on)
+        if not on or on.name ~= name or is_up(on) then return end
+        stop()
+        focus(t1omarchy.home)
+        tell("screen.left()")
+      end),
+      -- A shortcut that moves the window in front would take the screen itself along.
+      hl.on("window.move_to_workspace", function(window, workspace)
+        if window and window.initial_class == "aquamarine" and workspace.name ~= "special:t1omarchy" then
+          hl.dispatch(hl.dsp.window.move({ workspace = "special:t1omarchy", follow = false, window = "stableid:" .. window.stable_id }))
+        end
+      end),
+    }
+  end
+  answer(name)
+]]
+
+local monitor = "" -- where the person sees the screen
+
+local function follow()
+  monitor = desktop(GUESTS .. ("local screen, shown = %q, %d\n"):format(os.getenv("HYPRLAND_INSTANCE_SIGNATURE"), shown) .. FOLLOW)
+end
+
 local function show(workspace)
   if shown == workspace then return end
   local window = hl.get_monitor("WAYLAND-1")
@@ -218,7 +278,6 @@ local function show(workspace)
   hl.dispatch(hl.dsp.focus({ workspace = workspace }))
   shown, touched, mode = workspace, -math.huge, nil
   refresh()
-  focus()
 end
 
 local function own(agent, id)
@@ -243,23 +302,63 @@ function screen.release(agent, workspace)
   holders[workspace] = nil
 end
 
--- Shows a workspace in the window of the screen: the one that is named, or one whose agent waits, or the
+-- What the bar of the person shows, as JSON in a file that it watches. The bar starts first, and it cannot
+-- watch a file in a folder that is not there yet.
+local told
+local function tell()
+  local parts = {}
+  for n = 1, count do
+    local workspace = tostring(n)
+    if holder(workspace) or not is_empty(workspace) then
+      parts[#parts + 1] = ('{"number":%d,"works":%s,"asks":%s}'):format(n, tostring(works(workspace) or false), tostring(asked[workspace] and holder(workspace) and true or false))
+    end
+  end
+  local text = ('{"screen":"%s","inside":%s,"monitor":"%s","shown":%s,"workspaces":[%s]}'):format(
+    os.getenv("HYPRLAND_INSTANCE_SIGNATURE"), tostring(inside), monitor, shown or 0, table.concat(parts, ","))
+  if text == told then return end
+  local file = io.open(os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy-bar.json", "w")
+  if not file then return end
+  file:write(text)
+  file:close()
+  told = text
+end
+
+-- Puts the screen in front of the person, with one workspace: the one that is named, or one whose agent waits, or the
 -- one where something happened last.
 function screen.show(_, wanted)
   if wanted and not (tonumber(wanted) and tonumber(wanted) >= 1 and tonumber(wanted) <= count) then
     refuse("The workspaces are 1 to " .. count .. ".")
   end
   show(wanted or next(asked) or last_of_all or "1")
+  inside = true
+  follow()
+  focus()
+  tell()
 end
 
--- After the screen came up, which gives the focus to the window of the screen.
-function screen.focus() focus() end
+-- Takes the screen away. The desktop tells when it is gone, also when the person closed it another way.
+function screen.hide()
+  desktop([[ if hl.get_workspace("special:t1omarchy") then
+    for _, monitor in ipairs(hl.get_monitors()) do
+      local up = monitor.active_special_workspace
+      if up and up.name == "special:t1omarchy" then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
+    end
+  end ]])
+end
+
+function screen.left()
+  inside = false
+  tell()
+end
+
+function screen.is_shown() answer(tostring(inside)) end
 
 function screen.ask(agent)
   local workspace = holder(last[agent] or "") == agent and last[agent] or first_of(agent)
   if not workspace then refuse("You have no workspace to show. Open something first.") end
   asked[workspace] = true
   refresh()
+  tell()
   answer(workspace)
 end
 
@@ -469,19 +568,9 @@ hl.on("monitor.removed", function(monitor)
   if monitor and monitor.name:match("^WAYLAND") then soon() end
 end)
 
-local function leave()
-  hl.exec_cmd("hyprctl --instance \"$T1OMARCHY_DESKTOP\" dispatch 'hl.dsp.workspace.toggle_special(\"t1omarchy\")'")
-end
-
 for _, name in ipairs({ "watch", "use" }) do
   hl.define_submap(name, function()
-    for n = 1, count do
-      local digit, workspace = tostring(n % 10), tostring(n)
-      hl.bind("CTRL + ALT + " .. digit, function() show(workspace) end, { device = KEYBOARD })
-      if name == "watch" then hl.bind(digit, function() show(workspace) end, { device = KEYBOARD }) end
-    end
     if name == "watch" then
-      hl.bind("Escape", leave, { device = KEYBOARD })
       hl.bind("catchall", hl.dsp.no_op(), { device = KEYBOARD })
     else
       local function touch() touched = os.time() end
@@ -490,7 +579,10 @@ for _, name in ipairs({ "watch", "use" }) do
     end
   end)
 end
-hl.timer(refresh, { type = "repeat", timeout = 1000 })
+hl.timer(function()
+  refresh()
+  tell()
+end, { type = "repeat", timeout = 1000 })
 
 -- Ten minutes after the last agent ended, the screen ends too.
 local minutes = 0

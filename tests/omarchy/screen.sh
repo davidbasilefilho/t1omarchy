@@ -125,6 +125,39 @@ sleep 1
 END
 vm 'cd ~/agent && ln -sf /bin/bash codex && ./claude browses' || fail "an agent could not use the person's browser, or disturbed the person"
 
+echo "== the person moves in the screen with their own shortcuts, and the bar follows"
+on_bar() { vm 'jq -c ".bar.layout | [.[][].id]" ~/.config/omarchy/shell.json'; }
+vm './t1omarchy setup interactive --add bar-button --no-snapshot >/dev/null'
+expect interactive ready bar-button
+[[ $(on_bar) == *'"t1omarchy.workspaces"'* && $(on_bar) != *'"omarchy.workspaces"'* ]] || fail "the bar has not changed: $(on_bar)"
+# Omarchy's own numbers answer this, and they are inside the button's widget now.
+vm 'sleep 1; omarchy-shell omarchy.workspaces refresh' || fail "the widget of the bar did not load"
+vm "cat >~/agent/walks" <<'END'
+export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
+screen() { ~/t1omarchy screen "$@"; }
+under() { hyprctl -j monitors | jq -r '.[0].activeWorkspace.name'; }
+bar() { sleep 0.5; jq -r "$1" "$XDG_RUNTIME_DIR/t1omarchy-bar.json"; }
+# A key goes through the shortcuts here, not to a window. This keyboard has its keys in other places.
+export WAYLAND_DISPLAY=$(hyprctl instances -j | jq -r --arg it "$HYPRLAND_INSTANCE_SIGNATURE" '.[] | select(.instance == $it) | .wl_socket')
+hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
+  hl.bind("ALT + 3", hl.dsp.focus({ workspace = "3" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
+set -ex
+home=$(under)
+screen open foot >/dev/null
+screen show
+[[ $(bar .inside) == true ]]
+wtype -M alt -k 3 -m alt
+[[ $(bar .shown) == 3 ]]
+wtype -M alt -k n -m alt
+[[ $(bar .shown) == 4 ]]
+# What the button does.
+hyprctl --instance "$(bar .screen)" eval 'screen.hide()'
+[[ $(bar .inside) == false && $(under) == "$home" ]]
+END
+vm 'cd ~/agent && ./claude walks' || fail "the shortcuts of the person did not move them in the screen"
+vm ./t1omarchy undo
+[[ $(on_bar) == *'"omarchy.workspaces"'* && $(on_bar) != *t1omarchy* ]] || fail "undo left the bar changed: $(on_bar)"
+
 echo "== the workspace of an agent is free when the agent ends"
 vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true

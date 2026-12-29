@@ -1,0 +1,187 @@
+namespace requirements
+
+/// The files of the plugin for the bar of Omarchy, by name. It takes the place of Omarchy's own workspace
+/// numbers, which it shows unchanged until the person enters the screen of the agents.
+priv fn bar_files() -> Vec<(str, str)> {
+    [
+        ("manifest.json", bar_manifest()),
+        ("i18n/en.json", r#"{ "enter": "Enter the screen of the agents", "leave": "Leave", "leaveHint": "Go back to your own workspaces", "waits": "An agent waits for you. Click to go there", "empty": "No agent uses the screen now" }"#),
+        ("i18n/pt-BR.json", r#"{ "enter": "Entrar na tela dos agentes", "leave": "Sair", "leaveHint": "Voltar aos seus workspaces", "waits": "Um agente espera por você. Clique para ir até lá", "empty": "Nenhum agente está usando a tela agora" }"#),
+        ("Workspaces.qml", bar_widget()),
+    ]
+}
+
+/// `action` is `check`, `run` or `undo`. The check compares the files, so that setup also updates them.
+priv fn bar_button(action: str) -> str {
+    let script = r#"plugin=t1omarchy.workspaces
+folder="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$plugin"
+"#
+    if action == "undo" {
+        return "$script${r#"omarchy-plugin-disable "$plugin" && rm -rf "$folder" && omarchy-shell shell rescanPlugins >/dev/null"#}"
+    }
+    if action == "run" { script.push("mkdir -p \"$$folder/i18n\"\n") }
+    for (name, text) in bar_files() {
+        let command = if action == "run" { "cat >\"$$folder/$name\"" } else { "cmp -s - \"$$folder/$name\"" }
+        script.push("$command <<'END' || exit 1\n$text\nEND\n")
+    }
+    if action == "run" {
+        script.push(r#"omarchy-shell shell rescanPlugins >/dev/null
+for _ in {1..40}; do
+  omarchy-plugin-list --json | jq -e --arg id "$plugin" 'any(.[]; .id == $id)' >/dev/null && break
+  sleep 0.05
+done
+omarchy-plugin-enable "$plugin"
+"#)
+    }
+    script
+}
+
+priv fn bar_manifest() -> str {
+    r#"{
+  "schemaVersion": 1,
+  "id": "t1omarchy.workspaces",
+  "name": "Workspaces with the screen of the agents",
+  "version": "1.0.0",
+  "author": "t1omarchy",
+  "description": "Workspace numbers, and a button for the screen of the agents",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Workspaces.qml" },
+  "barWidget": {
+    "displayName": "Workspaces with the screen of the agents",
+    "description": "Workspace numbers, and a button for the screen of the agents",
+    "category": "Compositor",
+    "allowMultiple": false
+  },
+  "omarchy": { "clonedFrom": "omarchy.workspaces" }
+}"#
+}
+
+priv fn bar_widget() -> str {
+    r#"import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+BarWidget {
+  id: root
+  moduleName: "t1omarchy.workspaces"
+
+  // What `t1omarchy screen` writes for the bar, and nothing while the screen does not run.
+  readonly property var nobody: ({ screen: "", inside: false, shown: 0, monitor: "", workspaces: [] })
+  property var agents: nobody
+
+  function read(text) {
+    try {
+      var said = JSON.parse(text)
+      if (/^[0-9a-f_]+$/.test(said.screen) && Array.isArray(said.workspaces)) return said
+    } catch (error) {}
+    return root.nobody
+  }
+
+  readonly property bool running: agents.screen !== ""
+  readonly property bool inside: agents.inside === true
+  readonly property bool waits: agents.workspaces.some(function(workspace) { return workspace.asks === true })
+
+  // Another monitor keeps showing its own workspaces.
+  readonly property var monitor: {
+    var window = root.QsWindow.window
+    return window && window.screen ? Hyprland.monitorFor(window.screen) : null
+  }
+  readonly property bool insideHere: inside && (monitor === null || monitor.name === agents.monitor)
+
+  // The first five, as Omarchy shows them, and any other that is in use.
+  readonly property var numbers: {
+    var found = [1, 2, 3, 4, 5, Number(agents.shown)]
+    agents.workspaces.forEach(function(workspace) { found.push(Number(workspace.number)) })
+    return found.filter(function(number, index) { return number > 0 && found.indexOf(number) === index })
+      .sort(function(left, right) { return left - right })
+  }
+
+  function tell(code) {
+    root.bar.run("hyprctl --instance " + root.agents.screen + " eval " + Util.shellQuote(code) + " >/dev/null")
+  }
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  FileView {
+    id: file
+    path: Quickshell.env("XDG_RUNTIME_DIR") + "/t1omarchy-bar.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.agents = root.read(text())
+    onLoadFailed: root.agents = root.nobody
+  }
+
+  implicitWidth: grid.implicitWidth
+  implicitHeight: grid.implicitHeight
+
+  GridLayout {
+    id: grid
+    anchors.fill: parent
+    columns: root.vertical ? 1 : 12
+    columnSpacing: root.vertical ? 0 : Style.space(1)
+    rowSpacing: root.vertical ? Style.space(2) : 0
+
+    // Omarchy's own numbers, so that they stay as every update makes them.
+    Loader {
+      source: Quickshell.shellPath("plugins/bar/widgets/Workspaces.qml")
+      visible: !root.insideHere
+      Layout.fillHeight: !root.vertical
+      onLoaded: {
+        item.bar = Qt.binding(function() { return root.bar })
+        item.settings = Qt.binding(function() { return root.settings })
+      }
+    }
+
+    Repeater {
+      model: root.insideHere ? root.numbers : []
+
+      WidgetButton {
+        required property int modelData
+        readonly property var workspace: root.agents.workspaces.find(function(other) { return other.number === modelData })
+        readonly property bool shown: root.agents.shown === modelData
+
+        bar: root.bar
+        text: shown ? "󱓻" : String(modelData % 10)
+        active: workspace !== undefined && workspace.asks === true
+        opacity: workspace !== undefined || shown ? 1 : 0.5
+        horizontalMargin: 6
+        verticalPadding: 6
+        fixedWidth: root.vertical ? root.barSize : Style.space(20)
+        fixedHeight: root.barSize
+        onPressed: root.tell("screen.show(nil, \"" + modelData + "\")")
+      }
+    }
+
+    WidgetButton {
+      id: button
+      bar: root.bar
+      text: root.inside ? (root.vertical ? "󰿅" : "󰿅 " + strings.t("leave")) : "󱎴"
+      foreground: root.inside ? Commons.Color.background : (root.bar ? root.bar.barForeground : Commons.Color.foreground)
+      active: root.waits && !root.inside
+      dimmed: !root.running
+      fixedHeight: root.barSize
+      tooltipText: strings.t(root.inside ? "leaveHint" : root.waits ? "waits" : root.running ? "enter" : "empty")
+      onPressed: {
+        if (root.running) root.tell(root.inside ? "screen.hide()" : "screen.show()")
+      }
+
+      // Filled while the person is on the screen of the agents, so that they remember to go back.
+      Rectangle {
+        z: -1
+        anchors.centerIn: parent
+        width: parent.width - Style.space(2)
+        height: Math.min(parent.height, Style.space(20))
+        radius: Math.max(Style.cornerRadius, Style.space(4))
+        color: Commons.Color.accent
+        visible: root.inside
+      }
+    }
+  }
+}"#
+}

@@ -113,6 +113,8 @@ Agents get a virtual screen beside the person's own, and each agent that uses it
 
 **The person can look at any time.** The screen opens like another workspace. While an agent works in its workspace, the person only watches. When the agent stops, or pauses to ask for something, such as a sign-in, the person can use it. The notification of an agent that asks opens its workspace, with the focus in the window where it stopped. An agent counts as stopped 20 seconds after its last action. While the person types or clicks there, and for 10 seconds after, the agent is told to wait. The keys and the mouse of the person are held back inside the screen, so what agents type is not affected.
 
+**A button in the bar leads there and back.** It stands right of the workspace numbers. While the person is in the screen, the numbers of the bar are its workspaces, and the button is filled and says how to leave. It turns to the color for warnings when an agent waits for the person. The person changes workspace with the shortcuts that they already have, whatever those are: a shortcut changes the workspace of the desktop under the screen, and the screen follows to the same number. Nothing here knows a key by name. When the person leaves, the desktop is again where it was. The button is an Omarchy plugin that takes the place of Omarchy's workspace numbers and shows them unchanged the rest of the time, and `undo` brings Omarchy's back.
+
 It works with every app and every agent, through commands. t1omarchy brings no MCP server, and Omarchy has none for this either. The person installs no browser extension.
 
 Neither project has all of it:
