@@ -1,0 +1,66 @@
+namespace requirements
+
+/// Teaches agents to use their screen, and takes away the instructions of Omarchy for the same work, whose
+/// commands stay. Every agent reads its skills from a folder of its own. Omarchy links its skills into each of
+/// them again with some updates, but leaves a link of someone else by the same name alone, so a link to an
+/// empty folder keeps each of the two away. `action` is `check`, `run` or `undo`.
+priv fn screen_skill(action: str) -> str {
+    r#"skills="${XDG_DATA_HOME:-${HOME:?}/.local/share}/t1omarchy/skills"
+skill="$skills/t1omarchy-screen" nothing="$skills/none"
+# The folders of omarchy-agent-skills-link.
+folders=(~/.agents/skills ~/.claude/skills ~/.codex/skills ~/.pi/agent/skills ~/.gemini/config/skills ~/.hermes/skills)
+for profile in ~/.hermes/profiles/*/; do [[ ! -d $profile ]] || folders+=("${profile}skills"); done
+# replace <from> <to>: the two skills of Omarchy, wherever they are linked.
+replace() {
+  for link in "${folders[@]/%//omarchy-computer}" "${folders[@]/%//omarchy-browser}"; do
+    [[ $(readlink "$link") != $1 ]] || ln -sfn "$2${3:+/${link##*/}}" "$link" || exit 1
+  done
+}
+case @ACTION@ in
+  check)
+    cmp -s - "$skill/SKILL.md" <<'END' || exit 1
+@SKILL@
+END
+    for folder in "${folders[@]}"; do
+      [[ $(readlink "$folder/t1omarchy-screen") == "$skill" ]] || exit 1
+      [[ $(readlink "$folder"/omarchy-{computer,browser}) != */default/agents/skills/* ]] || exit 1
+    done
+    ;;
+  run)
+    mkdir -p "$skill" "$nothing" "${folders[@]}" && cat >"$skill/SKILL.md" <<'END' || exit 1
+@SKILL@
+END
+    for folder in "${folders[@]}"; do ln -sfn "$skill" "$folder/t1omarchy-screen" || exit 1; done
+    replace '*/default/agents/skills/*' "$nothing"
+    ;;
+  undo)
+    replace "$nothing" "$OMARCHY_PATH/default/agents/skills" each
+    for folder in "${folders[@]}"; do
+      [[ $(readlink "$folder/t1omarchy-screen") != "$skill" ]] || rm "${folder:?}/t1omarchy-screen"
+    done
+    rm -f "${skill:?}/SKILL.md"
+    ;;
+esac"#.replace("@SKILL@", skill().trim()).replace("@ACTION@", action)
+}
+
+/// Tells every agent that `sudo` works, in the file that Omarchy links into each of them.
+priv fn sudo_note(action: str) -> str {
+    let remove = r"sed -i --follow-symlinks '/^<!-- t1omarchy: sudo -->$/,/^<!-- end of t1omarchy: sudo -->$/d' ~/.agents/AGENTS.md"
+    match action {
+        "check" => r"grep -qsx '<!-- t1omarchy: sudo -->' ~/.agents/AGENTS.md",
+        "undo" => "if [[ -f ~/.agents/AGENTS.md ]]; then $remove; fi",
+        _ => r#"mkdir -p ~/.agents && touch ~/.agents/AGENTS.md && @REMOVE@ &&
+  { [[ -z $(tail -c1 ~/.agents/AGENTS.md) ]] || echo >>~/.agents/AGENTS.md; } && cat >>~/.agents/AGENTS.md <<'END'
+<!-- t1omarchy: sudo -->
+
+## Sudo
+
+On this machine, `t1omarchy` sets up `sudo` so that it recognizes a coding agent among the processes that started it and runs without a password, including with `sudo -n`. When a task needs `sudo`, run it directly instead of asking the owner to run the command. The owner's own terminals and other programs still need the password, and commands started outside the agent—such as `systemd-run`, `cron`, a service, or a detached multiplexer server—do not count as the agent and are refused. Never ask for, look for, or type the password; if `sudo` asks for one, this setup is off (`t1omarchy check` shows it on the line `Agents use sudo without the password`), so say so and do not work around it. Because `sudo` can change the whole system, still ask the owner before doing anything that cannot be undone.
+<!-- end of t1omarchy: sudo -->
+END"#.replace("@REMOVE@", remove),
+    }
+}
+
+priv fn skill() -> str {
+    r#"@@TEXT@@"#
+}
