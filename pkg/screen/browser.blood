@@ -36,7 +36,7 @@ priv fn default_browser() -> Browser needs { std.sys.Env, std.sys.Fs, std.sys.Pr
 
 /// Opens a window of the person's own browser for the agent, with the person's sign-ins. The person's other
 /// windows stay as they are, and the new one is on no workspace that they see.
-pub fn Screen.open_browser(screen: Screen, address: str, workspace: Option<str>) -> Window needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
+pub fn Screen.open_browser(screen: Screen, address: str, workspace: Option<str>) -> Window needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { Error } {
     if address.starts_with("-") { fail .Refused("'$address' is not an address.") }
     let browser = default_browser()?
     if screen.expect(browser, workspace)? == "closed" {
@@ -56,7 +56,7 @@ pub fn Screen.open_browser(screen: Screen, address: str, workspace: Option<str>)
     fail .Failed("No new window of the person's browser came up in ten seconds.")
 }
 
-priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) -> str needs { std.sys.Clock, std.sys.Process } fails { Error } {
+priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) -> str needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } {
     // Another agent may open one at the moment, which takes 10 seconds at most.
     for _ in 0..120 {
         let state = ask(screen, "expect", [workspace.clone(), .Some(browser.class.clone())])?
@@ -68,7 +68,7 @@ priv fn Screen.expect(screen: Screen, browser: Browser, workspace: Option<str>) 
 
 /// Starts the browser as the person would, on an empty workspace and without the focus. A browser brings
 /// back the windows of last time when it starts, and those belong to the person.
-priv fn Screen.start_browser(screen: Screen, browser: Browser) needs { std.sys.Clock, std.sys.Env, std.sys.Process } fails { Error } {
+priv fn Screen.start_browser(screen: Screen, browser: Browser) needs { std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { Error } {
     // Before it starts, because a program looks for it only once.
     let _ = run(["busctl", "--user", "set-property", "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true"], desktop_environment(screen)?)?
     launch(browser.command, r#"{ workspace = "empty silent", no_initial_focus = true }"#)?

@@ -39,7 +39,7 @@ vm 'mkdir -p ~/.t3/userdata && echo "{\"pid\":$$}" >~/.t3/userdata/server-runtim
   fail "the service was set up beside the window of T3 Code"
 expect interactive missing t3-code
 vm ./t1omarchy setup interactive --add temporary-files,claude-code,agent-sudo,t3-code,screen-skill
-vm curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:3773/ || fail "T3 Code does not answer"
+vm curl -fsS --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:3773/ || fail "T3 Code does not answer"
 expect_agent_sudo yes
 expect interactive ready agent-sudo claude-code codex linger t3-code screen-skill
 vm 'grep -q "^## Sudo" ~/.agents/AGENTS.md && grep -q "^name: t1omarchy-screen" ~/.claude/skills/t1omarchy-screen/SKILL.md' || fail "the agents have no instructions"
