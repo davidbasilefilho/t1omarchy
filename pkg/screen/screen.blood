@@ -65,19 +65,14 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     write(home, "bin/foot", foot())?
     write(home, "bin/ghostty", ghostty())?
     write(home, "bin/xdg-open", xdg_open())?
-    let host = std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE") ?? ""
-    let where: Vec<str> = if host.is_empty() { ["hyprctl", "--instance", "0"] } else { ["hyprctl"] }
     // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
     // keeps the memory of all apps from filling the machine, and at the end takes along what they left.
-    let inside = "dbus-run-session -- Hyprland --config $home/screen.lua; systemctl --user stop t1omarchy-screen.scope"
+    let inside = "T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; systemctl --user stop t1omarchy-screen.scope"
     let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=75% env --unset=NOTIFY_SOCKET sh -c '$inside'"
     let rule = r#"{ workspace = "special:t1omarchy silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true }"#
-    where.push("dispatch")
-    where.push("hl.dsp.exec_cmd([==[$screen]==], $rule)")
     // More than once, because the unit of a screen that just ended may still be there.
     for _ in 0..5 {
-        let answer = run("env", where, [])?
-        if answer.status != .Code(0) { fail .Failed("The desktop did not start the screen: ${answer.stdout.trim()}") }
+        let _ = desktop("dispatch", "hl.dsp.exec_cmd([==[$screen]==], $rule)")?
         for _ in 0..30 {
             if find()? is .Some(running) { return running }
             std.time.sleep(std.time.millis(100))
@@ -85,6 +80,39 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     }
     fail .Failed("The screen did not start in 15 seconds.")
 }
+
+/// Gives a command to the desktop of the person, which holds the window of the screen.
+priv fn desktop(command: str, argument: str) -> str needs { std.sys.Env, std.sys.Process } fails { Error } {
+    let words: Vec<str> = if std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE").is_some() { [] } else { ["--instance", "0"] }
+    words.append_move([command.clone(), argument.clone()])
+    let answer = run("hyprctl", words, [])?
+    if answer.status != .Code(0) { fail .Failed("The desktop said no: ${answer.stdout.trim()}") }
+    answer.stdout
+}
+
+/// Whether the person has the screen in front of them.
+pub fn is_shown() -> bool needs { std.sys.Env, std.sys.Process } fails { Error } {
+    desktop("-j", "monitors")?.contains(r#""name": "special:t1omarchy""#)
+}
+
+/// Puts the screen in front of the person, with a workspace that they see but cannot disturb while its
+/// agent works. Without `workspace` it is one that waits for the person, or where something happened last.
+pub fn Screen.show(screen: Screen, workspace: Option<str>) needs { std.sys.Env, std.sys.Process } fails { Error } {
+    let _ = screen.ask("show", [workspace.clone()])?
+    if !is_shown()? { toggle()? }
+}
+
+/// Takes the screen away from the person. The agents go on.
+pub fn hide() needs { std.sys.Env, std.sys.Process } fails { Error } {
+    if is_shown()? { toggle()? }
+}
+
+priv fn toggle() needs { std.sys.Env, std.sys.Process } fails { Error } {
+    let _ = desktop("dispatch", r#"hl.dsp.workspace.toggle_special("t1omarchy")"#)?
+}
+
+/// Lets the person use the workspace where the agent was last, until the agent goes on, and gives its number.
+pub fn Screen.wait_for_person(screen: Screen) -> str needs { std.sys.Process } fails { Error } { screen.ask("ask", [])? }
 
 priv fn write(home: str, name: str, text: str) needs { std.sys.Fs } fails { Error } {
     let path = std.path.join(home, name)
@@ -194,7 +222,7 @@ priv fn times(text: str, part: str) -> u64 { text.split(part).len() - 1 }
 
 /// What the window shows as text, and `.None` when it tells nobody.
 priv fn Screen.text_of(screen: Screen, window: str) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
-    let target = screen.target(window)?
+    let target = screen.target(window, .None)?
     if target.silent { return .None }
     if screen.terminal_text(window, target)? is .Some(text) { return .Some(text.clone()) }
     let answer = screen.look(target, .Read, [])?
@@ -227,8 +255,8 @@ priv fn Screen.terminal_text(screen: Screen, window: str, target: Target) -> Opt
 /// How Omarchy and the machine know a window.
 priv struct Target { address: str, process: str, silent: bool }
 
-priv fn Screen.target(screen: Screen, window: str) -> Target needs { std.sys.Process } fails { Error } {
-    let parts = screen.ask("target", [.Some(window.clone())])?.split("\t")
+priv fn Screen.target(screen: Screen, window: str, acts: Option<str>) -> Target needs { std.sys.Process } fails { Error } {
+    let parts = screen.ask("target", [.Some(window.clone()), acts.clone()])?.split("\t")
     if parts.len() != 3 { fail .Failed("The screen did not describe window $window.") }
     Target { address: parts[0].clone(), process: parts[1].clone(), silent: parts[2] == "silent" }
 }
@@ -270,7 +298,7 @@ priv fn Verb.name(verb: Verb) -> str {
 /// Works a window of the agent by names, and gives what Omarchy's command printed.
 pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
     if (options.any { option => option.starts_with("--window") }) { fail .Refused("The window is the one before '${verb.name()}'.") }
-    let target = screen.target(window)?
+    let target = screen.target(window, if verb == .Press { .Some("acts") } else { .None })?
     if verb == .Read && screen.terminal_text(window, target)? is .Some(text) { return text.clone() }
     let answer = screen.look(target, verb, options)?
     if answer.status == .Code(0) { return answer.stdout }
