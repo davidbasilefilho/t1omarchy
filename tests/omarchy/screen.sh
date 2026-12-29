@@ -81,6 +81,43 @@ sleep 0.5
 END
 vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or could not help it"
 
+echo "== an agent works in the person's own browser, which stays where it is"
+vm './t1omarchy setup interactive --add own-browser --no-snapshot >/dev/null'
+vm "cat >~/agent/page.html" <<'END'
+<!doctype html><meta charset=utf-8><title>Form</title>
+<label>City <input oninput="document.title = 'Form for ' + value"></label> <label>Code <input type=password></label>
+END
+vm "cat >~/agent/browses" <<'END'
+export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
+screen() { ~/t1omarchy screen "$@"; }
+where() { hyprctl -j clients | jq -r '.[] | select(.title | startswith("Form")) | .workspace.name'; }
+set -ex
+window=$(screen browser "file://$HOME/agent/page.html" | cut -d' ' -f2)
+[[ $(where) == special:t1omarchy-apart ]]
+screen use "$window" press City --text "São José" | grep '"City" = "São José"'
+screen use "$window" press City
+screen type "$window" " II" | grep "is in the window"
+! screen use "$window" press Code --text secret
+[[ $(hyprctl -j activewindow | jq -r .class) == person ]]
+screen show
+[[ $(where) == special:t1omarchy ]]
+screen hide
+# The person comes to help, with the browser in front, and the agent waits meanwhile.
+screen ask "Write the city" >/dev/null
+screen show
+[[ $(hyprctl -j activewindow | jq -r .title) == Form* ]]
+! screen type "$window" wrong
+screen hide
+# The window belongs to the workspace, so another agent cannot use it.
+other=$(~/agent/codex -c "~/t1omarchy screen type $window wrong; true" 2>&1)
+[[ $other == *"not on a workspace of yours"* ]]
+screen close "$window"
+sleep 1
+[[ -z $(where) ]]
+[[ $(hyprctl -j clients | jq '[.[] | select(.class | test("chrom"))] | length') == 1 ]]
+END
+vm 'cd ~/agent && ln -sf /bin/bash codex && ./claude browses' || fail "an agent could not use the person's browser, or disturbed the person"
+
 echo "== the workspace of an agent is free when the agent ends"
 vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true

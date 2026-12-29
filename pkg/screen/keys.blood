@@ -27,21 +27,51 @@ priv fn stroke_of(character: str) -> Option<str> {
     .None
 }
 
-/// The keys that write `text`. The keyboard has no key for a letter with an accent.
-pub fn strokes(text: str) -> str fails { Error } {
-    let keys = ""
+priv fn characters(text: str) -> Vec<str> {
+    let found: Vec<str> = []
     let at: u64 = 0
     while at < text.len() {
         let end = at + 1
         while !text.is_char_boundary(end) { end += 1 }
-        let character = text[at..end]
-        let .Some(key) = stroke_of(character) else {
-            fail .Refused("The keyboard has no key for '$character'. Fill the field by name with `use <window> press <field> --text`.")
-        }
-        keys.push(key)
+        found.push(text[at..end].clone())
         at = end
     }
-    keys
+    found
+}
+
+/// The keys of a US keyboard that write `text`, and `.None` when it lacks a letter.
+priv fn strokes(text: str) -> Option<str> {
+    let keys = ""
+    for character in characters(text) {
+        let .Some(key) = stroke_of(character) else { return .None }
+        keys.push(key)
+    }
+    .Some(keys)
+}
+
+/// A part of a text and the keys that write it on the keyboard that `wtype` makes for that part.
+@derive(Eq, Show)
+priv struct Part { text: str, keys: str }
+
+/// `wtype` numbers the letters from 9 on, in the order in which each comes up first. A keyboard has room
+/// for about 240 of them, and a part ends well before that.
+priv fn parts(text: str) -> Vec<Part> {
+    let found: Vec<Part> = []
+    let letters: Vec<str> = []
+    let part = Part { text: "", keys: "" }
+    for character in characters(text) {
+        if letters.len() == 200 || part.text.len() >= 1000 {
+            found.push(std.mem.replace(mut part, Part { text: "", keys: "" }))
+            letters.clear()
+        }
+        if !letters.contains(character) { letters.push(character.clone()) }
+        let place: u64 = 0
+        while letters[place] != character { place += 1 }
+        part.text.push(character)
+        part.keys.push(stroke("", "code:${place + 9}"))
+    }
+    if !part.text.is_empty() { found.push(move part) }
+    found
 }
 
 /// The keys of a shortcut, such as `ctrl+shift+t` or `Return`.

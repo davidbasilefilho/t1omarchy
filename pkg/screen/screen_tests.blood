@@ -1,9 +1,20 @@
 namespace screen
 
-test "text becomes the keys of a US keyboard, and a letter that it lacks is refused" {
-    assert strokes("aZ 1!\n")? == ":a;SHIFT:z;:space;:1;SHIFT:1;:Return;"
-    let refused = try { let _ = strokes("ação")?; false } catch { Error.Refused(_) => true, Error.Failed(_) => false }
-    assert refused
+test "text becomes the keys of a US keyboard, unless a letter is not on it" {
+    assert strokes("aZ 1!\n") == .Some(":a;SHIFT:z;:space;:1;SHIFT:1;:Return;")
+    assert strokes("ação") == .None
+}
+
+test "any text becomes the keys of a keyboard that has only its letters" {
+    assert parts("ação a") == [Part { text: "ação a", keys: ":code:9;:code:10;:code:11;:code:12;:code:13;:code:9;" }]
+    let long = parts("é".repeat(1200))
+    assert [part.keys.split(";").len() - 1 for part in long] == [500, 500, 200]
+}
+
+test "the entry of a browser tells how it starts and what its windows are called" {
+    let entry = "[Desktop Entry]\nExec=/usr/bin/flatpak run --file-forwarding org.x @@u %U @@\n[Desktop Action new]\nExec=x --incognito\n"
+    assert read_entry("org.x.desktop", entry) == .Some(Browser { command: "/usr/bin/flatpak run --file-forwarding org.x", class: "org.x" })
+    assert read_entry("a.desktop", "Exec=a\nStartupWMClass=A-a") == .Some(Browser { command: "a", class: "A-a" })
 }
 
 test "a shortcut cannot carry a command into the screen" {

@@ -111,7 +111,7 @@ This stops programs that only try whether `sudo` is open, and it keeps the passw
 
 Agents get a virtual screen beside the person's own, and each agent that uses it gets a workspace there. An agent works in any app without the person being on the same workspace or window, and without moving their mouse, using their keyboard or taking their focus. This replaces the way Omarchy lets agents use the computer today.
 
-**The person can look at any time.** The screen opens like another workspace. While an agent works in its workspace, the person only watches. When the agent stops, or pauses to ask for something, such as a sign-in, the person can use it. An agent counts as stopped 20 seconds after its last action. While the person types or clicks there, and for 10 seconds after, the agent is told to wait. The keys and the mouse of the person are held back inside the screen, so what agents type is not affected.
+**The person can look at any time.** The screen opens like another workspace. While an agent works in its workspace, the person only watches. When the agent stops, or pauses to ask for something, such as a sign-in, the person can use it. The notification of an agent that asks opens its workspace, with the focus in the window where it stopped. An agent counts as stopped 20 seconds after its last action. While the person types or clicks there, and for 10 seconds after, the agent is told to wait. The keys and the mouse of the person are held back inside the screen, so what agents type is not affected.
 
 It works with every app and every agent, through commands. t1omarchy brings no MCP server, and Omarchy has none for this either. The person installs no browser extension.
 
@@ -138,9 +138,9 @@ Neither project has all of it:
 
 **No service of our own at first.** Something has to decide alone who holds a workspace, and the screen's Hyprland already is that: it is one program, it runs one command at a time, and it keeps values between commands. So the commands of agents talk to it, and nothing else has to run, be updated or be repaired. A service comes only if a trial shows that commands alone are too slow or learn of changes too late, and the commands stay the same then. Neither way stops an agent that means harm, because it runs as the same user and can talk to Hyprland itself.
 
-**The apps of the person.** On a computer that a person uses, agents use the person's own browser with the person's own profile, not a copy, so its sign-ins and its password manager are there. A browser keeps all windows of a profile in one program, which belongs to the screen where it started. So an agent gets a new window of the browser that is already open, on a workspace that is not shown, and works there by name, because the pointer on that screen is the person's. Two things have to be tried: how much of a page can be used that way, and how this window appears in the workspace of the agent. Other apps that are closed can start on the agents' screen with the same files and sign-ins.
+**The apps of the person.** On a computer that a person uses, agents use the person's own browser with the person's own profile, not a copy, so its sign-ins and its password manager are there. A browser keeps all windows of a profile in one program, which belongs to the screen where it started. So `t1omarchy screen browser` gives an agent a new window of the browser that is already open, on a hidden workspace of the desktop. The window belongs to a workspace of the agent all the same, with the same claims, and comes up beside the screen when the person looks at that workspace. The agent works there by name and with keys, never with the pointer, which is the person's. A browser that is closed is started first as the person would start it, on an empty workspace, so that the windows of last time come back to the person and not to the agent. Other apps that are closed can start on the agents' screen with the same files and sign-ins.
 
-Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. In the trial below, turning accessibility on before the browser opened was not enough. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
+Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. In the trial below, turning accessibility on before the browser opened was not enough. `t1omarchy setup interactive --add own-browser` puts the option into the settings of the default browser. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
 
 An agent in these apps acts as the person. That is why it is offered and never turned on by itself.
 
@@ -198,7 +198,15 @@ Each agent was in its own workspace and its own browser. What they share is the 
 
 **Keys can go to one window instead.** Hyprland can send a key to a window without giving it the focus (`send_key_state`). Two agents typed 121 keys each at the same time in two terminals, in under a second, and nothing was lost or moved. So this is how the screen types, and nobody waits for a turn. Still to be tried are fields of a page, accents and the pointer. Filling a field through accessibility, without any key, is not possible in Helium. A press also has to check that it worked and try again, and the names of the controls are in the language of the person, so nothing of ours may look for an English one.
 
-**The person's own browser works.** On the same computer, Helium was opened again with `--force-renderer-accessibility`. A new window of it, with the person's profile, opened on a hidden workspace of their desktop, and its list and buttons were used by name there while the person stayed where they were. What failed is the search for the window: Omarchy's commands find it by its title, and lose it when the title changes and the browser has a second window. Ours have to remember the window itself.
+**The person's own browser works.** On the same computer, Helium was opened again with `--force-renderer-accessibility`. A new window of it, with the person's profile, opened on a hidden workspace of their desktop, and its list and buttons were used by name there while the person stayed where they were. What failed is the search for the window: Omarchy's commands find it by its title, and lose it when the title changes and the browser has a second window.
+
+`t1omarchy screen` does this now, tried on a desktop that nobody saw and with a test profile. A hidden window tells its new title late, so the commands wait for it. Three limits are known:
+
+- Two windows of the browser with the same title cannot be told apart by name. The agent is told to go to another page.
+- A window that a page opens by itself, as some sign-ins do, comes up on the person's workspace and not on the agent's.
+- Each key that an agent sends to this window takes the focus from the person's window for an instant and gives it back. No key of the person gets lost, but an app that acts on losing the focus notices.
+
+**Any letter, without the focus.** `wtype`, which Omarchy brings, makes a keyboard with exactly the letters of a text. It would type to the window in front, so here it only holds the keyboard while Hyprland sends its keys to the window of the agent. A sentence with accents, Japanese and an emoji arrived whole in a hidden window in 5 ms, and the keyboard layout of the person does not matter.
 
 **Many commands from several agents at once.** On the same computer, three and then six programs played the agents on one screen for 25 seconds each, in two ways of typing. Without a pause, they typed lines with capitals, claimed and gave up workspaces that others wanted too, moved, opened and closed windows, and tried to enter workspaces of others. One was killed in each run. This is far more than real agents do, which think between commands.
 
@@ -212,14 +220,13 @@ Each agent was in its own workspace and its own browser. What they share is the 
 | A line of 40 letters                    | 1 ms when sent as one command, 5 to 7 ms with a command for each key    |
 | The screen itself, with six agents      | About 200 MiB, and half a core with a line as one command               |
 | Three windows of one browser, typing    | All text whole in the page's fields                                     |
-| Letters with accents                    | Not on a US keyboard layout: Hyprland does not find the key             |
+| Letters with accents                    | Not on a US keyboard layout, which is solved since then, see above      |
 | The window the person was in            | Never changed                                                           |
 
-It showed three things that the screen has to do:
+It showed two things that the screen has to do:
 
 - **Know a window by its `stableId`, not by its address.** Hyprland gives the address of a closed window to the next one: 40 windows opened one after another had one address. An agent that remembers an address could type into the window of another one.
 - **Check that the text arrived.** Both lost lines were typed about 20 ms before their window was closed. So `type` looks for the text in the window before it answers, and tells the agent when the window does not show it. Terminals tell accessibility nothing, but foot and Ghostty can write their text to a file, and the screen starts them so that they do. This takes about 0.04 seconds in a terminal and 0.07 in Helium. An app knows nothing of the agent and confirms nothing itself, so looking is enough and a further step would add nothing.
-- **Fill in text with accents by name.** Keys are for the rest.
 
 The claims were files that the system unlocks when their program ends. `t1omarchy screen` keeps them in Hyprland itself, and `tests/omarchy/screen.sh` tries them with four agents at once.
 
