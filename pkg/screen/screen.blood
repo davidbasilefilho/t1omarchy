@@ -355,7 +355,7 @@ priv fn finished(answer: std.sys.Output, target: Target) -> str fails { Error } 
         fail .Refused("This version of Omarchy has no `omarchy agent computer`, so there are no names and pictures of a window. `type`, `key` and the text of a terminal work.")
     }
     if said.contains(SAME_TITLE) {
-        fail .Failed("Another window of this browser has the same title, so its buttons and fields cannot be told apart. Go to another page with `key ctrl+l`, `type` and `key Return`, or use `screenshot`.")
+        fail .Failed("This browser has more than one window, and this one plays sound or has the same title as another, so its buttons and fields cannot be told apart. Stop the sound, or go to another page with `key ctrl+l`, `type` and `key Return`, or use `screenshot`.")
     }
     fail .Failed(said)
 }
