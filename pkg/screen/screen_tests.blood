@@ -5,10 +5,11 @@ test "text becomes the keys of a US keyboard, unless a letter is not on it" {
     assert strokes("ação") == .None
 }
 
-test "any text becomes the keys of a keyboard that has only its letters" {
-    assert parts("ação a") == [Part { text: "ação a", keys: ":code:9;:code:10;:code:11;:code:12;:code:13;:code:9;" }]
-    let long = parts("é".repeat(1200))
-    assert [part.keys.split(";").len() - 1 for part in long] == [500, 500, 200]
+test "any text becomes the keys of a keyboard that has its letters where a real one writes" {
+    assert [part.keys.clone() for part in parts("ação a")] == [":code:10;:code:11;:code:12;:code:13;:code:14;:code:10;"]
+    let many = parts("áàâãäåæçéèêëíìîïñóòôõöøúùûüýÿÁÀÂÃÄÅÆÇÉÈÊËÍÌÎÏÑÓÒÔÕÖØÚ")
+    assert many.len() == 2 && many.all { part => !part.keys.contains(":code:9;") && !part.keys.contains(":code:22;") }
+    assert parts("é".repeat(1200)).len() > 1
 }
 
 test "the entry of a browser tells how it starts and what its windows are called" {

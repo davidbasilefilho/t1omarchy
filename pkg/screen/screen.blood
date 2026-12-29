@@ -244,7 +244,7 @@ exit 1"#
     } else { "" }
     for part in parts(text) {
         let press = screen.call("keys", [.Some(window.clone()), .Some(part.keys.clone()), .Some("typist")])
-        let answer = run("bash", ["-c", script.clone(), "wtype", std.path.join(folder()?, "typist"), display.clone(), part.text.clone(), press], screen.environment)?
+        let answer = run("bash", ["-c", script.clone(), "wtype", std.path.join(folder()?, "typist"), display.clone(), part.letters.clone(), press], screen.environment)?
         if understood(answer)? != "sent" { fail .Failed("The text could not be typed: ${answer.stderr.trim()}") }
     }
 }
