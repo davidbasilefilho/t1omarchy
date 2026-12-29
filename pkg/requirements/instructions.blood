@@ -109,13 +109,13 @@ agent-screen: t1omarchy screen
 
 Answers are TOON. Both give the `window`, a number or a name such as `p18000006` that every other command takes, and the window's `controls`, so the first press needs no listing. Terminals give none, and neither does a browser window whose title another window has. Close with `t1omarchy screen close <W>` when done, as an open browser window stays in the person's browser.
 
-In `browser` windows, browser-bar shortcuts (`ctrl+l`, `ctrl+f`) do nothing, and text typed after them lands in the page. For another address, open a new `browser` window and close the old one. Windows a page opens itself, like some sign-ins, appear on the person's workspace out of reach; tell them.
+In `browser` windows, browser-bar shortcuts (`ctrl+l`, `ctrl+f`) do nothing, and text typed after them lands in the page. `t1omarchy screen browser --replace <W> <ADDRESS>` opens another address and closes the old window. Windows a page opens itself, like some sign-ins, appear on the person's workspace out of reach; tell them.
 
 ## Working a window
 
 `t1omarchy screen use <W> controls [--find <TEXT>]` lists the controls again, with a number `n` for each. `t1omarchy screen use <W> press <NUMBER|"Name">` presses one; `--text <TEXT>` fills a field or chooses from a list, `--enter` presses Enter after. Numeric names need a role: `t1omarchy screen use <W> press 9 --role button`.
 
-`press` waits and reports what changed while numbers stay valid, avoiding re-listing. `--no-changes` reports nothing and is about eight times faster. Put independent steps in one shell command: join presses whose individual results do not matter with `&&`, passing `--no-changes` on all but the last.
+`press` takes several controls, each followed by its own options, so one command fills a form and sends it: `press Name --text "Ana" City --text "Rio" "Send"`. It stops at the first that fails and says how many before it are done. It waits and reports what changed while numbers stay valid, so there is no need to list again; `--no-changes` reports nothing and is about eight times faster. Long lists leave out the browser's own buttons, which `controls --find <TEXT>` still finds.
 
 `t1omarchy screen use <W> read` gives the visible text; `t1omarchy screen use <W> screenshot` gives the path of an `image`. For unnamed targets (canvas, map), `t1omarchy screen use <W> click <X> <Y>`, `t1omarchy screen use <W> drag <X1> <Y1> <X2> <Y2>`, and `t1omarchy screen use <W> scroll <NOTCHES> [<X> <Y>]` use screenshot pixels, report no changes, and are refused in `browser` windows.
 

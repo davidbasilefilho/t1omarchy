@@ -68,3 +68,8 @@ notes[3]: "pressed button 'Go' [focused] via action:press","2 new or changed, 1 
 "#
     assert in_toon("/run/shot.png 10x20 (scale 1)\n") == "image: /run/shot.png\nnotes[1]: 10x20 (scale 1)\n"
 }
+
+test "each control of a press has its own options" {
+    assert steps_of(["City", "--text", "--role", "Go", "--role", "button", "--enter"]) == [["City", "--text", "--role"], ["Go", "--role", "button", "--enter"]]
+    assert steps_of(["--no-changes", "Go"]) == [["--no-changes", "Go"]]
+}

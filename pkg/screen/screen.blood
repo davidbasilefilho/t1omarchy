@@ -509,7 +509,8 @@ priv fn Verb.name(verb: Verb) -> str {
 
 /// Works a window of the agent by names or with the pointer, and gives what Omarchy's command printed as TOON.
 pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
-    let said = screen.work(window, verb, options)?
+    let said = if verb == .Press { screen.press_all(window, options)? } else { screen.work(window, verb, options)? }
+    if (verb == .Controls || verb == .Press) && !options.contains("--find") { said = screen.without_bars(screen.target(window, false)?, said)? }
     if verb == .Read { toon_of(std.json.encode(Shown { text: said.trim().clone() })) } else { in_toon(said) }
 }
 
@@ -533,8 +534,78 @@ pub fn Screen.first_look(screen: Screen, window: str) -> str needs { Machine } f
         last = answer.stdout.clone()
         std.time.sleep(std.time.millis(150))
     }
-    if last.is_empty() { "" } else { in_toon(as_here(last, target)) }
+    if last.is_empty() { "" } else { in_toon(screen.without_bars(target, as_here(last, target))?) }
 }
+
+/// Presses one control after the other, each with its own options, and gives what all of them changed.
+priv fn Screen.press_all(screen: Screen, window: str, options: Vec<str>) -> str needs { Machine } fails { Error } {
+    let steps = steps_of(options)
+    let last = steps.pop() ?? []
+    let done: u64 = 0
+    for step in steps {
+        let quiet = step.clone()
+        if !quiet.contains("--no-changes") { quiet.push("--no-changes") }
+        let _ = screen.work(window, .Press, quiet) catch { cause => fail cause.after(done) }
+        done += 1
+    }
+    screen.work(window, .Press, last) catch { cause => fail cause.after(done) }
+}
+
+/// Says how many controls were pressed before the one that failed.
+priv fn Error.after(cause: Error, done: u64) -> Error {
+    if done == 0 { return cause.clone() }
+    match cause {
+        .Refused(why) => .Refused("$why The $done before it are done."),
+        .Failed(why) => .Failed("$why The $done before it are done."),
+    }
+}
+
+/// The words of a press, apart for each control: `City --text Rio Go` presses two.
+priv fn steps_of(options: Vec<str>) -> Vec<Vec<str>> {
+    let steps: Vec<Vec<str>> = []
+    let takes_value = false
+    for word in options {
+        let is_control = !takes_value && !word.starts_with("--")
+        if steps.is_empty() || (is_control && steps[steps.len() - 1].any { other => !other.starts_with("--") }) { steps.push([]) }
+        steps[steps.len() - 1].push(word.clone())
+        takes_value = !takes_value && (word == "--text" || word == "--role" || word == "--limit")
+    }
+    steps
+}
+
+/// A long list without what belongs to the browser around the page, such as its tabs, which `controls --find` still
+/// finds.
+priv fn Screen.without_bars(screen: Screen, target: Target, said: str) -> str needs { Machine } fails { Error } {
+    let lines = said.lines()
+    if (lines.count { line => read_control(line).is_some() }) < 5 { return said.clone() }
+    let answer = run(["bash", "-c", ON_THE_PAGE, "page", target.address.clone(), target.process.clone()], screen.environment_of(target)?)?
+    if answer.status != .Code(0) { return said.clone() }
+    let on_page = answer.stdout.lines()
+    let kept = lines.filter { line => if read_control(line) is .Some(control) { on_page.contains(control.number) } else { true } }
+    if kept.len() == lines.len() { return said.clone() }
+    "${std.text.join(kept, "\n")}\nThe ${lines.len() - kept.len()} controls of the browser around the page are not here. `t1omarchy screen use ${target.window} controls --find <TEXT>` finds them.\n"
+}
+
+/// The numbers of the controls on the page that the window of a browser shows. The window names the page in its
+/// relations, and the page counts its way up to the window, which is how the list says where each control is.
+priv const ON_THE_PAGE: str = r#"bus=$(busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress | cut -d'"' -f2)
+ask() { busctl --address="$bus" "$@" 2>/dev/null; }
+at=org.a11y.atspi.Accessible list=$XDG_RUNTIME_DIR/omarchy-computer/controls.$1.json
+for app in $(ask call org.a11y.atspi.Registry /org/a11y/atspi/accessible/root $at GetChildren | grep -o '":[^"]*"' | tr -d '"'); do
+  [[ $(ask call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s "$app") == "u $2" ]] || continue
+  frame=$(ask call "$app" /org/a11y/atspi/accessible/root $at GetChildAtIndex i "$(jq .frame "$list")" | cut -d'"' -f4)
+  # Relation 13 is "embeds".
+  node=$(ask --json=short call "$app" "$frame" $at GetRelationSet | jq -r 'first(.data[0][] | select(.[0] == 13))[1][0][1]')
+  [[ $node == /* && $(ask call "$app" "$node" $at GetRoleName) == 's "document web"' ]] || exit 1
+  path=
+  while [[ $node != "$frame" ]]; do
+    [[ $node == /* && $node != */null ]] || exit 1
+    path=$(ask call "$app" "$node" $at GetIndexInParent | cut -c3-)${path:+,$path}
+    node=$(ask get-property "$app" "$node" $at Parent | cut -d'"' -f4)
+  done
+  exec jq -r --argjson page "[$path]" '.elements[] | select(.path[:($page | length)] == $page).n' "$list"
+done
+exit 1"#
 
 priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
     if (options.any { option => option.starts_with("--window") }) { fail .Refused("The window is the one before '${verb.name()}'.") }
@@ -717,7 +788,7 @@ priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options:
         screen.press_keys(window, shortcut("ctrl+a")?)?
         if words.is_empty() { screen.press_keys(window, shortcut("BackSpace")?)? } else { screen.write_letters(target, words)? }
         screen.wait_until_read(window)?
-        finished(screen.look(target, .Controls, ["--role", "entry"])?, target)?
+        if press.contains("--no-changes") { "" } else { finished(screen.look(target, .Controls, ["--role", "entry"])?, target)? }
     } else {
         finished(answer, target)?
     }
@@ -734,6 +805,8 @@ priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str
     let answer = screen.look_once(target, verb, options)?
     for _ in 0..40 {
         if !answer.stderr.contains(SAME_TITLE) && !answer.stdout.contains(SAME_TITLE) { break }
+        // Waiting helps only when the title is late.
+        if ask(screen, "has_twin", [.Some(target.window.clone())])? == "true" { break }
         std.time.sleep(std.time.millis(50))
         // It pressed, and only what changed is missing.
         answer = if answer.status == .Code(0) { screen.look_once(target, .Controls, [])? } else { screen.look_once(target, verb, options)? }

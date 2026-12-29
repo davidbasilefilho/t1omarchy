@@ -15,6 +15,8 @@ pub enum ScreenAction {
     Browser {
         @cli.Command(help: "Which of your workspaces, instead of the first one")
         workspace: Option<str>,
+        @cli.Command(help: "The number of a window of yours that this page takes the place of. It closes", value_name: "WINDOW")
+        replace: Option<str>,
         @cli.Command(positional: true, help: "The address of a page")
         address: str,
     },
@@ -38,7 +40,7 @@ pub enum ScreenAction {
     Use {
         @cli.Command(positional: true, help: "The number of the window")
         window: str,
-        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. For what has no name: click <x> <y> [--button right] [--double], drag <x1> <y1> <x2> <y2> and scroll <notches> [x y], with the places as in the screenshot")
+        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. press takes several controls in a row, each with its own options. For what has no name: click <x> <y> [--button right] [--double], drag <x1> <y1> <x2> <y2> and scroll <notches> [x y], with the places as in the screenshot")
         command: Vec<str>,
     },
     @cli.Command(help: "Record what your windows play, and print the path of the recording. Start it before what you want to hear, because it takes its whole time")
@@ -155,9 +157,11 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
     }
     match action {
         .Open { workspace, command } => say_opened(running, running.open(command, workspace)?)?,
-        .Browser { workspace, address } => {
+        .Browser { workspace, replace, address } => {
             if !may_use_browser() { fail .Refused("The person has not chosen that agents may use their browser. They can with `t1omarchy setup interactive --add own-browser`. Until then, use another way to read the web.") }
-            say_opened(running, running.open_browser(address, workspace)?)?
+            let opened = running.open_browser(address, workspace)?
+            if replace is .Some(old) { let _ = running.close(old)? }
+            say_opened(running, opened)?
         },
         .Windows => say(Overview { workspaces: running.workspaces()?, windows: shown(running.windows()?) })?,
         .Type { window, text } => match running.type_text(window, text)? {

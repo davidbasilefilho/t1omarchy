@@ -680,6 +680,18 @@ function screen.tabs()
   ]]))
 end
 
+-- Whether another window of the same browser has the title of this one.
+function screen.has_twin(agent, id)
+  local guest = own(agent, id).guest
+  if not guest then answer("false") end
+  answer(desktop(GUESTS .. ("local id, pid, title = %q, %d, %q\n"):format(id:sub(2), guest.pid, guest.title) .. [[
+    for _, window in ipairs(hl.get_windows()) do
+      if window.pid == pid and window.stable_id ~= id and window.title:gsub("%c", " ") == title then answer("true") end
+    end
+    answer("false")
+  ]]))
+end
+
 -- The browsers in which the agent has a window, by their process, and whether another agent has one in it too.
 function screen.browsers(agent)
   local found = {}

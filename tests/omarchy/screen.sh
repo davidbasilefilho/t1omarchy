@@ -196,7 +196,7 @@ vm "cat >~/agent/plays.html" <<'END'
 <!doctype html><title>Plays</title><script>onkeydown = () => { const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination); o.start() }</script>
 END
 vm "cat >~/agent/shop.html" <<'END'
-<!doctype html><title>Shop</title><button onclick="document.title = 'Ordered'">Place order</button>
+<!doctype html><title>Shop</title><label>Name <input></label> <button onclick="document.title = 'Ordered by ' + document.querySelector('input').value">Place order</button>
 END
 vm "cat >~/agent/page.html" <<'END'
 <!doctype html><meta charset=utf-8><title>Form</title>
@@ -250,9 +250,13 @@ screen close "$window"
 sleep 1
 window=$(screen browser "file://$HOME/agent/shop.html" | ~/agent/the)
 if screen use "$window" controls >/dev/null 2>&1; then
-  screen use "$window" press "Place order"
-  becomes Ordered
+  # One command fills the form and sends it, and a list has no button of the browser itself.
+  screen use "$window" press Name --text "Ana" "Place order"
+  becomes "Ordered by Ana"
+  screen use "$window" controls | grep "controls\[2\]"
 fi
+window=$(screen browser --replace "$window" "file://$HOME/agent/page.html" | ~/agent/the)
+[[ $(screen windows | grep -c '"p\|  p') == 1 ]]
 screen close "$window"
 sleep 1
 # The browser was closed before, and nothing of it stays with the person.
