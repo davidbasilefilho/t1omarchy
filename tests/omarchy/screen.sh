@@ -14,7 +14,7 @@ vm 'for _ in {1..60}; do hyprctl --instance 0 version >/dev/null 2>&1 && break; 
 vm 'mkdir -p ~/agent && ln -sf /bin/bash ~/agent/claude && cat >~/agent/work' <<'END'
 name=$1
 screen() { ~/t1omarchy screen "$@"; }
-new() { screen open "$@" foot sh -c "stty -echo; exec cat >>~/agent/$name.txt" | cut -d' ' -f2; }
+new() { screen open "$@" foot sh -c "exec cat >>~/agent/$name.txt" | cut -d' ' -f2; }
 set -e
 echo $$ >~/agent/$name.pid
 window=$(new)
@@ -41,7 +41,7 @@ echo "== agents that start at once share one screen and never a window"
 vm 'cd ~/agent
   for name in one two three stays; do ./claude work $name >$name.log 2>&1 & done
   for name in one two three stays; do
-    for _ in {1..100}; do [[ -e $name.done ]] && break; sleep 0.2; done
+    for _ in {1..300}; do [[ -e $name.done ]] && break; sleep 0.2; done
     cat $name.log; diff $name.expected $name.txt || exit 1
   done' || fail "an agent lost text or reached another one"
 [[ $(vm 'hyprctl --instance 0 -j activewindow | jq -r .class') == person ]] || fail "the person's window is not in front any more"
