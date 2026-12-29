@@ -246,34 +246,34 @@ fi
   echo 'When you open T3 Code, choose "Turn off and open". Then run `t3 pair` and add its link in Settings, Environments, where your projects and threads are.'"#
 }
 
-/// Browsers based on Chromium tell accessibility what is on a page only with this option, which each reads
-/// from a file of its own. Firefox and the browsers based on it need nothing. `action` is `check`, `run` or
-/// `undo`, and undo looks in every file, because the default browser may be another one by then.
+/// Browsers based on Chromium tell accessibility what is on a page only with this option. The command that
+/// starts such a browser reads its options from a file, and the command itself tells the name of the file.
+/// `action` is `check`, `run` or `undo`, and undo looks in every file, because the default browser may be
+/// another one by then.
 priv fn show_pages(action: str) -> str {
     r#"flag=--force-renderer-accessibility
+IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+entries=("${folders[@]/%//applications/$(omarchy-cmd-default-browser)}")
+browser=$(sed -sn 's/^Exec=\([^ ]*\).*/\1/p' "${entries[@]}" 2>/dev/null | head -n1)
+file=$(grep -av '^ *#' "$(command -v "$browser")" 2>/dev/null | grep -aoEm1 '[[:alnum:]_-]+-flags\.conf' | head -n1)
 cd "${XDG_CONFIG_HOME:-$HOME/.config}" || exit 1
-case $(omarchy-cmd-default-browser) in
-  chromium.desktop) file=chromium-flags.conf ;;
-  google-chrome.desktop | com.google.Chrome.desktop) file=chrome-flags.conf ;;
-  brave-browser.desktop) file=brave-flags.conf ;;
-  brave-origin*.desktop) file=brave-origin-flags.conf ;;
-  microsoft-edge.desktop) file=microsoft-edge-stable-flags.conf ;;
-  helium.desktop) file=helium-browser-flags.conf ;;
-  *) file= ;;
-esac
 case @ACTION@ in
-  check) [ -z "$file" ] || grep -qx -e "$flag" "$file" ;;
+  check) [ -n "$file" ] && grep -qxs -e "$flag" "$file" ;;
   run)
-    [ -z "$file" ] || grep -qxs -e "$flag" "$file" || {
+    [ -n "$file" ] || {
+      echo "The command of your default browser names no file for its options. Browsers based on Chromium need the option $flag." >&2
+      exit 1
+    }
+    grep -qxs -e "$flag" "$file" || {
       # The last line may lack its end.
       [ ! -s "$file" ] || [ -z "$(tail -c1 "$file")" ] || echo >>"$file"
       echo "$flag" >>"$file"
     }
     ;;
   undo)
-    for file in chromium chrome brave brave-origin microsoft-edge-stable helium-browser; do
-      [ ! -f "$file-flags.conf" ] || sed -i "/^$flag\$/d" "$file-flags.conf"
-      [ -s "$file-flags.conf" ] || rm -f "$file-flags.conf"
+    grep -lxs -e "$flag" ./*-flags.conf | while read -r file; do
+      sed -i "/^$flag\$/d" "$file"
+      [ -s "$file" ] || rm -f "$file"
     done
     ;;
 esac"#.replace("@ACTION@", action)

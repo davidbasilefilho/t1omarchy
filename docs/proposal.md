@@ -143,7 +143,7 @@ Neither project has all of it:
 
 **The apps of the person.** On a computer that a person uses, agents use the person's own browser with the person's own profile, not a copy, so its sign-ins and its password manager are there. A browser keeps all windows of a profile in one program, which belongs to the screen where it started. So `t1omarchy screen browser` gives an agent a new window of the browser that is already open, on a hidden workspace of the desktop. The window belongs to a workspace of the agent all the same, with the same claims, and comes up beside the screen when the person looks at that workspace. The agent works there by name and with keys, never with the pointer, which is the person's. A browser that is closed is started first as the person would start it, on an empty workspace, so that the windows of last time come back to the person and not to the agent. Other apps that are closed can start on the agents' screen with the same files and sign-ins.
 
-Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. In the trial below, turning accessibility on before the browser opened was not enough. `t1omarchy setup interactive --add own-browser` puts the option into the settings of the default browser. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
+Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. In the trial below, turning accessibility on before the browser opened was not enough. `t1omarchy setup interactive --add own-browser` puts the option into the file that the command of the default browser reads its options from, so no list of browsers is kept here. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
 
 An agent in these apps acts as the person. That is why it is offered and never turned on by itself.
 
@@ -306,7 +306,7 @@ Each step is a release that is useful by itself.
 1. **0.1.0, check.** Say what a machine is missing. Done in this repository.
 2. **0.2.0, setup in both modes.** Fix what the check finds, with a snapshot first and a way back. The check learns the two modes, so that it does not ask a person's computer to give up its protections. It runs Omarchy's commands where they exist and adds only what is [missing](#what-omarchy-already-does).
 3. **0.3.0, agent screens.** [A screen for the agents](#a-screen-for-the-agents) with a workspace for each, any app and a memory limit, which a person can watch, and use when the agent stops or asks. In the interactive mode it opens beside the person's own screen, and can use the person's apps.
-4. **0.3.1, install stick.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick.
+4. **0.3.1, install stick and Firefox.** `bunx t1omarchy` writes the choices and keys to the Ventoy stick. Agents can also use the person's own browser when it is Firefox or based on it, such as Zen, tested with Zen.
 
 The proof is not a version, because it changes nothing in the program: the [same agent tasks](#how-well-agents-use-it) on t1omarchy, stock Omarchy and t3os, published with the numbers. It can run at any time after 0.3.0.
 
