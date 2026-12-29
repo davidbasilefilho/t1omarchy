@@ -8,7 +8,7 @@ One command prepares a USB stick, the stick installs the stock Omarchy, and the 
 
 There are two modes, and both start in the same release because they share most of their steps:
 
-- **Headless** is for a machine that only agents use. It does for them on Omarchy what t3os does on Ubuntu, and asks nothing after the setup, except for the password of `sudo`.
+- **Headless** is for a machine that only agents use. It does for them on Omarchy what t3os does on Ubuntu, and asks nothing after the setup.
 - **Interactive** is for a computer that a person uses while agents work on it too. It shows what it would change and lets the person choose.
 
 ## What makes t3os t3os
@@ -99,16 +99,15 @@ One cost of the headless mode: a machine that unlocks its disk by itself no long
 
 ### sudo keeps its password
 
-t3os gives agents `sudo` without a password. t1omarchy does not, in either mode: one bad package or web page that tricks an agent would then own the machine.
+t3os gives agents `sudo` without a password. t1omarchy does not, in either mode, but an agent on a headless machine should not have to stop for it either.
 
-Two ways around the password were considered and left out. An account of its own with a long random password protects only while agents cannot read that password, and then they cannot use it either. A list of commands that need no password still gives root to whatever such a command can be made to do.
+Handing over the password of the person is not an option: the installer of Omarchy uses one password for the account, for root and for the disk. So the agents of a headless machine get an account of their own, still to be made and tried:
 
-Instead, an agent should hardly ever need it:
+- **A long random password,** different on each machine and never the one of the person or the disk. `sudo` gets it by itself when an agent runs it (`SUDO_ASKPASS`), so nothing asks and nobody types.
+- **A way back:** a snapshot before the first change of the system on a day.
+- **A trace:** `sudo` writes down each command, and a person can take the right away from this one account without touching their own.
 
-- **The tools are there from the start,** and what is missing goes into the folder of the user with mise, which needs no `sudo`.
-- **When something does need it,** the agent says what and why, goes on with the rest of the work, and the person types the password when they see it, where the agent cannot read it.
-
-What this leaves out is a system package that an agent needs at night: that part waits for the person. How a request reaches the person, and whether a container where agents are free to install anything is worth it, still have to be tried.
+This stops mistakes, programs that only try whether `sudo` is open, and the loss of the disk password. It does not stop a program that runs as the agents and looks for the password, because what an agent can read, that program can read too. So it is only for a machine without private things. On a computer that a person uses, the agent asks, goes on with other work, and the person types the password where the agent cannot read it.
 
 ## A screen for the agents
 
