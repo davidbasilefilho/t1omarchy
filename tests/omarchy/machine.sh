@@ -18,6 +18,12 @@ expect() {
   done
 }
 
+# The machine lets people in before its desktop runs, which is one of the things that a check looks for.
+desktop_runs() {
+  vm 'for _ in {1..60}; do hyprctl instances -j | jq -e "length > 0" >/dev/null && exit; sleep 0.5; done; exit 1' ||
+    fail "the desktop does not start by itself"
+}
+
 # The password of the published image. A person's terminal would ask for it.
 sign_in() { vm "echo omarchy | sudo -S sh -c '$1'" 2>/dev/null; }
 

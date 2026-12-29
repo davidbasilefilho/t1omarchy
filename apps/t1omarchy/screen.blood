@@ -38,7 +38,7 @@ pub enum ScreenAction {
     Use {
         @cli.Command(positional: true, help: "The number of the window")
         window: str,
-        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'")
+        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. For what has no name: click <x> <y> [--button right] [--double], drag <x1> <y1> <x2> <y2> and scroll <notches> [x y], with the places as in the screenshot")
         command: Vec<str>,
     },
     @cli.Command(help: "Record what the programs of all agents on the screen play, and print the path of the recording. Start it before what you want to hear, because it takes its whole time")
@@ -100,7 +100,7 @@ priv fn may_use_browser() -> bool needs { std.sys.Env, std.sys.Fs } {
 }
 
 /// Does what an agent asks, and prints the answer when there is one.
-priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix } fails { screen.Error, std.sys.IoError } {
+priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     if action is .Quiet { return screen.keep_quiet()? }
     let running = match action {
         .Open { .. } | .Browser { .. } | .Claim { .. } | .Show { .. } | .Toggle => screen.start()?,
@@ -142,7 +142,7 @@ priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
             let options = command.clone()
             let name = options.remove(0) ?? ""
             let .Some(verb) = screen.Verb.from_name(name) else {
-                fail .Refused("'$name' is not one of controls, read, press and screenshot.")
+                fail .Refused("'$name' is not one of controls, read, press, screenshot, click, drag and scroll.")
             }
             std.sys.Stdio.write_out(running.use_window(window, verb, options)?)?
         },
@@ -168,7 +168,7 @@ priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
 }
 
 /// Asks with a notification whose button shows the workspace.
-priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { screen.Error } {
+priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str needs { screen.Desktop, std.sys.Process } fails { screen.Error } {
     let workspace = running.wait_for_person()?
     let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
     // A text that starts with a dash would be read as an option.
@@ -193,7 +193,7 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
 }
 
 /// The exit code is 1 when the screen or the machine says no.
-priv fn use_screen(action: ScreenAction) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix } fails { std.sys.IoError } {
+priv fn use_screen(action: ScreenAction) -> u8 needs { screen.Machine, std.sys.Stdio } fails { std.sys.IoError } {
     act(action) catch {
         screen.Error.Refused(why) | screen.Error.Failed(why) => {
             std.sys.Stdio.eprintln(why)

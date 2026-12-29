@@ -134,11 +134,17 @@ local function is_empty(workspace)
   return #(hl.get_workspace_windows(workspace) or {}) == 0
 end
 
+-- Only the name itself: another way to write the number would be a workspace that nobody has.
+local function check_name(workspace)
+  for n = 1, count do
+    if workspace == tostring(n) then return end
+  end
+  refuse("The workspaces are 1 to " .. count .. ".")
+end
+
 local function claim(agent, wanted)
   if wanted then
-    if not (tonumber(wanted) and tonumber(wanted) >= 1 and tonumber(wanted) <= count) then
-      refuse("The workspaces are 1 to " .. count .. ".")
-    end
+    check_name(wanted)
     if holder(wanted) and holder(wanted) ~= agent then refuse("Another agent has workspace " .. wanted .. ".") end
     holders[wanted] = agent
     return wanted
@@ -175,6 +181,7 @@ end
 local KEYBOARD, MOUSE = { inclusive = true, list = { "wl_keyboard" } }, "wl_pointer"
 
 local mode
+local placed -- the mode that the windows on the desktop have
 
 -- The windows on the desktop come and go with the screen when they belong to the workspace that it shows.
 local function place_guests()
@@ -200,11 +207,16 @@ end
 -- The person only watches while the agent works.
 local function refresh()
   local wanted = shown and not works(shown) and "use" or "watch"
-  if wanted == mode then return end
-  mode = wanted
-  hl.device({ name = MOUSE, enabled = mode == "use" })
-  hl.dispatch(hl.dsp.submap(mode))
-  place_guests()
+  if wanted ~= mode then
+    mode = wanted
+    hl.device({ name = MOUSE, enabled = mode == "use" })
+    hl.dispatch(hl.dsp.submap(mode))
+  end
+  -- Apart, so that it is tried again when the desktop did not answer.
+  if placed ~= mode then
+    place_guests()
+    placed = mode
+  end
 end
 
 -- The screen does not hear what the person presses in a window on the desktop.
@@ -311,7 +323,7 @@ local function show(workspace)
   if shown and shown ~= workspace then hl.dispatch(hl.dsp.workspace.move({ workspace = shown, monitor = "agent-" .. shown })) end
   hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = "WAYLAND-1" }))
   hl.dispatch(hl.dsp.focus({ workspace = workspace }))
-  shown, touched, mode = workspace, -math.huge, nil
+  shown, touched, mode, placed = workspace, -math.huge, nil, nil
   refresh()
 end
 
@@ -405,10 +417,8 @@ end
 -- Puts the screen in front of the person, with one workspace: the one that is named, or one whose agent waits, or the
 -- one where something happened last.
 function screen.show(_, wanted)
-  if wanted and not (tonumber(wanted) and tonumber(wanted) >= 1 and tonumber(wanted) <= count) then
-    refuse("The workspaces are 1 to " .. count .. ".")
-  end
-  dress()
+  if wanted then check_name(wanted) end
+  pcall(dress)
   show(wanted or next(asked) or last_of_all or "1")
   follow()
   look()
@@ -487,13 +497,31 @@ end
 local expected -- the window of the person's browser that an agent is opening
 
 local FIND = [[
-  local open = false
-  for _, window in ipairs(hl.get_windows()) do open = open or window.class:lower() == class end
+  local open = 0
+  for _, window in ipairs(hl.get_windows()) do
+    if window.class:lower() == class then open = open + 1 end
+  end
 ]]
 
 local function for_browser(class, code) return desktop(GUESTS .. ("local class = (%q):lower()"):format(class) .. FIND .. code) end
 
-function screen.browser_is_open(_, class) answer(for_browser(class, "answer(open and 'open' or 'closed')")) end
+function screen.browser_windows(_, class) answer(for_browser(class, "answer(open)")) end
+
+-- While the browser of the person starts, all the windows that it brings back open together on a workspace that
+-- was empty, without the focus. A rule for the command itself would hold only for the first of them.
+function screen.browser_starts(_, class)
+  for_browser(class, [[
+    local active = hl.get_active_monitor().active_workspace.id
+    local empty = active
+    while empty == active or #(hl.get_workspace_windows(tostring(empty)) or {}) > 0 do empty = empty + 1 end
+    t1omarchy_starts = hl.window_rule({ name = "t1omarchy-starts", match = { class = "(?i)^\\Q" .. class .. "\\E$" },
+      workspace = empty .. " silent", no_initial_focus = true, focus_on_activate = false })
+    t1omarchy_starts:set_enabled(true)
+    hl.timer(function() t1omarchy_starts:set_enabled(false) end, { type = "oneshot", timeout = 30000 })
+  ]])
+end
+
+function screen.browser_started() desktop("t1omarchy_starts:set_enabled(false)") end
 
 -- The next window of the browser opens hidden and becomes a guest. Says "closed" when the browser has no
 -- window yet, because the first one belongs to the person, and "wait" while another agent opens one.
@@ -503,7 +531,7 @@ function screen.expect(agent, workspace, class)
   end
   workspace = workspace_for(agent, workspace)
   local state = for_browser(class, [[
-    if not open then answer("closed") end
+    if open == 0 then answer("closed") end
     local rule = hl.window_rule({ name = "t1omarchy-new", match = { class = "(?i)^\\Q" .. class .. "\\E$" },
       workspace = "special:t1omarchy-apart silent", no_initial_focus = true, focus_on_activate = false, render_unfocused = true })
     rule:set_enabled(true)
@@ -564,7 +592,18 @@ function screen.desktop()
   ]]))
 end
 
--- Presses keys in a window that has no focus. The keys mean what the keyboard that was used last says, so
+-- Many apps take shortcuts, and some take any key, only in the window with the focus. So the window has it for the
+-- moment of `code`, and then the person, if they are in the screen, has it back. All of it is one step, so no key of
+-- anyone else comes between.
+local function focused(id, code)
+  local before = inside and hl.get_active_window()
+  hl.dispatch(hl.dsp.focus({ window = "stableid:" .. id }))
+  local done, cause = pcall(code)
+  if before then hl.dispatch(hl.dsp.focus({ window = "stableid:" .. before.stable_id })) end
+  if not done then error(cause, 0) end
+end
+
+-- Presses keys in a window. The keys mean what the keyboard that was used last says, so
 -- it has to be the one of `wtype` for the text of `wtype`, and any other one for the rest.
 local SEND = [[
   local typist, id, strokes = ...
@@ -583,7 +622,9 @@ local SEND = [[
 function screen.keys(agent, id, strokes, typist)
   local window = own(agent, id)
   act(window.workspace.name, id)
-  if not window.guest then answer(load(SEND)(typist ~= nil, id, strokes)) end
+  if not window.guest then
+    return focused(id, function() answer(load(SEND)(typist ~= nil, id, strokes)) end)
+  end
   answer(desktop(GUESTS .. ("answer((function(...) %s end)(%s, %q, %q))"):format(SEND, tostring(typist ~= nil), id:sub(2), strokes)))
 end
 
@@ -622,6 +663,28 @@ function screen.target(agent, id, acts)
   local place = window.guest and "desktop" or "screen"
   window = window.guest or window
   answer(table.concat({ window.address, window.pid, silent[id] and "silent" or "open", place }, "\t"))
+end
+
+-- Where a window of the agent is, for the one pointer of the screen. While the person uses the screen, the pointer is
+-- theirs.
+function screen.point(agent, id)
+  local window = own(agent, id)
+  if window.guest then
+    refuse("Window " .. id .. " is in the person's browser, where the only pointer is theirs. `press`, `type` and `key` work there, and for the pointer open the page in a browser of your own with `t1omarchy screen open`.")
+  end
+  if inside and mode == "use" and os.time() - touched < PERSON_USES then
+    refuse("The person is using the screen. Try again when they stop.")
+  end
+  act(window.workspace.name, id)
+  answer(table.concat({ window.at.x, window.at.y, window.size.x, window.size.y }, "\t"))
+end
+
+-- The person is again where they were.
+function screen.pointed()
+  if inside then
+    hl.dispatch(hl.dsp.focus({ workspace = shown }))
+    focus()
+  end
 end
 
 -- A dialog, or a window that a program opens later, would come up wherever the focus is. It belongs with
@@ -682,8 +745,9 @@ hl.define_submap("use", function()
   for _, button in ipairs({ "mouse:272", "mouse:273" }) do hl.bind(button, touch, { non_consuming = true }) end
 end)
 hl.timer(function()
-  refresh()
-  if inside then look() end
+  -- The bar hears the news also when the desktop did not answer one of them.
+  pcall(refresh)
+  if inside then pcall(look) end
   tell()
 end, { type = "repeat", timeout = 1000 })
 

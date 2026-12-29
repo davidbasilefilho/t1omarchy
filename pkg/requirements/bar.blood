@@ -11,23 +11,23 @@ priv fn bar_files() -> Vec<(str, str)> {
     ]
 }
 
-/// `action` is `check`, `run` or `undo`. The check compares the files, so that setup also updates them.
-priv fn bar_button(action: str) -> str {
+/// The check compares the files, so that setup also updates them.
+priv fn bar_button(action: Action) -> str {
     let script = r#"plugin=t1omarchy.workspaces
 folder="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$plugin"
 # From outside the desktop, as over SSH, Omarchy looks for the bar on the display that started last, and that
 # is the screen of the agents while it runs.
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-$(systemctl --user show-environment | sed -n 's/^WAYLAND_DISPLAY=//p')}"
 "#
-    if action == "undo" {
+    if action == .Undo {
         return "$script${r#"omarchy-plugin-disable "$plugin" && rm -rf "$folder" && omarchy-shell shell rescanPlugins >/dev/null"#}"
     }
-    if action == "run" { script.push("[ -e \"$$folder\" ] && changed=1\nmkdir -p \"$$folder/i18n\"\n") }
+    if action == .Run { script.push("[ -e \"$$folder\" ] && changed=1\nmkdir -p \"$$folder/i18n\"\n") }
     for (name, text) in bar_files() {
-        let command = if action == "run" { "cat >\"$$folder/$name\"" } else { "cmp -s - \"$$folder/$name\"" }
+        let command = if action == .Run { "cat >\"$$folder/$name\"" } else { "cmp -s - \"$$folder/$name\"" }
         script.push("$command <<'END' || exit 1\n$text\nEND\n")
     }
-    if action == "run" {
+    if action == .Run {
         script.push(r#"omarchy-shell shell rescanPlugins >/dev/null
 for _ in {1..40}; do
   omarchy-plugin-list --json | jq -e --arg id "$plugin" 'any(.[]; .id == $id)' >/dev/null && break
