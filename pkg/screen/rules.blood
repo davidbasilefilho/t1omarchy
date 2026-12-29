@@ -994,6 +994,18 @@ function screen.settle(agent, id, looks)
   answer(id)
 end
 
+-- Whether a window lies above the others, as a dialog and the picture that a large app shows while it starts.
+function screen.floats(agent, id) answer(tostring(own(agent, id).floating == true)) end
+
+-- Waits as `screen.settle` until the program of a window that only started has nothing left to do, for up to 15 seconds.
+local STARTS, STARTED = 15000, 60 -- milliseconds, times
+function screen.start(agent, id)
+  local window, mine = own(agent, id), {}
+  settling[id] = mine
+  once_read(window.pid, HOLDS, function() if settling[id] == mine then settling[id] = nil end end, STARTS, STARTED)
+  answer(id)
+end
+
 function screen.is_settling(_, id) answer(tostring(settling[id] ~= nil)) end
 
 -- Presses keys in a window. The keys mean what the keyboard that was used last says, so

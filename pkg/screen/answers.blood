@@ -75,6 +75,12 @@ priv fn title_of(line: str) -> Option<(str, str)> {
     .Some((title, rest.replace(":", "").trim().clone()))
 }
 
+/// Some programs, as those made with GTK, give a button its whole help text as the name, with the name in the first line.
+priv fn short_name(control: Control) -> str {
+    let lines = control.name.trim().lines()
+    if lines.is_empty() || !control.role.ends_with("button") { control.name.clone() } else { lines[0].trim().clone() }
+}
+
 priv fn table(controls: Vec<Control>) -> toon.Value {
     let has_value = controls.any { control => !control.value.is_empty() }
     let has_states = controls.any { control => !control.states.is_empty() }
@@ -84,7 +90,7 @@ priv fn table(controls: Vec<Control>) -> toon.Value {
         let row: Map<str, toon.Value> = Map.new()
         row.insert("n", .Number(std.num.parse_f64(control.number) ?? 0.0))
         row.insert("role", .Text(control.role.clone()))
-        row.insert("name", .Text(control.name.clone()))
+        row.insert("name", .Text(short_name(control)))
         if has_value { row.insert("value", .Text(control.value.clone())) }
         if has_states { row.insert("states", .Text(control.states.clone())) }
         if has_place { row.insert("in", .Text(control.place.clone())) }
