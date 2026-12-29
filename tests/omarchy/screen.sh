@@ -324,7 +324,7 @@ hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
 set -ex
 home=$(under)
 screen open --workspace "$n" foot >/dev/null
-last=$(screen open --workspace $((n + 1)) foot | ~/agent/the)
+last=$(screen open --workspace $((n + 1)) foot cat -v | ~/agent/the)
 dark() { hyprctl -j clients | jq -r '.[] | select(.class == "aquamarine") | .workspace.name'; }
 [[ $(dark) == special:t1omarchy-rest ]]
 screen show
@@ -337,6 +337,10 @@ wtype -M alt -k n -m alt
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
 [[ $(bar .inside) == false && $(under) == $((n + 2)) && $(dark) == special:t1omarchy-rest ]]
+# They left with Alt still down, and the keys of the agent come without it.
+screen key "$last" x y z Return
+sleep 0.5
+screen use "$last" read | tee /dev/stderr | grep xyz
 hyprctl dispatch "hl.dsp.focus({ workspace = '$home' })"
 # The last window of a workspace closes in front of the person.
 screen show $((n + 1))
@@ -407,6 +411,20 @@ becomes true
 becomes false
 END
 vm 'cd ~/agent && ./claude opens' || fail "the button opened an empty screen, or none"
+
+echo "== an app that uses up the memory ends alone"
+vm "cat >~/agent/leaks" <<'END'
+desktop() { systemctl --user show omarchy-hyprland.service -p ActiveState -p MainPID -p ActiveEnterTimestampMonotonic; pgrep -xo Hyprland; }
+set -ex
+stays=$(~/t1omarchy screen open foot cat | ~/agent/the)
+before=$(desktop)
+~/t1omarchy screen open foot sh -c 'tail /dev/zero; echo "ended with $?"; sleep 60' >/dev/null
+for _ in {1..120}; do journalctl -k --no-pager | grep "Killed process .*(tail)" && break; sleep 0.5; done
+journalctl -k --no-pager | grep "oom-kill:.*t1omarchy-screen.scope.*task=tail"
+[[ $(desktop) == "$before" ]]
+~/t1omarchy screen type "$stays" "still here"
+END
+vm 'cd ~/agent && ./claude leaks' || fail "an app of an agent used up the memory of the person, or ended the screen"
 
 echo "== the screen ends without a crash notice"
 vm './t1omarchy screen stop; for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
