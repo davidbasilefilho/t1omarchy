@@ -1,7 +1,8 @@
 namespace t1omarchy
 
 /// Which kind of machine is checked.
-@derive(cli.Value, Copy, Eq, Show)
+@derive(cli.Value, std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "lowercase")
 pub enum Mode {
     /// A machine that only agents use, with nobody in front of it.
     Headless,
@@ -43,21 +44,24 @@ pub enum Action {
 
 /// What was found out about one requirement. These are also its fields in the JSON.
 @derive(std.Json)
-pub struct Result {
+pub struct Finding {
     pub id: str,
     pub title: str,
     pub why: str,
     pub optional: bool,
-    pub status: str,
+    pub status: requirements.Status,
 }
+
+/// Whether the machine must have it and does not.
+priv fn Finding.blocks(finding: Finding) -> bool { !finding.optional && finding.status != .Ready }
 
 /// The whole answer of a check, as `--json` prints it.
 @derive(std.Json)
 pub struct Report {
     pub version: str,
-    pub mode: str,
+    pub mode: Mode,
     pub ready: bool,
-    pub requirements: Vec<Result>,
+    pub requirements: Vec<Finding>,
 }
 
 /// Checks everything that `mode` promises, side by side, because each check waits for a command.
@@ -65,52 +69,37 @@ pub struct Report {
 pub fn inspect(mode: Mode) -> Report needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
     let promised = requirements.all()
     promised.retain { requirement => mode == .Headless || requirement.interactive != .Untouched }
-    let results = std.tasks.par_map(promised) { requirement =>
-        Result {
+    let findings = std.tasks.par_map(promised) { requirement =>
+        Finding {
             id: requirement.id.clone()
             title: requirement.title.clone()
             why: requirement.why.clone()
             optional: mode == .Interactive && requirement.interactive == .Optional
-            status: match requirement.check.status() {
-                .Ready => "ready",
-                .Missing => "missing",
-                .Unknown => "unknown",
-            }
+            status: requirement.check.status()
         }
     }
-    let ready = true
-    for result in results {
-        if !result.optional && result.status != "ready" { ready = false }
-    }
-    let name = match mode { .Headless => "headless", .Interactive => "interactive" }
-    Report { version: Action.header().version, mode: name, ready, requirements: move results }
+    let ready = !findings.any { finding => finding.blocks() }
+    Report { version: Action.header().version, mode, ready, requirements: move findings }
 }
 
-priv fn Result.describe(result: Result) -> str {
-    let label = match result.status {
-        "ready" => "ready   ",
-        "missing" => if result.optional { "optional" } else { "MISSING " },
-        _ => "UNKNOWN ",
+priv fn Finding.describe(finding: Finding) -> str {
+    let label = match finding.status {
+        .Ready => "ready   ",
+        .Missing if finding.optional => "optional",
+        .Missing => "MISSING ",
+        .Unknown => "UNKNOWN ",
     }
-    let line = "$label ${result.title}\n"
-    if result.status == "missing" { line.push("         Without it: ${result.why}.\n") }
+    let line = "$label ${finding.title}\n"
+    if finding.status == .Missing { line.push("         Without it: ${finding.why}.\n") }
     line
 }
 
 /// The report as a person reads it.
 pub fn Report.describe(report: Report) -> str {
-    let text = ""
-    let needed: u64 = 0
-    let ready: u64 = 0
-    for result in report.requirements {
-        text.push(result.describe())
-        if !result.optional {
-            needed += 1
-            if result.status == "ready" { ready += 1 }
-        }
-    }
-    text.push("\n$ready of $needed needed are ready.\n")
-    text
+    let lines = std.text.join([finding.describe() for finding in report.requirements], "")
+    let needed = report.requirements.count { finding => !finding.optional }
+    let blocking = report.requirements.count { finding => finding.blocks() }
+    "$lines\n${needed - blocking} of $needed needed are ready.\n"
 }
 
 priv fn check(mode: Mode, json: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.json.Bad } {

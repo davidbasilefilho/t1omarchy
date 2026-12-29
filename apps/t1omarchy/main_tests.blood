@@ -13,13 +13,15 @@ test "a person's computer keeps its protections, and what is optional never fail
         std.sys.Fs.make_dir_all("/proc/sys/fs/inotify")?
         std.sys.write_text("/proc/sys/fs/inotify/max_user_watches", "524288\n")?
         let person = inspect(.Interactive)
-        for result in person.requirements {
-            assert result.id != "disk-unlock" && result.id != "awake"
-        }
+        assert !person.requirements.any { finding => finding.id == "disk-unlock" || finding.id == "awake" }
         // Every command of this machine prints nothing, so linger is missing but optional, and the
         // sleep that only a headless machine turns off is missing.
         assert person.ready
-        assert !inspect(.Headless).ready
+        let headless = inspect(.Headless)
+        assert !headless.ready
+        // The words that scripts look for.
+        let json = std.json.encode(headless)
+        assert json.contains(r#""mode":"headless""#) && json.contains(r#""status":"missing""#)
     }
 }
 
