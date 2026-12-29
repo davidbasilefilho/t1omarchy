@@ -120,12 +120,12 @@ echo "== the person watches an agent that works, and can type when it asks"
 vm "cat >~/agent/watched" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
 screen() { ~/t1omarchy screen "$@"; }
-# A key of the person, who has the window of the screen in front.
+# A key of the person, who has the window of the screen in front, perhaps with Shift.
 press() {
   local state screen
   screen=$(hyprctl -j clients | jq -r '.[] | select(.workspace.name == "special:t1omarchy") | .address')
   for state in down up; do
-    hyprctl dispatch "hl.dsp.send_key_state({ mods = '', key = '$1', state = '$state', window = 'address:$screen' })" >/dev/null
+    hyprctl dispatch "hl.dsp.send_key_state({ mods = '${2:-}', key = '$1', state = '$state', window = 'address:$screen' })" >/dev/null
   done
   sleep 0.3
 }
@@ -136,11 +136,26 @@ hidden=$(screen open --workspace "$elsewhere" foot sh -c "exec cat >~/agent/hidd
 screen type "$window" "agent" >/dev/null
 screen show
 press x
+press x SHIFT
 screen ask "Type a letter" >/dev/null
+# The person starts to type while Omarchy fills a field for the agent, with a keyboard that follows the focus.
+program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
+browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run "file://$HOME/agent/spot.html" | cut -d' ' -f2)
+if screen use "$browser" controls >/dev/null 2>&1; then
+  for _ in {1..50}; do screen use "$browser" controls | grep -q '"Field"' && break; sleep 0.1; done
+  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..2000})" --no-changes >~/agent/stopped 2>&1 &
+  for _ in {1..100}; do screen windows | grep -q Typed && break; sleep 0.05; done
+  press y
+  wait $! && { echo "the agent went on:"; cat ~/agent/stopped; exit 1; }
+  grep "The person began" ~/agent/stopped || { cat ~/agent/stopped; exit 1; }
+else
+  press y
+fi
+screen close "$browser" >/dev/null
 # What the agent does elsewhere takes no key of the person, not even the first one.
 for n in {1..8}; do screen type "$hidden" "$n" >/dev/null; done &
 sleep 0.2
-press y
+press y SHIFT
 wait $!
 ! timeout 3 ~/t1omarchy screen type "$window" "too early" || false
 screen hide
@@ -151,7 +166,7 @@ sleep 0.5
 screen type "$hidden" "
 " >/dev/null
 sleep 0.5
-[[ $(<~/agent/watched.txt) == "agenty again" && $(<~/agent/hidden.txt) == 12345678 ]] || { cat ~/agent/watched.txt ~/agent/hidden.txt; exit 1; }
+[[ $(<~/agent/watched.txt) == "agentyY again" && $(<~/agent/hidden.txt) == 12345678 ]] || { cat ~/agent/watched.txt ~/agent/hidden.txt; exit 1; }
 END
 vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or could not help it"
 

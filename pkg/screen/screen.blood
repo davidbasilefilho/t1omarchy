@@ -297,7 +297,12 @@ priv fn Screen.take_turn(screen: Screen, window: str, follows_focus: bool) -> Ve
     }
 }
 
-priv fn Screen.give_turn(screen: Screen) needs { Desktop, std.sys.Fs } fails { Error } { let _ = ask(screen, "give", [.Some(myself()?)])? }
+/// Fails when the person began to use the screen meanwhile, because the rules stopped the command then.
+priv fn Screen.give_turn(screen: Screen) needs { Desktop, std.sys.Fs } fails { Error } {
+    if ask(screen, "give", [.Some(myself()?)])? == "stopped" {
+        fail .Refused("The person began to use the screen, so this stopped before it was done. Try again when they stop, and look at the window first.")
+    }
+}
 
 /// The keys of a shortcut that an agent wrote. The screen presses nothing and says nothing when no key has the name,
 /// so `wtype` looks at the name first. It is given no screen, and presses nothing either.
@@ -322,7 +327,8 @@ pub fn Screen.press_keys(screen: Screen, window: str, keys: str) needs { Desktop
     fail .Failed("The keyboard was not free for two seconds.")
 }
 
-/// Waits until the program of a window has read its keys and done what they ask, for less than half a second.
+/// Waits until the program of a window has read its keys and done what they ask, for less than half a second,
+/// or three seconds when the disk holds it up.
 pub fn Screen.wait_until_read(screen: Screen, window: str) needs { Desktop } fails { Error } {
     while screen.is_reading(window)? { std.time.sleep(std.time.millis(2)) }
 }

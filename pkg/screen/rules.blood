@@ -619,24 +619,35 @@ end
 
 local function after(time, code) hl.timer(code, { type = "oneshot", timeout = time }) end
 
--- Whether a program waits for something to do, and so has read what it was sent.
-local function rests(pid)
-  local file = io.open("/proc/" .. pid .. "/stat")
-  if not file then return true end
+local function read_process(pid, name)
+  local file = io.open("/proc/" .. pid .. "/" .. name)
+  if not file then return "" end
   -- A program that ends right now has nothing to read any more.
-  local state = (file:read("a") or ""):match("^.*%) (%a)")
+  local text = file:read("a") or ""
   file:close()
-  return state ~= "R" and state ~= "D"
+  return text
 end
 
+-- What a program does: "works", "rests" when it waits for something to do, and so has read what it was sent, or
+-- "stuck" when it waits for the disk, or sleeps until another program lets go of a file.
+local function doing(pid)
+  local state = read_process(pid, "stat"):match("^.*%) (%a)")
+  if state == "D" or state == "S" and read_process(pid, "wchan"):match("nanosleep") then return "stuck" end
+  return state == "R" and "works" or "rests"
+end
+
+local function rests(pid) return doing(pid) == "rests" end
+
 -- Goes on after `least` milliseconds, once the program was seen at rest twice. How long that takes depends on the
--- machine and on what the program does, and one that never rests gets no more than `MOST`.
-local STEP, MOST = 10, 400 -- milliseconds
+-- machine and on what the program does. One that never rests, as a video, gets no more than `MOST`, and one that a
+-- busy disk holds up gets longer, because it reads its keys only after that.
+local STEP, MOST, STUCK = 10, 400, 3000 -- milliseconds
 local function once_read(pid, least, code)
   local waited, rested = least, 0
   local function look()
-    rested = rests(pid) and rested + 1 or 0
-    if rested == 2 or waited >= MOST then return code() end
+    local now = doing(pid)
+    rested = now == "rests" and rested + 1 or 0
+    if rested == 2 or waited >= (now == "stuck" and STUCK or MOST) then return code() end
     waited = waited + STEP
     after(STEP, look)
   end
@@ -648,8 +659,9 @@ end
 -- For keys, a window has the focus until its app knows, gets the keys and keeps the focus until the app has read them.
 -- At the end the person, if they are in the screen, has back what they had.
 local LEARNS, HOLDS, FORGETS = 20, 10, 500 -- milliseconds
--- { id = its window, owner = the command that has it, or nothing for keys, ready = whether the app knows of the focus,
---   before = the window where the person was, pointer = where their pointer was }
+-- { id = its window, owner = the command that has it, or nothing for keys, follows = whether that command types or points
+--   in whatever window is in front, ready = whether the app knows of the focus, before = the window where the person was,
+--   pointer = where their pointer was, stopped = whether they came in between }
 local turn
 local unread = {} -- how often keys went to a window that has not read them yet
 
@@ -657,27 +669,33 @@ local function person_types() return inside and mode == "use" and os.time() - to
 
 local function in_front() return (hl.get_active_window() or {}).stable_id end
 
-local function take_turn(id, owner)
-  local window = inside and hl.get_active_window()
-  turn = { id = id, owner = owner, pointer = inside and owner and hl.get_cursor_pos(),
-    before = window and window.workspace and window.workspace.name == shown and window.stable_id or nil }
+local function take_turn(id, owner, follows)
+  turn = { id = id, owner = owner, follows = follows, pointer = inside and owner and hl.get_cursor_pos(), before = inside and in_front() }
   return turn
 end
 
+-- Puts the person in the window that they used last, when what is in front is on a workspace that they do not see, as
+-- after a menu there has closed.
+local function bring_back()
+  local front = hl.get_active_window()
+  if front and front.workspace and front.workspace.name == shown then return false end
+  hl.dispatch(hl.dsp.focus({ workspace = shown }))
+  return true
+end
+
+-- What the person chose since the turn began stays.
 local function give_back()
-  if not inside then return end
+  if not inside or bring_back() or in_front() ~= turn.id then return end
   local window = turn.before and hl.get_window("stableid:" .. turn.before)
-  -- They may have gone to another workspace, or have been on one without windows.
-  if not window or not window.workspace or window.workspace.name ~= shown then
-    hl.dispatch(hl.dsp.focus({ workspace = shown }))
-  elseif in_front() ~= turn.before then
+  if window and window.workspace and window.workspace.name == shown then
     hl.dispatch(hl.dsp.focus({ window = "stableid:" .. turn.before }))
   end
 end
 
 local function end_turn()
-  if inside and turn.pointer then hl.dispatch(hl.dsp.cursor.move({ x = turn.pointer.x, y = turn.pointer.y })) end
-  give_back()
+  local monitor = turn.pointer and inside and hl.get_monitor_at_cursor()
+  if monitor and monitor.name ~= "WAYLAND-1" then hl.dispatch(hl.dsp.cursor.move({ x = turn.pointer.x, y = turn.pointer.y })) end
+  if not turn.stopped then give_back() elseif inside then bring_back() end
   turn = nil
 end
 
@@ -690,10 +708,12 @@ end
 -- The person goes first. Hyprland calls this before it passes on what they pressed, so already the first key goes
 -- where they are.
 local function interrupt()
-  if not turn then return end
+  if not turn or turn.stopped then return end
+  -- What the command of Omarchy still types would land where the person is. It looks for this signal before each key.
+  if turn.follows then os.execute("pkill -TERM -P " .. turn.owner:match("^%d+")) end
   give_back()
-  -- A command of Omarchy may still be at work with the pointer or the keyboard.
-  if not turn.owner then turn = nil end
+  -- A command keeps its turn until it is done.
+  if turn.owner then turn.stopped = true else turn = nil end
 end
 
 -- Whether the keys for a window can go to it now. If not, it is the next one, or another one has its turn.
@@ -750,12 +770,16 @@ function screen.take(agent, id, owner, follows_focus)
   if follows_focus and person_types() then refuse("The person is using the screen. Try again when they stop.") end
   act(window.workspace.name, id)
   if not is_free() then answer("wait") end
-  take_turn(id, owner)
+  take_turn(id, owner, follows_focus)
   answer(table.concat({ window.at.x, window.at.y, window.size.x, window.size.y }, "\t"))
 end
 
+-- Says "stopped" when the person came in between and the command had to end.
 function screen.give(_, owner)
-  if turn and turn.owner == owner then end_turn() end
+  if not turn or turn.owner ~= owner then answer("") end
+  local stopped = turn.follows and turn.stopped
+  end_turn()
+  answer(stopped and "stopped" or "")
 end
 
 -- Whether a window still has keys to read. The keys may have closed it.
@@ -891,16 +915,18 @@ hl.on("monitor.removed", function(monitor)
   if monitor and monitor.name:match("^WAYLAND") then soon() end
 end)
 
-hl.define_submap("watch", function() hl.bind("catchall", hl.dsp.no_op(), { device = KEYBOARD }) end)
+-- Without `ignore_mods` a key with Shift or Ctrl passes these bindings by.
+hl.define_submap("watch", function() hl.bind("catchall", hl.dsp.no_op(), { device = KEYBOARD, ignore_mods = true }) end)
 hl.define_submap("use", function()
   local function touch()
     touched = os.time()
     interrupt()
+    bring_back()
   end
-  hl.bind("catchall", touch, { device = KEYBOARD, non_consuming = true })
+  hl.bind("catchall", touch, { device = KEYBOARD, ignore_mods = true, non_consuming = true })
   -- A click during the turn of a command is its own.
   local function click() if not turn or not turn.owner then touch() end end
-  for _, button in ipairs({ "mouse:272", "mouse:273" }) do hl.bind(button, click, { non_consuming = true }) end
+  for _, button in ipairs({ "mouse:272", "mouse:273" }) do hl.bind(button, click, { ignore_mods = true, non_consuming = true }) end
 end)
 hl.timer(function()
   -- The bar hears the news also when the desktop did not answer one of them.
