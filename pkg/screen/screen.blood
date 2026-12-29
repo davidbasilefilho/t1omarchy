@@ -281,6 +281,11 @@ pub fn Screen.press_keys(screen: Screen, window: str, keys: str) needs { Desktop
     fail .Failed("The keyboard was not free for two seconds.")
 }
 
+/// Waits until the program of a window has read its keys and done what they ask, for less than half a second.
+pub fn Screen.wait_until_read(screen: Screen, window: str) needs { Desktop } fails { Error } {
+    while screen.is_reading(window)? { std.time.sleep(std.time.millis(2)) }
+}
+
 /// Whether a window still has keys to read.
 priv fn Screen.is_reading(screen: Screen, window: str) -> bool needs { Desktop } fails { Error } { ask(screen, "is_reading", [.Some(window.clone())])? == "true" }
 
@@ -417,6 +422,8 @@ pub fn Screen.move_window(screen: Screen, window: str, workspace: str) needs { D
 
 /// Asks a window to close, and gives whether it did. A program with unsaved work may ask back instead.
 pub fn Screen.close(screen: Screen, window: str) -> bool needs { Desktop } fails { Error } {
+    // What runs in a terminal gets the last keys a moment after the terminal read them.
+    std.time.sleep(std.time.millis(50))
     while ask(screen, "close", [.Some(window.clone())])? == "wait" { std.time.sleep(std.time.millis(5)) }
     for _ in 0..100 {
         if !(screen.windows()?.any { other => other.id == window }) { return true }
@@ -549,7 +556,7 @@ priv fn Screen.press_guest(screen: Screen, window: str, target: Target, options:
         if !focused.contains("focused") || focused.contains("secret") { fail .Failed("The field did not take the focus, so nothing was written. For another address, use `t1omarchy screen browser` and close this window.") }
         screen.press_keys(window, shortcut("ctrl+a")?)?
         if words.is_empty() { screen.press_keys(window, shortcut("BackSpace")?)? } else { screen.write_letters(window, true, words)? }
-        while screen.is_reading(window)? { std.time.sleep(std.time.millis(5)) }
+        screen.wait_until_read(window)?
         finished(screen.look(target, .Controls, ["--role", "entry"])?, target)?
     } else {
         finished(answer, target)?

@@ -22,6 +22,12 @@ hl.env("PATH", os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy/bin:" .. os.getenv("P
 hl.env("PULSE_SINK", "t1omarchy")
 hl.env("PIPEWIRE_NODE", "t1omarchy")
 
+-- An input method answers an app a moment after the keys, and what comes once the focus is elsewhere is lost. Agents
+-- write any letter without one, and a person still has the accents of their keyboard.
+for _, name in ipairs({ "GTK_IM_MODULE", "SDL_IM_MODULE" }) do hl.env(name, "") end
+hl.env("QT_IM_MODULE", "compose")
+hl.env("XMODIFIERS", "@im=none")
+
 -- Each workspace has an output of its own, because Hyprland draws only workspaces that are shown.
 local count = 10
 for n = 1, count do
@@ -658,9 +664,8 @@ local function sent_keys(id, pid)
   end)
 end
 
--- Whether a window still has keys to read.
-function screen.is_reading(agent, id)
-  own(agent, id)
+-- Whether a window still has keys to read. The keys may have closed it.
+function screen.is_reading(_, id)
   answer(tostring(unread[id] ~= nil))
 end
 

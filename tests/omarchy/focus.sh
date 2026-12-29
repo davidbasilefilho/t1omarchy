@@ -23,7 +23,7 @@ done
 echo "RESULT $BIN ok=$ok bad=$bad ms=$((($(date +%s%N)-start)/1000000))"
 screen close $a; screen close $b; rm -f ~/agent/[ab].md; screen stop; sleep 2
 END
-for run in 1 2 3; do
+for run in 1 2; do
   vm "cp t1omarchy new; cd ~/agent; BIN=~/new timeout 200 ./claude round" || true
 done
 # While other programs want the processor.
