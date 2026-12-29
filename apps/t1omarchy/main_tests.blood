@@ -1,11 +1,11 @@
 namespace t1omarchy
 
-test "the check asks for a mode, and a wrong command exits with 2" {
-    for line in ["check", "check interactive --jsn", "check both"] {
+test "a wrong command exits with 2" {
+    for line in ["check interactive --jsn", "check both"] {
         let code: u8 = try { let _ = cli.parse<Action>(line.split(" "))?; 0 } catch { usage => usage.code }
         assert code == 2
     }
-    assert cli.parse<Action>(["check", "interactive", "--json"])? == .Check { mode: .Interactive, json: true }
+    assert cli.parse<Action>(["check", "interactive", "--json"])? == .Check { mode: .Some(.Interactive), json: true }
 }
 
 test "a person's computer keeps its protections, and what is optional never fails the check" {
@@ -22,6 +22,14 @@ test "a person's computer keeps its protections, and what is optional never fail
         // The words that scripts look for.
         let json = std.json.encode(headless)
         assert json.contains(r#""mode":"headless""#) && json.contains(r#""status":"missing""#)
+    }
+}
+
+test "the mode of the last setup is remembered" {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        assert saved_mode() == .None
+        save_mode(.Headless)?
+        assert saved_mode() == .Some(.Headless)
     }
 }
 

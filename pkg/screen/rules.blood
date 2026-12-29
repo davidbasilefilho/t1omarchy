@@ -282,15 +282,21 @@ local function show(workspace)
   refresh()
 end
 
+-- An agent that comes back in a new process is another agent here, and has to take its workspace again.
+local function not_yours(id, workspace)
+  refuse("Window " .. id .. " is not on a workspace of yours." .. (holder(workspace) and "" or
+    " Workspace " .. workspace .. " is free: `t1omarchy screen claim " .. workspace .. "` takes it with its windows."))
+end
+
 local function own(agent, id)
   if guests[id] then
-    if holder(guests[id]) ~= agent then refuse("Window " .. id .. " is not on a workspace of yours.") end
+    if holder(guests[id]) ~= agent then not_yours(id, guests[id]) end
     return { guest = describe_guests()[id] or refuse("There is no window " .. id .. "."), workspace = { name = guests[id] } }
   end
   -- Not by address: Hyprland gives the address of a closed window to the next one.
   local window = hl.get_window("stableid:" .. id)
   if not window or not window.workspace then refuse("There is no window " .. id .. ".") end
-  if holder(window.workspace.name) ~= agent then refuse("Window " .. id .. " is not on a workspace of yours.") end
+  if holder(window.workspace.name) ~= agent then not_yours(id, window.workspace.name) end
   return window
 end
 
@@ -409,10 +415,10 @@ local function for_browser(class, code) return desktop(GUESTS .. ("local class =
 function screen.browser_is_open(_, class) answer(for_browser(class, "answer(open and 'open' or 'closed')")) end
 
 -- The next window of the browser opens hidden and becomes a guest. Says "closed" when the browser has no
--- window yet, because the first one belongs to the person.
+-- window yet, because the first one belongs to the person, and "wait" while another agent opens one.
 function screen.expect(agent, workspace, class)
   if expected and expected.agent ~= agent and alive(expected.agent) and os.time() < expected.until_then then
-    refuse("Another agent is opening a window of this browser. Try again in a few seconds.")
+    answer("wait")
   end
   workspace = workspace_for(agent, workspace)
   local state = for_browser(class, [[
@@ -579,10 +585,10 @@ hl.timer(function()
   tell()
 end, { type = "repeat", timeout = 1000 })
 
--- Ten minutes after the last agent ended, the screen ends too.
+-- Ten minutes after the last agent ended, the screen ends too, unless the person is in it.
 local minutes = 0
 hl.timer(function()
-  minutes = minutes + 1
+  minutes = inside and 0 or minutes + 1
   for _, agent in pairs(holders) do
     if alive(agent) then minutes = 0 end
   end

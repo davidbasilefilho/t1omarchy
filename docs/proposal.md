@@ -145,14 +145,14 @@ Neither project has all of it:
 
 Browsers based on Chromium publish their pages to these commands only when they start with `--force-renderer-accessibility`. Turning accessibility on before the browser opened was not enough. `t1omarchy setup interactive --add own-browser` puts the option into the file that the command of the default browser reads its options from, so no list of browsers is kept here. Remote control of the browser is not the way: Chrome [does not allow it on the person's own profile](https://developer.chrome.com/blog/remote-debugging-port) through its start options since version 136, and it would help only with browsers.
 
-An agent in these apps acts as the person. That is why it is offered and never turned on by itself.
+An agent in these apps acts as the person. That is why it is offered and never turned on by itself, and `t1omarchy screen browser` refuses until the person has chosen it.
 
 **The same screen in both modes.** Only what is under it changes:
 
 - **Interactive:** it runs inside the person's desktop, hidden until they open it.
 - **Headless:** Omarchy signs in by itself after the disk unlocks and starts its desktop, so the screen runs inside that one, as in the interactive mode. The virtual machine of the tests confirms it with its monitor turned off, on both versions of Omarchy. The person watches from their own computer, over Tailscale or SSH, which is not built yet. There are no apps of a person there, because the machine has its own logins.
 
-**It has to stay light.** The screen starts only when an agent first needs it, and stops after a while without use, but never while a person is watching it. It has no bar, wallpaper or animations. A workspace is only a group of windows, and the apps weigh much more than the screens.
+**It has to stay light.** All apps on the screen together get a third of the memory, because the machine has other heavy work too, and an app that is ended for its memory leaves the others alone. The screen starts only when an agent first needs it, and stops after a while without use, but never while a person is watching it. It has no bar, wallpaper or animations. A workspace is only a group of windows, and the apps weigh much more than the screens.
 
 **Drivers, screen sharing and sound:**
 
@@ -184,9 +184,9 @@ About 770,000 keys and 18,885 lines went to the right windows, and all 1,514 tri
 It showed two things that the screen has to do:
 
 - **Know a window by its `stableId`, not by its address.** Hyprland gives the address of a closed window to the next one: 40 windows opened one after another had one address. An agent that remembers an address could type into the window of another one.
-- **Check that the text arrived.** Two lines were lost, and both were typed about 20 ms before their window was closed. So `type` looks for the text in the window before it answers, and tells the agent when the window does not show it. Terminals tell accessibility nothing, but foot and Ghostty can write their text to a file, and the screen starts them so that they do. This takes about 0.04 seconds in a terminal and 0.07 in Helium. An app knows nothing of the agent and confirms nothing itself, so looking is enough and a further step would add nothing.
+- **Check that the text arrived.** Two lines were lost, and both were typed about 20 ms before their window was closed. So `type` looks for every line of the text in the window before it answers, and fails when the window does not show all of it. Terminals tell accessibility nothing, but foot and Ghostty can write their text to a file, and the screen starts them so that they do. This takes about 0.04 seconds in a terminal and 0.07 in Helium. An app knows nothing of the agent and confirms nothing itself, so looking is enough and a further step would add nothing.
 
-What the trials showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
+Omarchy's commands can answer with the window that has the focus. With two agents that each had a browser on the screen, each answer came from the agent's own window. Advice in an answer that leads to Omarchy's own desktop for agents is left out.
 
 **The browser needs no tool of its own.** The same commands work a page with every kind of control, so there is no second tool for the browser. It would come back only if the trial with the person's own browser, or the [benchmark](#how-well-agents-use-it), shows something that these commands cannot do.
 

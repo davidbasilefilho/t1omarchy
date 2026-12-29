@@ -92,6 +92,11 @@ priv fn describe_window(window: screen.Window) -> str {
     "window ${window.id} on workspace ${window.workspace}: ${window.program}, ${window.title}\n"
 }
 
+/// On a machine that only agents use, its browser is theirs.
+priv fn may_use_browser() -> bool needs { std.sys.Env, std.sys.Fs } {
+    saved_mode() == .Some(.Headless) || (try { added()? }.ok() ?? []).contains("own-browser")
+}
+
 /// Does what an agent asks, and prints the answer when there is one.
 priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     let running = match action {
@@ -103,21 +108,32 @@ priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     }
     match action {
         .Open { workspace, command } => std.sys.Stdio.write_out(describe_window(running.open(command, workspace)?))?,
-        .Browser { workspace, address } => std.sys.Stdio.write_out(describe_window(running.open_browser(address, workspace)?))?,
+        .Browser { workspace, address } => {
+            if !may_use_browser() { fail .Refused("The person has not chosen that agents may use their browser. They can with `t1omarchy setup interactive --add own-browser`. Until then, use another way to read the web.") }
+            std.sys.Stdio.write_out(describe_window(running.open_browser(address, workspace)?))?
+        },
         .Windows => {
             let workspaces = std.text.join(running.workspaces()?, ", ")
             let windows = [describe_window(window) for window in running.windows()?]
             std.sys.Stdio.write_out("Your workspaces: ${if workspaces.is_empty() { "none" } else { workspaces }}\n${std.text.join(windows, "")}")?
         },
-        .Type { window, text } => std.sys.Stdio.write_out(if running.type_text(window, text)? {
-            "The text is in the window.\n"
-        } else {
-            "Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it.\n"
-        })?,
+        .Type { window, text } => match running.type_text(window, text)? {
+            .Whole => std.sys.Stdio.write_out("The text is in the window.\n")?,
+            .Untold => std.sys.Stdio.write_out("Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it.\n")?,
+            .Lacking => fail .Failed("Typed, but the window does not show all of the text. Look with `t1omarchy screen use $window screenshot` before you type it again."),
+        },
         .Key { window, shortcuts } => {
             let keys = ""
             for shortcut in shortcuts { keys.push(screen.shortcut(shortcut)?) }
+            let before = running.windows()?
             running.press_keys(window, keys)?
+            let after = running.windows()?
+            for other in after {
+                if !(before.any { old => old.id == other.id }) { std.sys.Stdio.write_out("Opened: ${describe_window(other)}")? }
+            }
+            for old in before {
+                if !(after.any { other => other.id == old.id }) { std.sys.Stdio.write_out("Closed: ${describe_window(old)}")? }
+            }
         },
         .Use { window, command } => {
             let options = command.clone()
@@ -134,7 +150,11 @@ priv fn act(action: ScreenAction) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         .Claim { workspace } => std.sys.Stdio.write_out("Workspace ${running.claim(workspace)?} is yours.\n")?,
         .Release { workspace } => running.release(workspace)?,
         .Move { window, workspace } => running.move_window(window, workspace)?,
-        .Close { window } => running.close(window)?,
+        .Close { window } => std.sys.Stdio.write_out(if running.close(window)? {
+            "Closed.\n"
+        } else {
+            "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it.\n"
+        })?,
         .Ask { message, wait } => std.sys.Stdio.write_out(ask(running, message, wait)?)?,
         .Show { workspace } => running.show(workspace)?,
         .Hide => running.hide()?,
@@ -153,7 +173,7 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
     for word in ["--app-name", "t1omarchy", "--sticky", "An agent needs you", text, "--exec", program, "screen", "show", workspace.clone()] { std.sys.arg(mut cmd, word) }
     let sent = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("The notification could not be sent.") }
     if sent.status != .Code(0) { fail .Failed("The notification could not be sent.") }
-    let .Some(seconds) = wait else { return "Asked. The person can use workspace $workspace until you go on.\n" }
+    let .Some(seconds) = wait else { return "Asked. The person can use workspace $workspace until you go on. Say it in your reply too, because they may be away from this computer.\n" }
     let looked = false
     for _ in 0..seconds * 2 {
         let shown = running.is_shown()?
@@ -161,7 +181,7 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
         looked = looked || shown
         std.time.sleep(std.time.millis(500))
     }
-    "The person did not come in $seconds seconds. They can still use workspace $workspace until you go on.\n"
+    "The person did not come in $seconds seconds. They can still use workspace $workspace until you go on. Say in your reply what you need, because they may be away from this computer.\n"
 }
 
 /// The exit code is 1 when the screen or the machine says no.
