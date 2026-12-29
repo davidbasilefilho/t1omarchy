@@ -6,7 +6,7 @@ namespace requirements
 pub enum Status { Ready, Missing, Unknown }
 
 /// What a requirement is on a person's computer: needed, a choice of the person, or left as the
-/// person has it. A machine that only agents use needs all of them.
+/// person has it. A machine that only agents use needs all of them, unless they are for a person.
 @derive(Copy, Eq)
 pub enum Interactive { Needed, Optional, Untouched }
 
@@ -42,6 +42,8 @@ pub struct Requirement {
     /// What goes wrong for an agent without it.
     pub why: str,
     pub interactive: Interactive,
+    /// Whether it only helps someone who sits in front of the machine.
+    pub for_person: bool = false,
     pub check: Check,
     /// `.None` when Omarchy brings it, or when t1omarchy cannot set it up yet.
     pub setup: Option<Setup> = .None,
@@ -201,6 +203,7 @@ pub fn all() -> Vec<Requirement> {
             title: "The bar has a button for the screen of the agents"
             why: "you watch and help the agents only through a command"
             interactive: .Optional
+            for_person: true
             check: .Succeeds(["bash", "-c", bar_button("check")])
             setup: .Some(Setup {
                 run: bar_button("run")
@@ -209,10 +212,11 @@ pub fn all() -> Vec<Requirement> {
         },
         Requirement {
             id: "agent-screens"
-            title: "Agents can open a screen without a monitor"
-            why: "agents change apps that they never see"
-            interactive: .Optional
-            check: .Installed("Xvnc")
+            title: "The desktop runs, also without a monitor"
+            why: "agents have no screen to use apps on"
+            interactive: .Untouched
+            // Omarchy signs in by itself and starts its desktop, and the screen of the agents opens inside it.
+            check: .Succeeds(["bash", "-c", "hyprctl instances -j | jq -e 'length > 0'"])
         },
     ]
 }

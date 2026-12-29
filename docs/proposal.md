@@ -150,7 +150,7 @@ An agent in these apps acts as the person. That is why it is offered and never t
 **The same screen in both modes.** Only what is under it changes:
 
 - **Interactive:** it runs inside the person's desktop, hidden until they open it.
-- **Headless:** nobody is logged in, so a desktop without a monitor starts with the machine, and the screen runs on it. Omarchy Cloud, [described below](#omarchy-is-building-a-server-edition), brings that desktop. The person watches from their own computer, over Tailscale or SSH. There are no apps of a person there, because the machine has its own logins.
+- **Headless:** Omarchy signs in by itself after the disk unlocks and starts its desktop, so the screen runs inside that one, as in the interactive mode. The virtual machine of the tests confirms it with its monitor turned off, on both versions of Omarchy. The person watches from their own computer, over Tailscale or SSH, which is not built yet. There are no apps of a person there, because the machine has its own logins.
 
 **It has to stay light.** The screen starts only when an agent first needs it, and stops after a while without use, but never while a person is watching it. It has no bar, wallpaper or animations. A workspace is only a group of windows, and the apps weigh much more than the screens, as the trial below shows.
 
@@ -297,7 +297,7 @@ A Ventoy stick needs a second partition named `cidata` for that configuration. T
 
 This is the main risk. Omarchy lists [Omarchy Server](https://omarchy.org/server) as coming in 2026, and two pull requests are open: a [server edition](https://github.com/omacom/omarchy/pull/11289) and its [slim installer plan](https://github.com/omacom/omarchy/pull/17279). A third, DHH's [Omarchy Cloud](https://github.com/omacom/omarchy/pull/23428), was merged on 2026-12-26 and is not in a release yet. It keeps one Hyprland running without a monitor or a login, on a virtual display and drawn by the processor, and is made for virtual machines and remote servers.
 
-They cover the base and not the agents: none mentions a private screen for each agent. Omarchy today gives agents one desktop of their own, inside the session of a person and on a machine with a graphics card. So t1omarchy stays a thin layer, uses the desktop of Omarchy Cloud in the headless mode if it works on a computer with a graphics card, drops each part that Omarchy starts to ship, and moves to the server edition when it is out.
+They cover the base and not the agents: none mentions a private screen for each agent. Omarchy today gives agents one desktop of their own, inside the session of a person and on a machine with a graphics card. So t1omarchy stays a thin layer, drops each part that Omarchy starts to ship, and moves to the server edition when it is out.
 
 ## Steps
 

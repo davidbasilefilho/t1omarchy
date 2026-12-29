@@ -13,10 +13,10 @@ vm ./t1omarchy setup headless --dry-run
 expect headless missing "${added[@]}" temporary-files
 
 echo "== the setup survives a restart"
-# The screens for agents are not made yet, so it ends with 1.
-vm ./t1omarchy setup headless && fail "the setup did not say that the screens are missing"
+vm ./t1omarchy setup headless
 restart
-expect headless ready "${added[@]}" temporary-files disk-unlock
+vm 'for _ in {1..60}; do hyprctl instances -j | jq -e "length > 0" >/dev/null && exit; sleep 0.5; done; exit 1' || fail "the desktop does not start by itself"
+expect headless ready "${added[@]}" temporary-files disk-unlock agent-screens
 [[ $(vm 'sudo snapper -c root --csvout list | wc -l') -gt 1 ]] || fail "there is no snapshot"
 
 vm curl -fsS --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1:3773/ || fail "T3 Code does not answer after the restart"
@@ -27,7 +27,7 @@ vm 'echo omarchy | sudo -k -S true' 2>/dev/null || fail "sudo locks everyone out
 vm 'sudo mv /usr/local/lib/t1omarchy/away /usr/local/lib/t1omarchy/agent-sudo'
 
 echo "== a second run has nothing to do"
-second=$(vm ./t1omarchy setup headless) || true
+second=$(vm ./t1omarchy setup headless)
 [[ $second == *"Nothing to set up."* ]] || fail "the second run changed something: $second"
 
 echo "== the way back"
