@@ -14,7 +14,8 @@ test "any text becomes the keys of a keyboard that has its letters where a real 
 
 test "a program reads each Tab of a row by itself" {
     assert pieces("a\tb\n") == ["a\tb\n"]
-    assert pieces("a\t\t\tb\n\n") == ["a\t", "\t", "\tb\n", "\n"]
+    assert pieces("a\t\t\tb\n\n") == ["a\t", "\t", "\t", "b\n", "\n"]
+    assert pieces("\tb\t") == ["\t", "b\t"]
 }
 
 test "the entry of a browser tells how it starts and what its windows are called" {

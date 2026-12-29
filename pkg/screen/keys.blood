@@ -67,12 +67,16 @@ priv fn parts(text: str) -> Vec<Part> {
 }
 
 /// A text in parts that a program has to read one by one. Some, as LibreOffice, take a Tab or an Enter that comes again
-/// before they have read the first for one key.
+/// before they have read the first for one key, and do what comes right after the second before it.
+/// The first may be the same as the last of the text before.
 priv fn pieces(text: str) -> Vec<str> {
     let found: Vec<str> = [""]
     let last = ""
+    let was_again = false
     for character in characters(text) {
-        if character == last && (character == "\t" || character == "\n") { found.push("") }
+        let is_again = (character == last || last.is_empty()) && (character == "\t" || character == "\n")
+        if !last.is_empty() && (is_again || was_again) { found.push("") }
+        was_again = is_again
         found[found.len() - 1].push(character)
         last = character.clone()
     }

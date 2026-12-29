@@ -1063,6 +1063,17 @@ function screen.close(agent, id)
   hl.dispatch(hl.dsp.window.close({ window = "stableid:" .. id }))
 end
 
+-- The other windows of the program of a window, and whether each came after it.
+function screen.siblings(agent, id)
+  local window, lines = own(agent, id), {}
+  for _, other in ipairs(window.guest and {} or hl.get_windows()) do
+    if other.pid == window.pid and other.stable_id ~= id then
+      lines[#lines + 1] = table.concat({ other.stable_id, tonumber(other.stable_id, 16) > tonumber(id, 16) and "later" or "before", (other.title:gsub("%c", " ")) }, "\t")
+    end
+  end
+  answer(table.concat(lines, "\n"))
+end
+
 local silent = {} -- windows that show their text to nobody, as most terminals
 
 function screen.silence(agent, id)

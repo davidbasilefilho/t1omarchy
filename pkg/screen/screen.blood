@@ -387,16 +387,49 @@ pub fn Screen.press_keys(screen: Screen, window: str, keys: str) needs { Desktop
     fail .Failed("The keyboard was not free for two seconds.")
 }
 
+/// Refuses the keys for a window while a dialog of its program is in front that has to be answered first. The program
+/// would give them to the dialog, where a Return presses whatever button has the focus.
+priv fn Screen.refuse_behind_dialog(screen: Screen, window: str) needs { Machine } fails { Error } {
+    let siblings = [line.split("\t") for line in ask(screen, "siblings", [.Some(window.clone())])?.lines()]
+    if siblings.is_empty() { return }
+    let target = screen.target(window, false)?
+    let lines = run(["bash", "-c", DIALOGS, "dialogs", target.process.clone()], screen.environment)?.stdout.lines()
+    let is_dialog = screen.windows()?.any { other => other.id == window && lines.contains(other.title) }
+    for sibling in siblings {
+        // A dialog may open another one, and then the later one is in front.
+        if sibling.len() != 3 || !lines.contains(sibling[2]) || (is_dialog && sibling[1] != "later") { continue }
+        fail .Refused("The dialog '${sibling[2]}', window ${called(sibling[0])}, is in front of this window and would take the keys, so nothing was pressed. Answer or close it first.")
+    }
+}
+
+/// The names of the windows of the program `$1` that keep the person from its other ones until they are answered. State
+/// 16 is "modal" and state 25 "showing".
+priv const DIALOGS: str = r#"bus=$(busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress | cut -d'"' -f2)
+ask() { busctl --address="$bus" --timeout=1 "$@" 2>/dev/null; }
+at=org.a11y.atspi.Accessible root=/org/a11y/atspi/accessible/root
+for app in $(ask call org.a11y.atspi.Registry $root $at GetChildren | grep -o '":[^"]*"' | tr -d '"'); do
+  [[ $(ask call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s "$app") == "u $1" ]] || continue
+  for window in $(ask --json=short call "$app" $root $at GetChildren | jq -r '.data[0][][1]'); do
+    read -r _ _ states _ < <(ask call "$app" "$window" $at GetState)
+    (( states >> 16 & 1 && states >> 25 & 1 )) && ask --json=short get-property "$app" "$window" $at Name | jq -r '.data | gsub("[[:cntrl:]]"; " ")'
+  done
+done
+exit 0"#
+
 /// Presses several shortcuts, as [[screen.shortcut]] gives them, one after the other.
-pub fn Screen.press_all_keys(screen: Screen, window: str, shortcuts: Vec<str>) needs { Desktop } fails { Error } {
+pub fn Screen.press_all_keys(screen: Screen, window: str, shortcuts: Vec<str>) needs { Machine } fails { Error } {
+    screen.refuse_behind_dialog(window)?
     let last = ""
     let keys = ""
+    let was_again = false
     for shortcut in shortcuts {
-        // Some programs, as LibreOffice, take the same key again for one key when they have not read the first.
-        if shortcut == last {
+        // As the pieces of a text, which [[screen.pieces]] explains.
+        let is_again = shortcut == last || last.is_empty()
+        if !last.is_empty() && (is_again || was_again) {
             screen.press_keys(window, std.mem.take(mut keys))?
             screen.settle(window)?
         }
+        was_again = is_again
         keys.push(shortcut)
         last = shortcut.clone()
     }
@@ -481,6 +514,7 @@ priv fn still_ms(target: Target) -> u64 { if target.is_on_desktop { 500 } else {
 /// Writes text with the keyboard and looks whether it is in the window afterwards.
 pub fn Screen.type_text(screen: Screen, window: str, text: str) -> Arrival needs { Machine } fails { Error } {
     let target = screen.target(window, true)?
+    screen.refuse_behind_dialog(window)?
     // A sheet shows what stands between two tabs in cells of their own.
     let lines = [without_spaces(line) for line in text.replace("\t", "\n").lines() if !line.trim().is_empty()]
     let before: Option<str> = if lines.is_empty() { .None } else { screen.text_of(window, target)? }

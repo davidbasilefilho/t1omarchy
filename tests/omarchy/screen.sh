@@ -138,6 +138,11 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   [[ $(hyprctl cursorpos) == "$pointer" ]]
   # LibreOffice takes Tabs that come too fast for one, and a dialog of it comes a while after its shortcut.
   sheet=$(screen open libreoffice --calc --norestore | ~/agent/the)
+  # The first time it welcomes with a dialog, which would take the keys and press its own buttons with them.
+  if welcome=$(screen windows | grep -oP '^  \K\w+(?=.*Welcome to)'); then
+    screen type "$sheet" $'x\n' 2>&1 | grep "in front of this window"
+    screen close "$welcome"
+  fi
   screen type "$sheet" $'one\t\t\ttwo\n'
   screen use "$sheet" read | grep 'A1: one | D1: two'
   { screen key "$sheet" ctrl+1; screen use "$sheet" screenshot; } | grep 'soffice,Format Cells'
