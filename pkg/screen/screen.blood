@@ -821,10 +821,7 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
         return "$printed\nPressed Return.\n"
     }
     if verb == .Press && answer.stderr.contains(CLOSED_LIST) { return screen.choose_in_list(window, target, words)? }
-    if verb == .Press && answer.stderr.contains(NOT_FILLED) {
-        screen.settle(window)?
-        answer = screen.look(target, verb, words)?
-    }
+    if verb == .Press && answer.stderr.contains(NOT_FILLED) { return screen.leave_field(window, target, words, answer)? }
     if verb == .Press && !target.is_on_desktop && answer.stderr.contains(NO_FOCUS) { let _ = ask(screen, "behind", [.Some(window.clone())])? }
     let said = finished(answer, target)?
     // A field for a number shows the text at once, and many programs take it only when the cursor leaves the field.
@@ -845,9 +842,24 @@ priv fn is_same_menu(said: str) -> bool {
     !matches.is_empty() && matches[0].starts_with("menu") && matches.all { line => line == matches[0] }
 }
 
-/// Omarchy's command looks at once whether a field has its text, and some programs, as Chrome for a number, take it a
-/// moment later.
+/// Omarchy's command looks at once whether a field has its text, and some programs, as Chrome for a number, tell it
+/// only when the cursor has left the field.
 priv const NOT_FILLED: str = "after filling it, not the text given"
+
+/// Leaves the field that was filled, after which the program tells its text, and says what it is. `answer` stands when
+/// the field still has another one.
+priv fn Screen.leave_field(screen: Screen, window: str, target: Target, options: Vec<str>, answer: std.sys.Output) -> str needs { Machine } fails { Error } {
+    let words = options.clone()
+    let text = take_option(mut words, "--text") ?? ""
+    screen.press_keys(window, shortcut("Tab")?)?
+    screen.settle_to_look(.Some(window.clone()))?
+    let listed = finished(screen.look(target, .Controls, [])?, target)?
+    let rows = [control for line in listed.lines() if read_control(line) is .Some(control)]
+    let filled = rows.any { row => (row.number == words[0] || row.name == words[0]) && row.value == text }
+    if !filled { return finished(answer, target)? }
+    if words.contains("--enter") { screen.press_keys(window, shortcut("Return")?)? }
+    "filled '${words[0]}' = '$text'\n"
+}
 
 /// Omarchy's command chooses only an option that it can read, and many programs tell none before their list is open.
 priv const CLOSED_LIST: str = "first to see the options this app provides"
