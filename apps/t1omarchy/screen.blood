@@ -1,10 +1,9 @@
 namespace t1omarchy
 
-/// What an agent does on the screen of the agents. A window is named by the number that `open` and
-/// `windows` print.
+/// What an agent does on the screen of the agents. A window goes by the name that `open` and `windows` print.
 @derive(cli.Command, Eq, Show)
 pub enum ScreenAction {
-    @cli.Command(help: "Start a program on a workspace of yours and print its window. The screen starts by itself, and you get a workspace when you have none")
+    @cli.Command(help: "Start a program on a workspace of yours and print its window with its buttons and fields. The screen starts by itself, and you get a workspace when you have none")
     Open {
         @cli.Command(help: "Which of your workspaces, instead of the first one")
         workspace: Option<str>,
@@ -15,6 +14,8 @@ pub enum ScreenAction {
     Browser {
         @cli.Command(help: "Which of your workspaces, instead of the first one")
         workspace: Option<str>,
+        @cli.Command(help: "Show the page in this browser window of yours, in place of the one there, and open no other window", value_name: "WINDOW")
+        window: Option<str>,
         @cli.Command(positional: true, help: "The address of a page")
         address: str,
     },
@@ -22,26 +23,26 @@ pub enum ScreenAction {
     Windows,
     @cli.Command(help: "Write text in a window with the keyboard. It works while other agents write too, and without the window in front")
     Type {
-        @cli.Command(positional: true, help: "The number of the window")
+        @cli.Command(positional: true, help: "The window, as `open` and `windows` name it")
         window: str,
         @cli.Command(positional: true, allow_hyphen_values: true, help: "The text")
         text: str,
     },
     @cli.Command(help: "Press shortcuts in a window, such as ctrl+s or Return")
     Key {
-        @cli.Command(positional: true, help: "The number of the window")
+        @cli.Command(positional: true, help: "The window, as `open` and `windows` name it")
         window: str,
         @cli.Command(positional: true, help: "One or more, in order")
         shortcuts: Vec<str>,
     },
     @cli.Command(help: "Work a window by the names of its buttons and fields, as `omarchy agent computer` does")
     Use {
-        @cli.Command(positional: true, help: "The number of the window")
+        @cli.Command(positional: true, help: "The window, as `open` and `windows` name it")
         window: str,
-        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. For what has no name: click <x> <y> [--button right] [--double], drag <x1> <y1> <x2> <y2> and scroll <notches> [x y], with the places as in the screenshot")
+        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. press takes several controls in a row, each with its own options. For what has no name: click <x> <y> [--button right] [--double], drag <x1> <y1> <x2> <y2> and scroll <notches> [x y], with the places as in the screenshot")
         command: Vec<str>,
     },
-    @cli.Command(help: "Record what the programs of all agents on the screen play, and print the path of the recording. Start it before what you want to hear, because it takes its whole time")
+    @cli.Command(help: "Record what your windows play, and print the path of the recording. Start it before what you want to hear, because it takes its whole time")
     Listen {
         @cli.Command(positional: true, help: "How many seconds, up to 300. 10 without it")
         seconds: Option<u64>,
@@ -58,14 +59,14 @@ pub enum ScreenAction {
     },
     @cli.Command(help: "Move a window to another workspace of yours")
     Move {
-        @cli.Command(positional: true, help: "The number of the window")
+        @cli.Command(positional: true, help: "The window, as `open` and `windows` name it")
         window: str,
         @cli.Command(positional: true, help: "The number of the workspace")
         workspace: str,
     },
     @cli.Command(help: "Ask a window to close")
     Close {
-        @cli.Command(positional: true, help: "The number of the window")
+        @cli.Command(positional: true, help: "The window, as `open` and `windows` name it")
         window: str,
     },
     @cli.Command(help: "Tell the person that you need them, as for a sign-in, and let them use your workspace. Then check what they did")
@@ -90,13 +91,80 @@ pub enum ScreenAction {
     Stop,
 }
 
-priv fn describe_window(window: screen.Window) -> str {
-    "window ${window.id} on workspace ${window.workspace}: ${window.program}, ${window.title}\n"
+/// The name of a window for agents, which is a word also when the number of the window is one, so that an answer needs
+/// no quotes around it. Those in the browser of the person have a letter already.
+priv fn name_of(window: screen.Window) -> str { screen.called(window.id) }
+
+/// The window that an agent names.
+priv fn id_of(name: str) -> str { try { std.text.strip_prefix(name, "w")? }.ok() ?? name.clone() }
+
+priv fn number(workspace: str) -> u64 { std.num.parse_u64(workspace) ?? 0 }
+
+/// A window as agents read it.
+@derive(std.Json)
+priv struct Shown { window: str, workspace: u64, program: str, title: str }
+
+priv fn shown(windows: Vec<screen.Window>) -> Vec<Shown> {
+    [Shown { window: name_of(window), workspace: number(window.workspace), program: window.program.clone(), title: window.title.clone() } for window in windows]
 }
 
-/// The windows that `others` lacks.
-priv fn missing_from(others: Vec<screen.Window>, windows: Vec<screen.Window>) -> Vec<screen.Window> {
-    windows.filter { window => !(others.any { other => other.id == window.id }) }
+/// A window that just opened. What it shows comes along, and says its title again.
+@derive(std.Json)
+priv struct Opened { window: str, workspace: u64, program: str }
+
+@derive(std.Json)
+priv struct Untitled { title: str }
+
+@derive(std.Json)
+priv struct Overview { workspaces: Vec<u64>, windows: Vec<Shown> }
+
+@derive(std.Json)
+priv struct Opening { opened: Vec<Shown> }
+
+@derive(std.Json)
+priv struct Closing { closed: Vec<Shown> }
+
+@derive(std.Json)
+priv struct Linking { links: Vec<str>, note: str }
+
+priv const LINKS: str = "An app asked to open this, and nothing opened. `t1omarchy screen browser <ADDRESS>` does if you need it."
+
+@derive(std.Json)
+priv struct Recording { recording: str, note: str }
+
+@derive(std.Json, Copy)
+priv struct Claimed { workspace: u64 }
+
+@derive(std.Json)
+priv struct Note { note: str }
+
+/// Prints an answer in TOON.
+priv fn say<T: std.Json>(answer: T) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(screen.toon_of(std.json.encode(answer)))?
+}
+
+priv fn say_opened(running: screen.Screen, window: screen.Window, seen: str) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
+    if seen.is_empty() { say(Untitled { title: window.title.clone() })? } else { std.sys.Stdio.write_out(seen)? }
+    say_news(running, window.id, "", true)?
+}
+
+/// Says which windows came or went since the agent last heard, except the one that the answer names already, and what
+/// is in the new ones. So nobody misses a dialog, or waits and looks for one.
+priv fn say_news(running: screen.Screen, except: str, said: str, with_controls: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    let news = running.news()?
+    if !news.links.is_empty() { say(Linking { links: news.links.clone(), note: LINKS })? }
+    let closed = shown(news.closed.filter { window => window.id != except })
+    if !closed.is_empty() { say(Closing { closed })? }
+    let opened = news.opened.filter { window => window.id != except }
+    if opened.is_empty() { return }
+    say(Opening { opened: shown(opened) })?
+    if !with_controls { return }
+    for window in opened {
+        // Omarchy's command lists a dialog itself when the press gave it the focus.
+        if !window.title.is_empty() && said.contains(window.title) { continue }
+        std.sys.Stdio.write_out(running.look_into(window.id)?)?
+    }
 }
 
 /// On a machine that only agents use, its browser is theirs.
@@ -116,30 +184,40 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
         },
     }
     match action {
-        .Open { workspace, command } => std.sys.Stdio.write_out(describe_window(running.open(command, workspace)?))?,
-        .Browser { workspace, address } => {
+        .Open { workspace, command } => {
+            let (window, seen) = running.open(command, workspace)?
+            say_opened(running, window, seen)?
+        },
+        .Browser { workspace, window, address } => {
             if !may_use_browser() { fail .Refused("The person has not chosen that agents may use their browser. They can with `t1omarchy setup interactive --add own-browser`. Until then, use another way to read the web.") }
-            std.sys.Stdio.write_out(describe_window(running.open_browser(address, workspace)?))?
+            let .Some(name) = window else {
+                let opened = running.open_browser(address, workspace)?
+                return say_opened(running, opened, running.first_look(opened.id, .None)?)?
+            }
+            let before = running.go_to(id_of(name), address)?
+            let .Some(same) = running.windows()?.find { other => other.id == id_of(name) } else { fail .Failed("The window closed.") }
+            say_opened(running, same, running.first_look(same.id, .Some(before))?)?
         },
         .Windows => {
-            let workspaces = std.text.join(running.workspaces()?, ", ")
-            let windows = [describe_window(window) for window in running.windows()?]
-            std.sys.Stdio.write_out("Your workspaces: ${if workspaces.is_empty() { "none" } else { workspaces }}\n${std.text.join(windows, "")}")?
+            running.settle_to_look(.None)?
+            let links = running.news()?.links
+            if !links.is_empty() { say(Linking { links, note: LINKS })? }
+            say(Overview { workspaces: [number(workspace) for workspace in running.workspaces()?], windows: shown(running.windows()?) })?
         },
-        .Type { window, text } => match running.type_text(window, text)? {
-            .Whole => std.sys.Stdio.write_out("The text is in the window.\n")?,
-            .Untold => std.sys.Stdio.write_out("Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it.\n")?,
-            .Lacking => fail .Failed("Typed, but the window does not show all of the text. Look with `t1omarchy screen use $window screenshot` before you type it again."),
+        .Type { window, text } => {
+            let arrival = running.type_text(id_of(window), text)?
+            running.settle(id_of(window))?
+            say_news(running, "", "", true)?
+            match arrival {
+                .Whole => say(Note { note: "The text is in the window." })?,
+                .Untold => say(Note { note: "Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it." })?,
+                .Lacking => fail .Failed("Typed, but the window does not show all of the text. Look with `t1omarchy screen use $window screenshot` before you type it again."),
+            }
         },
         .Key { window, shortcuts } => {
-            let keys = std.text.join([screen.named_shortcut(shortcut)? for shortcut in shortcuts], "")
-            let before = running.windows()?
-            running.press_keys(window, keys)?
-            // A dialog that they open is there by then, unless another program shows it.
-            running.wait_until_read(window)?
-            let after = running.windows()?
-            for opened in missing_from(before, after) { std.sys.Stdio.write_out("Opened: ${describe_window(opened)}")? }
-            for closed in missing_from(after, before) { std.sys.Stdio.write_out("Closed: ${describe_window(closed)}")? }
+            running.press_all_keys(id_of(window), [screen.named_shortcut(shortcut)? for shortcut in shortcuts])?
+            running.settle(id_of(window))?
+            say_news(running, "", "", true)?
         },
         .Use { window, command } => {
             let options = command.clone()
@@ -147,21 +225,32 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             let .Some(verb) = screen.Verb.from_name(name) else {
                 fail .Refused("'$name' is not one of controls, read, press, screenshot, click, drag and scroll.")
             }
-            std.sys.Stdio.write_out(running.use_window(window, verb, options)?)?
+            let said = running.use_window(id_of(window), verb, options)?
+            std.sys.Stdio.write_out(said)?
+            let is_quiet = options.contains("--no-changes")
+            if is_quiet { running.settle(id_of(window))? }
+            say_news(running, "", said, !is_quiet)?
         },
         .Listen { seconds } => {
             let time = seconds ?? 10
-            std.sys.Stdio.write_out(if running.listen(time)? is .Some(path) { "$path\nIt holds the sound of all agents.\n" } else { "Nothing on the screen played a sound in $time seconds.\n" })?
+            match running.listen(time)? {
+                .Some(heard) => say(Recording { recording: heard.path.clone(), note: if heard.is_shared { "Another agent has a window of the same browser, so its sound may be in it too." } else { "It holds only the sound of your windows." } })?,
+                .None => say(Note { note: "No window of yours played a sound in $time seconds." })?,
+            }
         },
-        .Claim { workspace } => std.sys.Stdio.write_out("Workspace ${running.claim(workspace)?} is yours.\n")?,
+        .Claim { workspace } => say(Claimed { workspace: number(running.claim(workspace)?) })?,
         .Release { workspace } => running.release(workspace)?,
-        .Move { window, workspace } => running.move_window(window, workspace)?,
-        .Close { window } => std.sys.Stdio.write_out(if running.close(window)? {
-            "Closed.\n"
-        } else {
-            "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it.\n"
-        })?,
-        .Ask { message, wait } => std.sys.Stdio.write_out(ask(running, message, wait)?)?,
+        .Move { window, workspace } => running.move_window(id_of(window), workspace)?,
+        .Close { window } => {
+            let is_closed = running.close(id_of(window))?
+            say(Note { note: if is_closed {
+                "Closed."
+            } else {
+                "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it."
+            } })?
+            say_news(running, id_of(window), "", true)?
+        },
+        .Ask { message, wait } => say(Note { note: ask(running, message, wait)? })?,
         .Show { workspace } => running.show(workspace)?,
         .Hide => running.hide()?,
         .Toggle => running.toggle()?,
@@ -184,15 +273,15 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
     cmd.args = ["--app-name", "t1omarchy", "--sticky", headline, text, "--exec", program, "screen", "show", workspace.clone()]
     let sent = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("The notification could not be sent.") }
     if sent.status != .Code(0) { fail .Failed("The notification could not be sent.") }
-    let .Some(seconds) = wait else { return "Asked. The person can use workspace $workspace until you go on. Say it in your reply too, because they may be away from this computer.\n" }
+    let .Some(seconds) = wait else { return "Asked. The person can use workspace $workspace until you go on. Say it in your reply too, because they may be away from this computer." }
     let looked = false
     for _ in 0..seconds * 2 {
         let shown = running.is_shown()?
-        if looked && !shown { return "The person looked at workspace $workspace and left it. Check what they did.\n" }
+        if looked && !shown { return "The person looked at workspace $workspace and left it. Check what they did." }
         looked = looked || shown
         std.time.sleep(std.time.millis(500))
     }
-    "The person did not come in $seconds seconds. They can still use workspace $workspace until you go on. Say in your reply what you need, because they may be away from this computer.\n"
+    "The person did not come in $seconds seconds. They can still use workspace $workspace until you go on. Say in your reply what you need, because they may be away from this computer."
 }
 
 /// The exit code is 1 when the screen or the machine says no.

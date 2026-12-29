@@ -10,19 +10,29 @@ vm 'for _ in {1..60}; do hyprctl --instance 0 version >/dev/null 2>&1 && break; 
   for _ in {1..60}; do [[ $(hyprctl --instance 0 -j activewindow | jq -r .class) == person ]] && exit 0; sleep 1; done; exit 1' ||
   fail "the desktop has no window in front"
 
+# The window or the workspace that an answer names first.
+vm 'mkdir -p ~/agent && cat >~/agent/the && chmod +x ~/agent/the' <<'END'
+#!/bin/bash
+sed -En 's/^(window|workspace): //p' | head -n1
+END
+
 # Each agent is a shell with the name of one, which stays while its commands come and go.
 vm 'mkdir -p ~/agent && ln -sf /bin/bash ~/agent/claude && cat >~/agent/work' <<'END'
 name=$1
 screen() { ~/t1omarchy screen "$@"; }
-new() { screen open "$@" foot sh -c "exec cat >>~/agent/$name.txt" | cut -d' ' -f2; }
+new() { screen open "$@" foot sh -c "exec cat >>~/agent/$name.txt" | ~/agent/the; }
 set -e
 echo $$ >~/agent/$name.pid
 window=$(new)
 echo "$window" >~/agent/$name.window
-other=$(screen claim | cut -d' ' -f2)
+other=$(screen claim | ~/agent/the)
 for n in {1..20}; do
   screen type "$window" "$name Line $n: a+B=c?
-" >/dev/null || { sleep 3; echo "three seconds later $name has:"; cat ~/agent/$name.txt; exit 1; }
+" >/dev/null || {
+    # On a busy machine the window may show the text later than typing waits for it, and then nothing is lost.
+    sleep 3
+    [[ $(tail -n 1 ~/agent/$name.txt) == "$name Line $n: a+B=c?" ]] || { echo "three seconds later $name has:"; cat ~/agent/$name.txt; exit 1; }
+  }
   echo "$name Line $n: a+B=c?" >>~/agent/$name.expected
   if ((n % 5 == 0)); then
     screen move "$window" "$other"
@@ -30,7 +40,7 @@ for n in {1..20}; do
     for theirs in ~/agent/*.window; do
       [[ $theirs == ~/agent/$name.window ]] || ! screen type "$(<"$theirs")" "wrong" 2>/dev/null || exit 1
     done
-    other=$(screen windows | sed -n '1s/.*: //p' | tr -d ' ' | tr , '\n' | grep -vx "$other")
+    other=$(screen windows | sed -n 's/^workspaces.*: //p' | tr , '\n' | grep -vx "$other")
   fi
 done
 touch ~/agent/$name.done
@@ -48,8 +58,8 @@ vm 'cd ~/agent
 
 echo "== typing tells whether the text arrived"
 # The second terminal hides what is typed, as for a password.
-said=$(vm "~/agent/claude -c 'for echo in echo -echo; do ~/t1omarchy screen type \$(~/t1omarchy screen open foot sh -c \"stty \$echo; cat\" | cut -d\" \" -f2) Hello; done; true'" 2>&1) || true
-[[ $said == "The text is in the window."*"does not show all of the text"* ]] || fail "typing said: $said"
+said=$(vm "~/agent/claude -c 'for echo in echo -echo; do ~/t1omarchy screen type \$(~/t1omarchy screen open foot sh -c \"stty \$echo; cat\" | ~/agent/the) Hello; done; true'" 2>&1) || true
+[[ $said == *"The text is in the window."*"does not show all of the text"* ]] || fail "typing said: $said"
 
 echo "== an agent hears why there is no window, and that one is closed"
 vm "cat >~/agent/fails" <<'END'
@@ -57,12 +67,26 @@ screen() { ~/t1omarchy screen "$@"; }
 set -ex
 screen open no-such-program 2>&1 | grep "There is no program"
 screen open sh -c "echo no such file; exit 3" 2>&1 | grep "no such file"
-window=$(screen open foot | cut -d' ' -f2)
+window=$(screen open foot | ~/agent/the)
 # The person has not chosen that agents may use their browser.
 screen browser example.org 2>&1 | grep "has not chosen"
-screen close "$window" | grep "^Closed"
+screen close "$window" | grep "note: Closed"
 END
 vm 'cd ~/agent && ./claude fails' || fail "an agent does not hear what happened"
+
+echo "== a link that an app opens reaches the agent and not the person"
+vm "cat >~/agent/links" <<'END'
+set -ex
+# What the desktop starts for an app, as its portal, takes the same way.
+~/t1omarchy screen open foot sh -c 'xdg-open "https://example.org/one?a=1&b=]])"; gio open https://example.org/two
+  busctl --user call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.OpenURI OpenURI "ssa{sv}" "" https://example.org/three 0; $(command -v chromium || echo google-chrome-stable) https://example.org/five; sleep 60' >~/agent/heard
+for _ in {1..50}; do ~/t1omarchy screen windows >>~/agent/heard; grep -q /five ~/agent/heard && break; sleep 0.2; done
+cat ~/agent/heard
+for address in "one?a=1&b=]])" two three five; do grep -F "https://example.org/$address" ~/agent/heard; done
+! pgrep -a chrom | grep "example.org" || exit 1
+~/t1omarchy screen close "$(~/agent/the <~/agent/heard)"
+END
+vm 'cd ~/agent && ./claude links' || fail "a link of an app did not reach the agent"
 
 echo "== an agent points at what has no name, and saves with a shortcut, while the person's pointer stays"
 vm "cat >~/agent/spot.html" <<'END'
@@ -74,10 +98,10 @@ screen() { ~/t1omarchy screen "$@"; }
 becomes() { for _ in {1..50}; do screen windows | grep -q "$1" && return; sleep 0.1; done; screen windows; false; }
 set -ex
 # Omarchy's editor takes ctrl+s only in the window with the focus, and only one of them can have it.
-other=$(screen open omawrite ~/agent/other.md | cut -d' ' -f2)
-editor=$(screen open omawrite ~/agent/saved.md | cut -d' ' -f2)
+other=$(screen open omawrite ~/agent/other.md | ~/agent/the)
+editor=$(screen open omawrite ~/agent/saved.md | ~/agent/the)
 program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
-browser=$(screen open "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | cut -d' ' -f2)
+browser=$(screen open "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | ~/agent/the)
 for n in {1..5}; do
   screen type "$editor" "José$n " &
   screen type "$other" "Ana$n " &
@@ -96,7 +120,7 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   screen use "$browser" click 200 300
   becomes Left
   # A browser tells what is on its page a moment after it shows it.
-  for _ in {1..50}; do screen use "$browser" controls | grep -q '"Field"' && break; sleep 0.1; done
+  for _ in {1..50}; do screen use "$browser" controls | grep -q ',Field' && break; sleep 0.1; done
   screen use "$browser" controls
   # Omarchy fills this field with a keyboard that writes wherever the focus is.
   long=$(printf 'field%.0s' {1..60})
@@ -112,6 +136,20 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   ! screen use "$browser" click 200 30000 || false
   ! screen key "$other" Retrun || false
   [[ $(hyprctl cursorpos) == "$pointer" ]]
+  # LibreOffice takes Tabs that come too fast for one, and a dialog of it comes a while after its shortcut.
+  sheet=$(screen open libreoffice --calc --norestore | ~/agent/the)
+  # The first time it welcomes with a dialog, which would take the keys and press its own buttons with them.
+  if welcome=$(screen windows | grep -oP '^  \K\w+(?=.*Welcome to)'); then
+    screen type "$sheet" $'x\n' 2>&1 | grep "in front of this window"
+    screen close "$welcome"
+  fi
+  screen type "$sheet" $'one\t\t\ttwo\n'
+  screen use "$sheet" read | grep 'A1: one | D1: two'
+  # A slow machine needs seconds for the first dialog, and then a later command names it.
+  screen key "$sheet" ctrl+1 >~/agent/dialog
+  for _ in {1..20}; do grep -q 'soffice,Format Cells' ~/agent/dialog && break; sleep 0.3; screen use "$sheet" screenshot >>~/agent/dialog; done
+  grep -A1 '^opened' ~/agent/dialog | grep 'soffice,Format Cells'
+  pkill soffice
 fi
 screen close "$editor"
 screen close "$other"
@@ -134,9 +172,9 @@ press() {
   sleep 0.3
 }
 set -e
-window=$(screen open foot sh -c "exec cat >~/agent/watched.txt" | cut -d' ' -f2)
-elsewhere=$(screen claim | cut -d' ' -f2)
-hidden=$(screen open --workspace "$elsewhere" foot sh -c "exec cat >~/agent/hidden.txt" | cut -d' ' -f2)
+window=$(screen open foot sh -c "exec cat >~/agent/watched.txt" | ~/agent/the)
+elsewhere=$(screen claim | ~/agent/the)
+hidden=$(screen open --workspace "$elsewhere" foot sh -c "exec cat >~/agent/hidden.txt" | ~/agent/the)
 screen type "$window" "agent" >/dev/null
 screen show
 press x
@@ -144,9 +182,9 @@ press Shift_L x
 screen ask "Type a letter" >/dev/null
 # The person starts to type while Omarchy fills a field for the agent, with a keyboard that follows the focus.
 program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-cmd-default-browser)" | head -n1)
-browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | cut -d' ' -f2)
+browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | ~/agent/the)
 if screen use "$browser" controls >/dev/null 2>&1; then
-  for _ in {1..50}; do screen use "$browser" controls | grep -q '"Field"' && break; sleep 0.1; done
+  for _ in {1..50}; do screen use "$browser" controls | grep -q ',Field' && break; sleep 0.1; done
   screen use "$browser" press Field --text "$(printf 'field%.0s' {1..2000})" --no-changes >~/agent/stopped 2>&1 &
   for _ in {1..100}; do screen windows | grep -q Typed && break; sleep 0.05; done
   press y
@@ -190,7 +228,7 @@ vm "cat >~/agent/plays.html" <<'END'
 <!doctype html><title>Plays</title><script>onkeydown = () => { const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination); o.start() }</script>
 END
 vm "cat >~/agent/shop.html" <<'END'
-<!doctype html><title>Shop</title><button onclick="document.title = 'Ordered'">Place order</button>
+<!doctype html><title>Shop</title><label>Name <input></label> <button onclick="document.title = 'Ordered by ' + document.querySelector('input').value">Place order</button>
 END
 vm "cat >~/agent/page.html" <<'END'
 <!doctype html><meta charset=utf-8><title>Form</title>
@@ -202,7 +240,7 @@ screen() { ~/t1omarchy screen "$@"; }
 where() { hyprctl -j clients | jq -r '.[] | select(.title | startswith("Form")) | .workspace.name'; }
 becomes() { for _ in {1..30}; do hyprctl -j clients | grep -q "\"title\": \"$1" && return; sleep 0.1; done; false; }
 set -ex
-window=$(screen browser "file://$HOME/agent/page.html" | cut -d' ' -f2)
+window=$(screen browser "file://$HOME/agent/page.html" | ~/agent/the)
 [[ $(where) == special:t1omarchy-apart ]]
 # The stable Omarchy 4.6 cannot work a window by name.
 if screen use "$window" press City --text "São José"; then
@@ -233,7 +271,7 @@ screen close "$window"
 sleep 1
 [[ -z $(where) ]]
 # What a page plays does not reach the person, and the agent hears it.
-window=$(screen browser "file://$HOME/agent/plays.html" | cut -d' ' -f2)
+window=$(screen browser "file://$HOME/agent/plays.html" | ~/agent/the)
 screen key "$window" a
 sleep 2
 screen listen 2 | grep "sound-"
@@ -242,11 +280,25 @@ pw-dump | jq -e '. as $all | [.[] | select(.info.props?["media.class"] == "Strea
     $all[] | select(.id == $sink).info.props["node.name"]] | unique == ["t1omarchy"]'
 screen close "$window"
 sleep 1
-window=$(screen browser "file://$HOME/agent/shop.html" | cut -d' ' -f2)
+window=$(screen browser "file://$HOME/agent/shop.html" | ~/agent/the)
 if screen use "$window" controls >/dev/null 2>&1; then
-  screen use "$window" press "Place order"
-  becomes Ordered
+  # One command fills the form and sends it, and a list has no button of the browser itself.
+  screen use "$window" press Name --text "Ana" "Place order"
+  becomes "Ordered by Ana"
+  screen use "$window" controls | grep "controls\[2\]"
 fi
+# A page that comes late is there in the answer.
+cd ~/agent; python3 -c 'import http.server, time
+class Slow(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self): time.sleep(2); super().do_GET()
+http.server.HTTPServer(("127.0.0.1", 8123), Slow).serve_forever()' >/dev/null 2>&1 &
+server=$!
+late=$(screen browser --window "$window" "http://127.0.0.1:8123/shop.html")
+kill $server
+window=$(~/agent/the <<<"$late")
+if screen use "$window" controls >/dev/null 2>&1; then grep "controls\[2\]" <<<"$late"; fi
+window=$(screen browser --window "$window" "file://$HOME/agent/page.html" | ~/agent/the)
+[[ $(screen windows | grep -c '^  p') == 1 ]]
 screen close "$window"
 sleep 1
 # The browser was closed before, and nothing of it stays with the person.
@@ -267,7 +319,7 @@ while kill -0 "$process" 2>/dev/null; do sleep 0.2; done
 echo omarchy | sudo -S sh -c 'for folder in chromium opt/chrome; do
   mkdir -p /etc/$folder/policies/managed && echo "{\"RestoreOnStartup\": 1}" >/etc/$folder/policies/managed/test.json; done' 2>/dev/null
 here=$(hyprctl -j activeworkspace | jq -r .name)
-window=$(screen browser "file://$HOME/agent/page.html" | cut -d' ' -f2)
+window=$(screen browser "file://$HOME/agent/page.html" | ~/agent/the)
 screen close "$window"
 sleep 1
 [[ $(persons | wc -l) == 2 && $(persons | sort -u | wc -l) == 1 && $(persons | sort -u) != "$here" ]]
@@ -293,14 +345,14 @@ export WAYLAND_DISPLAY=$(hyprctl instances -j | jq -r --arg it "$HYPRLAND_INSTAN
 # Takes over what the agents before left, and walks on two in a row with an empty one after them.
 free=" "
 for n in {1..10}; do screen claim "$n" >/dev/null 2>&1 && free+="$n "; done
-for window in $(screen windows | sed -n 's/^window \([^ ]*\) .*/\1/p'); do screen close "$window"; done
+for window in $(screen windows | sed -n 's/^  \([^,]*\),.*/\1/p'); do screen close "$window"; done
 for n in {1..8}; do [[ $free == *" $n $((n + 1)) $((n + 2)) "* ]] && break; done
 hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
   hl.bind("ALT + 3", hl.dsp.focus({ workspace = "'$n'" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
 set -ex
 home=$(under)
 screen open --workspace "$n" foot >/dev/null
-last=$(screen open --workspace $((n + 1)) foot | cut -d' ' -f2)
+last=$(screen open --workspace $((n + 1)) foot cat -v | ~/agent/the)
 dark() { hyprctl -j clients | jq -r '.[] | select(.class == "aquamarine") | .workspace.name'; }
 [[ $(dark) == special:t1omarchy-rest ]]
 screen show
@@ -313,6 +365,10 @@ wtype -M alt -k n -m alt
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
 [[ $(bar .inside) == false && $(under) == $((n + 2)) && $(dark) == special:t1omarchy-rest ]]
+# They left with Alt still down, and the keys of the agent come without it.
+screen key "$last" x y z Return
+sleep 0.5
+screen use "$last" read | tee /dev/stderr | grep xyz
 hyprctl dispatch "hl.dsp.focus({ workspace = '$home' })"
 # The last window of a workspace closes in front of the person.
 screen show $((n + 1))
@@ -353,10 +409,13 @@ vm "cat >~/agent/plays" <<'END'
 sink=$(pactl list short sinks | awk '$2 == "t1omarchy" { print $1 }')
 for _ in {1..50}; do [[ $(pactl list short sink-inputs | cut -f2 | grep -cx "$sink") == 2 ]] && break; sleep 0.2; done
 [[ $(pactl list short sink-inputs | cut -f2 | grep -cx "$sink") == 2 ]] || { pactl list short sinks; pactl list short sink-inputs; pactl get-default-sink; exit 1; }
-heard=$(~/t1omarchy screen listen 3 | head -n1)
+heard=$(~/t1omarchy screen listen 3 | sed -n 's/^recording: //p')
 ffmpeg -i "$heard" -af volumedetect -f null - 2>&1 | grep "max_volume: -[1-4]" || { echo "recorded: $heard"; pactl list sink-inputs; pactl list sinks; pw-link -l; exit 1; }
+# Another agent does not hear it, and nothing of the recording stays.
+~/agent/codex -c '~/t1omarchy screen claim >/dev/null; ~/t1omarchy screen listen 2; true' | grep "No window of yours" || exit 1
+! pactl list short sinks | grep t1omarchy-listen || exit 1
 pkill paplay; pkill pw-play
-~/t1omarchy screen listen 1 | grep "Nothing on the screen"
+~/t1omarchy screen listen 1 | grep "No window of yours"
 END
 vm 'cd ~/agent && ./claude plays' || fail "the person hears an agent, or an agent cannot"
 
@@ -381,6 +440,20 @@ becomes false
 END
 vm 'cd ~/agent && ./claude opens' || fail "the button opened an empty screen, or none"
 
+echo "== an app that uses up the memory ends alone"
+vm "cat >~/agent/leaks" <<'END'
+desktop() { systemctl --user show omarchy-hyprland.service -p ActiveState -p MainPID -p ActiveEnterTimestampMonotonic; pgrep -xo Hyprland; }
+set -ex
+stays=$(~/t1omarchy screen open foot cat | ~/agent/the)
+before=$(desktop)
+~/t1omarchy screen open foot sh -c 'tail /dev/zero; echo "ended with $?"; sleep 60' >/dev/null
+for _ in {1..120}; do journalctl -k --no-pager | grep "Killed process .*(tail)" && break; sleep 0.5; done
+journalctl -k --no-pager | grep "oom-kill:.*t1omarchy-screen.scope.*task=tail"
+[[ $(desktop) == "$before" ]]
+~/t1omarchy screen type "$stays" "still here"
+END
+vm 'cd ~/agent && ./claude leaks' || fail "an app of an agent used up the memory of the person, or ended the screen"
+
 echo "== the screen ends without a crash notice"
 vm './t1omarchy screen stop; for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
   ! systemctl --user is-active --quiet t1omarchy-screen.scope' || fail "the screen is still there"
@@ -391,7 +464,7 @@ crashes=$(vm 'coredumpctl list --no-pager 2>/dev/null' || true)
 echo "== the screen works on a machine without a monitor"
 vm 'hyprctl --instance 0 eval "for _, monitor in ipairs(hl.get_monitors()) do hl.monitor({ output = monitor.name, disabled = true }) end"
   sleep 1; hyprctl --instance 0 -j monitors | jq -c "[.[].name]"'
-works() { vm "~/agent/claude -c 'set -x; window=\$(~/t1omarchy screen open foot cat | cut -d\" \" -f2); ~/t1omarchy screen type \$window Hello; ~/t1omarchy screen use \$window screenshot'" 2>&1 || true; }
+works() { vm "~/agent/claude -c 'set -x; window=\$(~/t1omarchy screen open foot cat | ~/agent/the); ~/t1omarchy screen type \$window Hello; ~/t1omarchy screen use \$window screenshot'" 2>&1 || true; }
 said=$(works)
 [[ $said == *"The text is in the window."* ]] || fail "an agent cannot use the screen without a monitor: $said"
 

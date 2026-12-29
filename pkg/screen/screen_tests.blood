@@ -12,6 +12,12 @@ test "any text becomes the keys of a keyboard that has its letters where a real 
     assert parts("é".repeat(1200)).len() > 1
 }
 
+test "a program reads each Tab of a row by itself" {
+    assert pieces("a\tb\n") == ["a\tb\n"]
+    assert pieces("a\t\t\tb\n\n") == ["a\t", "\t", "\t", "b\n", "\n"]
+    assert pieces("\tb\t") == ["\t", "b\t"]
+}
+
 test "the entry of a browser tells how it starts and what its windows are called" {
     let entry = "[Desktop Entry]\nExec=/usr/bin/flatpak run --file-forwarding org.x @@u %U @@\n[Desktop Action new]\nExec=x --incognito\n"
     assert read_entry("org.x.desktop", entry) == .Some(Browser { command: "/usr/bin/flatpak run --file-forwarding org.x", class: "org.x" })
@@ -20,6 +26,7 @@ test "the entry of a browser tells how it starts and what its windows are called
 
 test "a shortcut cannot carry a command into the screen" {
     assert shortcut("ctrl+shift+Return")? == "CTRL SHIFT:Return;"
+    assert shortcut("ctrl+KP_7")? == "CTRL:code:79;"
     for combo in ["", "ctrl+", "hold+a", "a;b", "a:b", "]] os.execute"] {
         let refused = try { let _ = shortcut(combo)?; false } catch { Error.Refused(_) => true, Error.Failed(_) => false }
         assert refused
@@ -51,4 +58,25 @@ test "a place in a window becomes one on the screen, and no other number gets th
     for wrong in ["300 600", "300", "nan 2", "1 2 --at", "1 2 3"] {
         assert (try { on_screen(.Click, wrong.split(" "), window)? }).is_err()
     }
+}
+
+test "what Omarchy's command says becomes a table without the columns that nothing has" {
+    let said = r#"pressed button "Go" [focused] via action:press
+now chromium "Form \"2\"": 2 new or changed, 1 gone
+14 entry "City, state" = "Rio" [focused editable]
+15 check box "Tick"
+gone: button "Old"
+"#
+    assert in_toon(said) == r#"title: "Form \"2\""
+controls[2]{n,role,name,value,states}:
+  14,entry,"City, state",Rio,focused editable
+  15,check box,Tick,"",""
+notes[3]: "pressed button 'Go' [focused] via action:press","2 new or changed, 1 gone","gone: button 'Old'"
+"#
+    assert in_toon("/run/shot.png 10x20 (scale 1)\n") == "image: /run/shot.png\nnotes[1]: 10x20 (scale 1)\n"
+}
+
+test "each control of a press has its own options" {
+    assert steps_of(["City", "--text", "--role", "Go", "--role", "button", "--enter"]) == [["City", "--text", "--role"], ["Go", "--role", "button", "--enter"]]
+    assert steps_of(["--no-changes", "Go"]) == [["--no-changes", "Go"]]
 }
