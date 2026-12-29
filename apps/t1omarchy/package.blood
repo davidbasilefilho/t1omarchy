@@ -2,5 +2,5 @@ Package {
     name: "t1omarchy"
     entry: "t1omarchy.main"
     deps: [Dep { name: "requirements", caps: [] }, Dep { name: "screen", caps: [] }]
-    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
 }
