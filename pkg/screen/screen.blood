@@ -67,7 +67,7 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     write(home, "bin/xdg-open", xdg_open())?
     // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
     // keeps the memory of all apps from filling the machine, and at the end takes along what they left.
-    let inside = "T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; rm -f $home-bar.json; systemctl --user stop t1omarchy-screen.scope"
+    let inside = "T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; rm -f $home-bar.json; pactl list short modules | grep sink_name=t1omarchy | cut -f1 | xargs -r pactl unload-module; systemctl --user stop t1omarchy-screen.scope"
     let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=75% env --unset=NOTIFY_SOCKET sh -c '$inside'"
     let rule = r#"{ workspace = "special:t1omarchy silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000 }"#
     // More than once, because the unit of a screen that just ended may still be there.

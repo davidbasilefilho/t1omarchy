@@ -22,6 +22,10 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1, bitd
 -- The folder has a foot and a ghostty that let the commands read what the terminal shows.
 hl.env("PATH", os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy/bin:" .. os.getenv("PATH"))
 
+-- The person hears nothing of what plays here. Most apps read the first, and those of PipeWire the second.
+hl.env("PULSE_SINK", "t1omarchy")
+hl.env("PIPEWIRE_NODE", "t1omarchy")
+
 local count = @WORKSPACES@
 for n = 1, count do
   hl.workspace_rule({ workspace = tostring(n), monitor = "agent-" .. n, default = true, persistent = true })
@@ -609,6 +613,8 @@ end)
 /// for it only once. The last line tells the commands that they can go on.
 priv fn ready() -> str {
     r#"dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP
+pactl list short sinks | cut -f2 | grep -qx t1omarchy ||
+  pactl load-module module-null-sink sink_name=t1omarchy sink_properties="node.description=Agents priority.session=1" >/dev/null
 for n in {1..@WORKSPACES@}; do hyprctl output create headless "agent-$n"; done
 /usr/lib/at-spi-bus-launcher --launch-immediately &
 until busctl --user --timeout=1 status org.a11y.Bus; do sleep 0.05; done

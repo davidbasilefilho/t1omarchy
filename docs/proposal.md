@@ -158,7 +158,7 @@ An agent in these apps acts as the person. That is why it is offered and never t
 
 - The screens use the graphics driver that Omarchy already installed. Without a graphics card, Omarchy's agent desktop does not start today, and Omarchy Cloud draws with the processor, which is slower. NVIDIA has to be tried.
 - Agents take pictures straight from their own Hyprland. That does not go through PipeWire, so nobody is asked which screen to share. An app that shares its screen in a call would still ask, on the agent's screen.
-- Sound is not separate in Omarchy's agent desktop, so an app there can probably be heard on the person's speakers. Each screen gets a silent output of its own.
+- Sound is not separate in Omarchy's agent desktop, so an app there can probably be heard on the person's speakers. The screen has a silent output of its own, which goes away with it. A window of the person's own browser still plays on their speakers.
 
 **First trial, on 2026-12-27, with a Hyprland for each agent.** Up to four screens ran at once, hidden, on an Omarchy 4.6.0 computer that a person was using, with an AMD graphics card:
 
@@ -253,7 +253,7 @@ The tasks are ours: short ones in real apps and pages, where a script looks at t
 
 The speed of the code itself is measured where a person or an agent waits for it, which today is nowhere: the program starts other commands and ends. The screen changes that, so 0.3.0 brings a `blood bench` for the time of an action.
 
-Not tried yet: a site with the person's sign-in, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
+Not tried yet: a site with the person's sign-in, a page that keeps moving, a machine without a person, and an NVIDIA card.
 
 ## Why Omarchy
 
