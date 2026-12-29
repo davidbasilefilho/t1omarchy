@@ -83,7 +83,7 @@ set -ex
 for _ in {1..50}; do ~/t1omarchy screen windows >>~/agent/heard; grep -q /five ~/agent/heard && break; sleep 0.2; done
 cat ~/agent/heard
 for address in "one?a=1&b=]])" two three five; do grep -F "https://example.org/$address" ~/agent/heard; done
-! pgrep -af "example.org/(one|two|three|five)" | grep -E "chrom" || exit 1
+! pgrep -a chrom | grep "example.org" || exit 1
 ~/t1omarchy screen close "$(~/agent/the <~/agent/heard)"
 END
 vm 'cd ~/agent && ./claude links' || fail "a link of an app did not reach the agent"
