@@ -5,8 +5,8 @@ namespace requirements
 priv fn bar_files() -> Vec<(str, str)> {
     [
         ("manifest.json", BAR_MANIFEST),
-        ("i18n/en.json", r#"{ "enter": "Enter the screen of the agents", "leave": "Leave", "leaveHint": "Go back to your own workspaces", "waits": "An agent waits for you. Click to go there", "empty": "No agent uses the screen now" }"#),
-        ("i18n/pt-BR.json", r#"{ "enter": "Entrar na tela dos agentes", "leave": "Sair", "leaveHint": "Voltar aos seus workspaces", "waits": "Um agente espera por você. Clique para ir até lá", "empty": "Nenhum agente está usando a tela agora" }"#),
+        ("i18n/en.json", r#"{ "enter": "Enter the screen of the agents", "leave": "Leave", "leaveHint": "Go back to your own workspaces", "waits": "An agent waits for you. Click to go there", "empty": "No agent uses the screen now. Click to open it" }"#),
+        ("i18n/pt-BR.json", r#"{ "enter": "Entrar na tela dos agentes", "leave": "Sair", "leaveHint": "Voltar aos seus workspaces", "waits": "Um agente espera por você. Clique para ir até lá", "empty": "Nenhum agente está usando a tela agora. Clique para abrir" }"#),
         ("Workspaces.qml", BAR_WIDGET),
     ]
 }
@@ -22,7 +22,7 @@ export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-$(systemctl --user show-environment |
     if action == "undo" {
         return "$script${r#"omarchy-plugin-disable "$plugin" && rm -rf "$folder" && omarchy-shell shell rescanPlugins >/dev/null"#}"
     }
-    if action == "run" { script.push("mkdir -p \"$$folder/i18n\"\n") }
+    if action == "run" { script.push("[ -e \"$$folder\" ] && changed=1\nmkdir -p \"$$folder/i18n\"\n") }
     for (name, text) in bar_files() {
         let command = if action == "run" { "cat >\"$$folder/$name\"" } else { "cmp -s - \"$$folder/$name\"" }
         script.push("$command <<'END' || exit 1\n$text\nEND\n")
@@ -34,6 +34,8 @@ for _ in {1..40}; do
   sleep 0.05
 done
 omarchy-plugin-enable "$plugin"
+# The bar goes on with the button that it had until it starts again.
+[ -z "$changed" ] || omarchy-restart-shell
 "#)
     }
     script
@@ -167,9 +169,8 @@ BarWidget {
       dimmed: !root.running
       fixedHeight: root.barSize
       tooltipText: strings.t(root.inside ? "leaveHint" : root.waits ? "waits" : root.running ? "enter" : "empty")
-      onPressed: {
-        if (root.running) root.tell(root.inside ? "screen.hide()" : "screen.show()")
-      }
+      // It also starts the screen when it does not run.
+      onPressed: root.bar.run("t1omarchy screen toggle")
 
       // Filled while the person is on the screen of the agents, so that they remember to go back.
       Rectangle {

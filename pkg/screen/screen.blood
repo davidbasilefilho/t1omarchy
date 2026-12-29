@@ -35,6 +35,11 @@ priv fn folder() -> str needs { std.sys.Env } fails { Error } {
     std.path.join(runtime, "t1omarchy")
 }
 
+/// Where a Hyprland takes commands.
+priv fn socket_of(instance: str) -> str needs { std.sys.Env } fails { Error } {
+    std.path.join(std.path.parent(folder()?) ?? "", "hypr/$instance/.socket.sock")
+}
+
 priv fn run(command: Vec<str>, environment: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { Error } {
     let cmd = std.sys.command("env")
     cmd.args.append_cloned(environment)
@@ -52,7 +57,7 @@ pub fn find() -> Option<Screen> needs { std.sys.Env, std.sys.Fs, std.sys.Net, st
     let environment = text.lines()
     let sign = "HYPRLAND_INSTANCE_SIGNATURE="
     let .Some(named) = environment.find { line => line.starts_with(sign) } else { return .None }
-    let socket = std.path.join(std.path.parent(folder()?) ?? "", "hypr/${named[sign.len()..named.len()]}/.socket.sock")
+    let socket = socket_of(named[sign.len()..named.len()])?
     // The file stays when the screen ends.
     let _ = evaluate(socket, "") catch {
         std.sys.IoError { kind: .TimedOut, .. } => fail .Failed("The screen has stopped answering, so nothing was done."),
@@ -105,7 +110,7 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     // along what they left. An app that is ended for its memory does not take the others with it.
     let inside = "T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; rm -f $home-bar.json; pactl list short modules | grep sink_name=t1omarchy | cut -f1 | xargs -r pactl unload-module; systemctl --user stop t1omarchy-screen.scope"
     let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=35% --property=OOMPolicy=continue env --unset=NOTIFY_SOCKET sh -c '$inside'"
-    let rule = r#"{ workspace = "special:t1omarchy silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000 }"#
+    let rule = r#"{ workspace = "special:t1omarchy silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000, border_size = 0 }"#
     // More than once, because the unit of a screen that just ended may still be there.
     for _ in 0..5 {
         launch(screen, rule)?
@@ -118,8 +123,12 @@ pub fn start() -> Screen needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
 }
 
 /// Starts a program on the desktop of the person, which holds the window of the screen.
-priv fn launch(command: str, rule: str) needs { std.sys.Env, std.sys.Process } fails { Error } {
-    let words: Vec<str> = if std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE").is_some() { ["hyprctl"] } else { ["hyprctl", "--instance", "0"] }
+priv fn launch(command: str, rule: str) needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { Error } {
+    // An agent that goes on after the person signed in again still has the address of the desktop that ended.
+    let named = std.sys.Env.var_non_empty("HYPRLAND_INSTANCE_SIGNATURE") ?? ""
+    let socket = socket_of(named)?
+    let answers: Option<str> = try { evaluate(socket, "")? }
+    let words: Vec<str> = if answers.is_some() { ["hyprctl"] } else { ["hyprctl", "--instance", "0"] }
     words.append_move(["dispatch", "hl.dsp.exec_cmd(${quoted(command)}, $rule)"])
     let answer = run(words, [])?
     if answer.status != .Code(0) { fail .Failed("The desktop said no: ${answer.stdout.trim()}") }
@@ -136,6 +145,9 @@ pub fn Screen.show(screen: Screen, workspace: Option<str>) needs { std.sys.Clock
 
 /// Takes the screen away from the person. The agents go on.
 pub fn Screen.hide(screen: Screen) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } { let _ = ask(screen, "hide", [])? }
+
+/// Shows the screen, or takes it away when the person has it in front of them.
+pub fn Screen.toggle(screen: Screen) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } { let _ = ask(screen, "toggle", [])? }
 
 /// Lets the person use the workspace where the agent was last, until the agent goes on, and gives its number.
 pub fn Screen.wait_for_person(screen: Screen) -> str needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } { ask(screen, "ask", [])? }
@@ -326,7 +338,7 @@ pub fn Screen.type_text(screen: Screen, window: str, text: str) -> Arrival needs
     }
     let earlier = without_spaces(old)
     let timer = std.time.Timer.start()
-    while timer.elapsed_ms() < 1500 {
+    while timer.elapsed_ms() < 3000 {
         if screen.text_of(window, target)? is .Some(shown) {
             let now = without_spaces(shown)
             // The same text may have been there before.

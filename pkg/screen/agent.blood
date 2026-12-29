@@ -1,7 +1,7 @@
 namespace screen
 
 /// A process as `/proc/<id>/stat` tells it.
-priv struct Process { name: str, parent: str, session: str, started: str }
+priv struct Process { id: str, name: str, parent: str, session: str, started: str }
 
 priv fn read_process(id: str) -> Option<Process> needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text("/proc/$id/stat") catch {
@@ -13,6 +13,7 @@ priv fn read_process(id: str) -> Option<Process> needs { std.sys.Fs } {
     let fields = text[end + 1..text.len()].trim().split(" ")
     if fields.len() < 20 { return .None }
     .Some(Process {
+        id: text[0..start].trim().clone()
         name: text[start + 1..end].clone()
         parent: fields[1].clone()
         session: fields[3].clone()
@@ -22,7 +23,8 @@ priv fn read_process(id: str) -> Option<Process> needs { std.sys.Fs } {
 
 /// Who asks: the nearest agent among the programs that started this one, or else the terminal session.
 /// The commands of one agent come from the same process, and its workspaces are free when that ends. An
-/// agent may start a copy of itself for one command, so of several in a row the first one counts.
+/// agent may start a copy of itself for one command, so of several in a row the first one counts. The bar, a
+/// notification and a shortcut leave the program that they start on its own, and then it speaks for itself.
 priv fn caller() -> str needs { std.sys.Fs } fails { Error } {
     let agents = requirements.agents()
     let id = "self"
@@ -36,6 +38,7 @@ priv fn caller() -> str needs { std.sys.Fs } fails { Error } {
         id = process.parent.clone()
     }
     if agent is .Some((_, found)) { return found.clone() }
-    let .Some(terminal) = read_process(session) else { fail .Failed("The program that asks could not be found in /proc.") }
-    "$session:${terminal.started}"
+    let leader = read_process(session)
+    let .Some(asks) = if leader.is_some() { leader } else { read_process("self") } else { fail .Failed("The program that asks could not be found in /proc.") }
+    "${asks.id}:${asks.started}"
 }

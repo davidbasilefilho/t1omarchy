@@ -8,6 +8,7 @@ namespace screen
 /// `!` a refusal.
 priv const RULES: str = r#"hl.config({
   animations = { enabled = false },
+  general = { gaps_out = 0 },
   misc = { disable_hyprland_logo = true, disable_splash_rendering = true, disable_watchdog_warning = true },
   -- The commands know where each character is on this keyboard.
   input = { kb_layout = "us" },
@@ -61,6 +62,35 @@ local function desktop(code)
   pipe:close()
   if text ~= "ok" and not text:match("^error: =") then refuse("The desktop said: " .. text) end
   return (text:match("^error: =(.*)$"))
+end
+
+-- Windows look here as on the desktop of the person, whose theme can change at any time. The space around them
+-- is that of the window of the screen.
+local worn
+
+local function dress()
+  local pipe = io.popen("omarchy-theme-color background")
+  local background = pipe:read("a"):match("%x%x%x%x%x%x") or "000000"
+  pipe:close()
+  local look = desktop([[
+    local function code(value)
+      if type(value) ~= "table" then return type(value) == "string" and ("%q"):format(value) or tostring(value) end
+      local parts = {}
+      for key, part in pairs(value) do parts[#parts + 1] = "[" .. code(key) .. "] = " .. code(part) end
+      return "{" .. table.concat(parts, ", ") .. "}"
+    end
+    error("=return " .. code({
+      misc = { background_color = "rgb(]] .. background .. [[)" },
+      general = {
+        gaps_in = hl.get_config("general.gaps_in"),
+        border_size = hl.get_config("general.border_size"),
+        col = { active_border = hl.get_config("general.col.active_border"), inactive_border = hl.get_config("general.col.inactive_border") },
+      },
+      decoration = { rounding = hl.get_config("decoration.rounding") },
+    }), 0)
+  ]])
+  if look ~= worn then hl.config(load(look)()) end
+  worn = look
 end
 
 -- A browser keeps all its windows on the desktop where it started, so a window of the person's own browser
@@ -144,7 +174,7 @@ end
 -- come from there.
 local KEYBOARD, MOUSE = { inclusive = true, list = { "wl_keyboard" } }, "wl_pointer"
 
-local mode, notice
+local mode
 
 -- The windows on the desktop come and go with the screen when they belong to the workspace that it shows.
 local function place_guests()
@@ -175,11 +205,6 @@ local function refresh()
   hl.device({ name = MOUSE, enabled = mode == "use" })
   hl.dispatch(hl.dsp.submap(mode))
   place_guests()
-  if not shown then return end
-  local text = mode == "use" and "Workspace " .. shown .. ": you can use it"
-    or "Workspace " .. shown .. ": its agent is working, so you only watch"
-  if notice and notice:is_alive() then notice:dismiss() end
-  notice = hl.notification.create({ text = text, timeout = 4000, font_size = 16 })
 end
 
 -- The screen does not hear what the person presses in a window on the desktop.
@@ -215,10 +240,13 @@ end
 -- so while the person is in the screen, the desktop under it is on the workspace with the same number, and
 -- each follows the other. Omarchy gives every monitor ten numbers of its own, so the last digit counts. The
 -- desktop goes back to where it was when the person leaves.
-local inside = false
+-- Whether the person is there and on which number, the desktop alone decides: it is asked every time, because
+-- what happens there can overtake the news of it. Where they came from is also kept here, because the desktop
+-- forgets it with its listeners when it reads its settings again.
+local inside, monitor, home = false, "", 0
 
 local FOLLOW = [[
-  t1omarchy = t1omarchy or { listeners = {} }
+  t1omarchy = t1omarchy or { listeners = {}, home = home }
   local function focus(id) hl.dispatch(hl.dsp.focus({ workspace = tostring(id) })) end
   local function tell(code) hl.exec_cmd("hyprctl --instance " .. screen .. " eval '" .. code .. "'") end
   local function stop()
@@ -232,11 +260,11 @@ local FOLLOW = [[
     stop()
     monitor = hl.get_active_monitor()
     t1omarchy.home = monitor.active_workspace.id
-    -- Omarchy puts a special workspace away when the one under it changes.
-    t1omarchy.hides = hl.get_config("binds.hide_special_on_workspace_change")
-    hl.config({ binds = { hide_special_on_workspace_change = false } })
-    hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy"))
   end
+  -- Omarchy puts a special workspace away when the one under it changes.
+  if t1omarchy.hides == nil then t1omarchy.hides = hl.get_config("binds.hide_special_on_workspace_change") end
+  hl.config({ binds = { hide_special_on_workspace_change = false } })
+  if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
   local name = monitor.name
   t1omarchy.shown = shown
   local block = math.floor((t1omarchy.home - 1) / 10) * 10
@@ -248,14 +276,18 @@ local FOLLOW = [[
         local number = (workspace.id - 1) % 10 + 1
         if number == t1omarchy.shown then return end
         t1omarchy.shown = number
-        tell(("screen.show(nil, \"%d\")"):format(number))
+        t1omarchy.moves = true
+        hl.timer(function() t1omarchy.moves = nil end, { type = "oneshot", timeout = 1 })
+        tell("screen.look()")
       end),
       hl.on("workspace.special_active", function(_, on)
         if not on or on.name ~= name or is_up(on) then return end
         stop()
         hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
-        focus(t1omarchy.home)
-        tell("screen.left()")
+        t1omarchy.hides = nil
+        -- One step that also changed the workspace led to a window of the person, and they stay with it.
+        if not t1omarchy.moves then focus(t1omarchy.home) end
+        tell("screen.look()")
       end),
       -- A shortcut that moves the window in front would take the screen itself along.
       hl.on("window.move_to_workspace", function(window, workspace)
@@ -265,22 +297,58 @@ local FOLLOW = [[
       end),
     }
   end
-  answer(name)
+  answer(t1omarchy.home)
 ]]
 
-local monitor = "" -- where the person sees the screen
-
 local function follow()
-  monitor = desktop(GUESTS .. ("local screen, shown = %q, %d\n"):format(os.getenv("HYPRLAND_INSTANCE_SIGNATURE"), shown) .. FOLLOW)
+  home = desktop(GUESTS .. ("local screen, shown, home = %q, %d, %d\n"):format(os.getenv("HYPRLAND_INSTANCE_SIGNATURE"), shown, home) .. FOLLOW)
 end
 
 local function show(workspace)
-  if shown == workspace then return end
-  if shown then hl.dispatch(hl.dsp.workspace.move({ workspace = shown, monitor = "agent-" .. shown })) end
+  -- A change of the settings puts the workspaces back on their own outputs.
+  local place = hl.get_workspace(workspace)
+  if shown == workspace and place and place.monitor and place.monitor.name == "WAYLAND-1" then return end
+  if shown and shown ~= workspace then hl.dispatch(hl.dsp.workspace.move({ workspace = shown, monitor = "agent-" .. shown })) end
   hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = "WAYLAND-1" }))
   hl.dispatch(hl.dsp.focus({ workspace = workspace }))
   shown, touched, mode = workspace, -math.huge, nil
   refresh()
+end
+
+-- Tells the person with the short notice of Omarchy whether they can use what they see. It cuts a longer text.
+local SAYS = {
+  en = { watch = "Agent at work", use = "You can use it" },
+  pt = { watch = "Agente trabalhando", use = "Pode usar" },
+}
+local said
+
+local function say()
+  local now = inside and shown .. mode
+  if now and now ~= said then
+    local pipe = io.popen("omarchy-language")
+    local text = SAYS[pipe:read("a"):match("^%a+")] or SAYS.en
+    pipe:close()
+    desktop(("hl.exec_cmd(%q)"):format("omarchy-osd -i 󱎴 -d 2000 -m '" .. text[mode] .. "'"))
+  end
+  said = now
+end
+
+local function look()
+  local name, number, follows = desktop(GUESTS .. [[
+    for _, monitor in ipairs(hl.get_monitors()) do
+      local up = monitor.active_special_workspace
+      if up and up.name == "special:t1omarchy" then
+        answer(monitor.name .. "\t" .. (monitor.active_workspace.id - 1) % 10 + 1 .. "\t" .. tostring(t1omarchy ~= nil))
+      end
+    end
+    answer("")
+  ]]):match("^(.-)\t(%d+)\t(%a+)$")
+  inside, monitor = name ~= nil, name or ""
+  if inside then
+    show(number)
+    if follows == "false" then follow() end
+  end
+  say()
 end
 
 -- An agent that comes back in a new process is another agent here, and has to take its workspace again.
@@ -340,27 +408,37 @@ function screen.show(_, wanted)
   if wanted and not (tonumber(wanted) and tonumber(wanted) >= 1 and tonumber(wanted) <= count) then
     refuse("The workspaces are 1 to " .. count .. ".")
   end
+  dress()
   show(wanted or next(asked) or last_of_all or "1")
-  inside = true
   follow()
+  look()
   focus()
   tell()
 end
 
--- Takes the screen away. The desktop tells when it is gone, also when the person closed it another way.
+-- The desktop calls this when the person leaves, whatever way they do it, or goes to another workspace.
+function screen.look()
+  look()
+  tell()
+end
+
 function screen.hide()
   desktop([[ for _, monitor in ipairs(hl.get_monitors()) do
     local up = monitor.active_special_workspace
     if up and up.name == "special:t1omarchy" then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
   end ]])
+  screen.look()
 end
 
-function screen.left()
-  inside = false
-  tell()
+function screen.toggle()
+  look()
+  if inside then screen.hide() else screen.show() end
 end
 
-function screen.is_shown() answer(tostring(inside)) end
+function screen.is_shown()
+  look()
+  answer(tostring(inside))
+end
 
 function screen.ask(agent)
   local workspace = holder(last[agent] or "") == agent and last[agent] or first_of(agent)
@@ -553,6 +631,7 @@ end)
 -- The portal of the screen crashes when Hyprland goes away first, and the person would get a notice of it.
 -- Omarchy ends its own agent desktop the same way.
 local function finish()
+  os.remove(os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy-bar.json")
   pcall(function()
     for id in pairs(describe_guests()) do close_guest(id) end
   end)
@@ -585,6 +664,7 @@ hl.define_submap("use", function()
 end)
 hl.timer(function()
   refresh()
+  if inside then look() end
   tell()
 end, { type = "repeat", timeout = 1000 })
 
@@ -599,6 +679,7 @@ hl.timer(function()
 end, { type = "repeat", timeout = 60000 })
 
 hl.on("hyprland.start", function()
+  pcall(dress)
   refresh()
   hl.exec_cmd("exec bash \"$XDG_RUNTIME_DIR/t1omarchy/ready.sh\" " .. count)
 end)

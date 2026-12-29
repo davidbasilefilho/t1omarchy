@@ -88,7 +88,7 @@ Agents use apps and websites on a screen that you do not see, each on workspaces
 
 - `screen-skill` teaches your agents to use it, in place of Omarchy's own skills for the desktop and the browser. `undo` brings those back.
 - `own-browser` lets them use your own browser, where you are signed in. They act as you there, so choose it only if you want that.
-- `bar-button` puts a button beside the workspace numbers of the bar. It takes you to the screen and back, and turns to the color for warnings when an agent waits for you.
+- `bar-button` puts a button beside the workspace numbers of the bar. It takes you to the screen and back, starts the screen when no agent uses it yet, and turns to the color for warnings when an agent waits for you.
 
 On the screen you change workspace with your own shortcuts. You watch while an agent works, and you can type and click when it stops or asks for you. For a key instead of the button, let one of your shortcuts run `t1omarchy screen toggle`.
 

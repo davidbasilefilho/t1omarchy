@@ -18,7 +18,7 @@ No disk password or key may enter the repository, a log, or command output.
 
 ## Verification and versions
 
-`mise run verify` is the gate. Try anything that changes a system in the `tests/omarchy` virtual machine, which the workflows run—never on the developer's computer.
+`mise run verify` is the gate. Try anything that changes a system in the `tests/omarchy` virtual machine, which the workflows run—never on the developer's computer. If a look at a real desktop cannot be avoided, start a hidden one as a systemd unit and end it only by stopping that unit. Never send `exit` to a Hyprland: when the hidden one did not come up, the command reaches the person's own and closes everything they have open.
 
 The version lives in `package.json` and `apps/t1omarchy/main.blood`, and a test checks that they match.
 
