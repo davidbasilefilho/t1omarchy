@@ -180,7 +180,19 @@ The commands were Omarchy's own, and the browser was one that Omarchy's agent br
 | Focus and pointer of the person                   | Never moved                                                                                   |
 | What was typed on the person's screen             | Whole in three of four runs. In one it came out different, and the cause is not known yet      |
 
-What it showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
+**The same trial on 2026-12-28 on a computer in use,** with an AMD graphics card and two agents, each in an empty profile of Helium:
+
+| Measured                        | Result                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Start of the screen             | About 2 seconds                                                                                   |
+| One action by name              | 0.1 to 0.3 seconds                                                                                |
+| Focus of the person             | Never moved                                                                                       |
+| Both agents use the keyboard    | Without turns, one lost a line and one a field, because filling a field also uses the keyboard    |
+| A dialog, 0.1 s after it opened | The command said that it pressed OK, and the dialog stayed open. The rest of the page was not reached |
+
+So filling a field needs a turn like typing does, and a press has to check that it worked and try again. The names of the controls are in the language of the person, so nothing of ours may look for an English one.
+
+What the trials showed that has to be better: Omarchy's commands answer an action with the window that has the focus, which can be the one of the other agent. Ours have to answer only with the agent's own.
 
 **The browser needs no tool of its own.** The same commands did the whole page above, so there is no second tool for the browser. It would come back only if the trial with the person's own browser, or the [benchmark](#how-well-agents-use-it), shows something that these commands cannot do.
 
@@ -199,7 +211,7 @@ The tasks are ours: short ones in real apps and pages, where a script looks at t
 
 The speed of the code itself is measured where a person or an agent waits for it, which today is nowhere: the program starts other commands and ends. The screen changes that, so 0.3.0 brings a `blood bench` for the time of an action.
 
-Not tried yet: one Hyprland with a workspace for each agent, the person's sign-ins, an app that is already open, watching without control, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
+Not tried yet: the person's sign-ins, an app that is already open, sound, a page that keeps moving, a machine without a person, and an NVIDIA card.
 
 ## Why Omarchy
 
