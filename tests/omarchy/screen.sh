@@ -51,6 +51,36 @@ echo "== typing tells whether the text arrived"
 said=$(vm "~/agent/claude -c 'for echo in echo -echo; do ~/t1omarchy screen type \$(~/t1omarchy screen open foot sh -c \"stty \$echo; cat\" | cut -d\" \" -f2) Hello; done; true'" 2>&1) || true
 [[ $said == "The text is in the window."*"does not tell whether"* ]] || fail "typing said: $said"
 
+echo "== the person watches an agent that works, and can type when it asks"
+vm "cat >~/agent/watched" <<'END'
+export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
+screen() { ~/t1omarchy screen "$@"; }
+# A key of the person, who has the window of the screen in front.
+press() {
+  local state screen
+  screen=$(hyprctl -j clients | jq -r '.[] | select(.workspace.name == "special:t1omarchy") | .address')
+  for state in down up; do
+    hyprctl dispatch "hl.dsp.send_key_state({ mods = '', key = '$1', state = '$state', window = 'address:$screen' })" >/dev/null
+  done
+  sleep 0.3
+}
+set -e
+window=$(screen open foot sh -c "exec cat >~/agent/watched.txt" | cut -d' ' -f2)
+screen type "$window" "agent" >/dev/null
+screen show
+press x
+screen ask "Type a letter" >/dev/null
+press y
+! screen type "$window" "too early" 2>/dev/null
+screen hide
+sleep 11
+screen type "$window" " again
+" >/dev/null
+sleep 0.5
+[[ $(<~/agent/watched.txt) == "agenty again" ]] || { cat ~/agent/watched.txt; exit 1; }
+END
+vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or could not help it"
+
 echo "== the workspace of an agent is free when the agent ends"
 vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true

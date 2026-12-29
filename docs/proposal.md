@@ -111,7 +111,7 @@ This stops programs that only try whether `sudo` is open, and it keeps the passw
 
 Agents get a virtual screen beside the person's own, and each agent that uses it gets a workspace there. An agent works in any app without the person being on the same workspace or window, and without moving their mouse, using their keyboard or taking their focus. This replaces the way Omarchy lets agents use the computer today.
 
-**The person can look at any time.** The screen opens like another workspace. While an agent works in its workspace, the person only watches. When the agent stops, or pauses to ask for something, such as a sign-in, the person can use it.
+**The person can look at any time.** The screen opens like another workspace. While an agent works in its workspace, the person only watches. When the agent stops, or pauses to ask for something, such as a sign-in, the person can use it. An agent counts as stopped 20 seconds after its last action. While the person types or clicks there, and for 10 seconds after, the agent is told to wait. The keys and the mouse of the person are held back inside the screen, so what agents type is not affected.
 
 It works with every app and every agent, through commands. t1omarchy brings no MCP server, and Omarchy has none for this either. The person installs no browser extension.
 

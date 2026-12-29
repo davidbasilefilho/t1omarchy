@@ -13,7 +13,7 @@ priv const WORKSPACES: u64 = 10
 priv fn rules() -> str {
     r#"hl.config({
   animations = { enabled = false },
-  misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true, disable_watchdog_warning = true },
   -- The commands know where each character is on this keyboard.
   input = { kb_layout = "us" },
 })
@@ -76,6 +76,59 @@ local function claim(agent, wanted)
   refuse("No workspace is free.")
 end
 
+local shown -- the workspace that the person sees
+local touched = -math.huge -- when the person last pressed something in it
+local asked = {} -- the name of a workspace -> true while its agent waits for the person
+local acted = {} -- the name of a workspace -> when its agent last did something there
+local last = {} -- an agent -> the workspace where it last did something
+local last_of_all
+
+-- An agent that thinks before its next step still works, and a person who reads still uses.
+local AGENT_WORKS, PERSON_USES = 20, 10
+
+local function works(workspace)
+  return holder(workspace) and not asked[workspace] and os.time() - (acted[workspace] or -math.huge) < AGENT_WORKS
+end
+
+-- The person's own keyboard and mouse, as Hyprland names them inside a window. What agents press does not
+-- come from there.
+local KEYBOARD, MOUSE = { inclusive = true, list = { "wl_keyboard" } }, "wl_pointer"
+
+local mode, notice
+-- The person only watches while the agent works.
+local function refresh()
+  local wanted = shown and not works(shown) and "use" or "watch"
+  if wanted == mode then return end
+  mode = wanted
+  hl.device({ name = MOUSE, enabled = mode == "use" })
+  hl.dispatch(hl.dsp.submap(mode))
+  if not shown then return end
+  local text = mode == "use" and "Workspace " .. shown .. ": you can use it. Ctrl+Alt+1 to 0 shows another one"
+    or "Workspace " .. shown .. ": its agent is working, so you only watch. 1 to 0 shows another one, Esc leaves"
+  if notice and notice:is_alive() then notice:dismiss() end
+  notice = hl.notification.create({ text = text, timeout = 4000, font_size = 16 })
+end
+
+local function act(workspace)
+  if workspace == shown and mode == "use" and os.time() - touched < PERSON_USES then
+    refuse("The person is using workspace " .. workspace .. ". Try again when they stop.")
+  end
+  acted[workspace] = os.time()
+  last[holder(workspace)], last_of_all = workspace, workspace
+  asked[workspace] = nil
+  refresh()
+end
+
+local function show(workspace)
+  if shown == workspace then return end
+  local window = hl.get_monitor("WAYLAND-1")
+  if shown then hl.dispatch(hl.dsp.workspace.move({ workspace = shown, monitor = "agent-" .. shown })) end
+  hl.dispatch(hl.dsp.workspace.move({ workspace = workspace, monitor = window.name }))
+  hl.dispatch(hl.dsp.focus({ workspace = workspace }))
+  shown, touched, mode = workspace, -math.huge, nil
+  refresh()
+end
+
 local function own(agent, id)
   -- Not by address: Hyprland gives the address of a closed window to the next one.
   local window = hl.get_window("stableid:" .. id)
@@ -92,6 +145,23 @@ function screen.release(agent, workspace)
   if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours.") end
   if #windows_on(workspace) > 0 then refuse("Workspace " .. workspace .. " still has windows. Close or move them first.") end
   holders[workspace] = nil
+end
+
+-- Shows a workspace in the window of the screen: the one that is named, or one whose agent waits, or the
+-- one where something happened last.
+function screen.show(_, wanted)
+  if wanted and not (tonumber(wanted) and tonumber(wanted) >= 1 and tonumber(wanted) <= count) then
+    refuse("The workspaces are 1 to " .. count .. ".")
+  end
+  show(wanted or next(asked) or last_of_all or "1")
+end
+
+function screen.ask(agent)
+  local workspace = holder(last[agent] or "") == agent and last[agent] or first_of(agent)
+  if not workspace then refuse("You have no workspace to show. Open something first.") end
+  asked[workspace] = true
+  refresh()
+  answer(workspace)
 end
 
 function screen.windows(agent)
@@ -118,12 +188,13 @@ function screen.open(agent, workspace, command)
   else
     workspace = first_of(agent) or claim(agent)
   end
+  act(workspace)
   hl.exec_cmd("T1OMARCHY_AGENT=" .. agent .. " T1OMARCHY_WORKSPACE=" .. workspace .. " exec " .. command, { workspace = workspace .. " silent" })
   answer(workspace)
 end
 
 function screen.keys(agent, id, strokes)
-  own(agent, id)
+  act(own(agent, id).workspace.name)
   for modifiers, key in strokes:gmatch("([^:;]*):([^;]+);") do
     for _, state in ipairs({ "down", "up" }) do
       hl.dispatch(hl.dsp.send_key_state({ mods = modifiers, key = key, state = state, window = "stableid:" .. id }))
@@ -132,13 +203,13 @@ function screen.keys(agent, id, strokes)
 end
 
 function screen.move(agent, id, workspace)
-  own(agent, id)
+  act(own(agent, id).workspace.name)
   if holder(workspace) ~= agent then refuse("Workspace " .. workspace .. " is not yours. Claim it first.") end
   hl.dispatch(hl.dsp.window.move({ workspace = workspace, follow = false, window = "stableid:" .. id }))
 end
 
 function screen.close(agent, id)
-  own(agent, id)
+  act(own(agent, id).workspace.name)
   hl.dispatch(hl.dsp.window.close({ window = "stableid:" .. id }))
 end
 
@@ -146,8 +217,9 @@ local silent = {} -- windows that show their text to nobody, as most terminals
 
 function screen.silence(agent, id) silent[own(agent, id).stable_id] = true end
 
-function screen.target(agent, id)
+function screen.target(agent, id, acts)
   local window = own(agent, id)
+  if acts then act(window.workspace.name) end
   answer(table.concat({ window.address, window.pid, silent[window.stable_id] and "silent" or "open" }, "\t"))
 end
 
@@ -198,6 +270,29 @@ hl.on("monitor.removed", function(monitor)
   if monitor and monitor.name:match("^WAYLAND") then soon() end
 end)
 
+local function leave()
+  hl.exec_cmd("hyprctl --instance \"$T1OMARCHY_DESKTOP\" dispatch 'hl.dsp.workspace.toggle_special(\"t1omarchy\")'")
+end
+
+for _, name in ipairs({ "watch", "use" }) do
+  hl.define_submap(name, function()
+    for n = 1, count do
+      local digit, workspace = tostring(n % 10), tostring(n)
+      hl.bind("CTRL + ALT + " .. digit, function() show(workspace) end, { device = KEYBOARD })
+      if name == "watch" then hl.bind(digit, function() show(workspace) end, { device = KEYBOARD }) end
+    end
+    if name == "watch" then
+      hl.bind("Escape", leave, { device = KEYBOARD })
+      hl.bind("catchall", hl.dsp.no_op(), { device = KEYBOARD })
+    else
+      local function touch() touched = os.time() end
+      hl.bind("catchall", touch, { device = KEYBOARD, non_consuming = true })
+      for _, button in ipairs({ "mouse:272", "mouse:273" }) do hl.bind(button, touch, { non_consuming = true }) end
+    end
+  end)
+end
+hl.timer(refresh, { type = "repeat", timeout = 1000 })
+
 -- Ten minutes after the last agent ended, the screen ends too.
 local minutes = 0
 hl.timer(function()
@@ -208,7 +303,10 @@ hl.timer(function()
   if minutes >= 10 then finish() end
 end, { type = "repeat", timeout = 60000 })
 
-hl.on("hyprland.start", function() hl.exec_cmd("exec bash \"$XDG_RUNTIME_DIR/t1omarchy/ready.sh\"") end)
+hl.on("hyprland.start", function()
+  refresh()
+  hl.exec_cmd("exec bash \"$XDG_RUNTIME_DIR/t1omarchy/ready.sh\"")
+end)
 "#.replace("@WORKSPACES@", "$WORKSPACES")
 }
 

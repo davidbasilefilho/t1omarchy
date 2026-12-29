@@ -56,6 +56,20 @@ pub enum ScreenAction {
         @cli.Command(positional: true, help: "The number of the window")
         window: str,
     },
+    @cli.Command(help: "Tell the person that you need them, as for a sign-in, and let them use your workspace. Then check what they did")
+    Ask {
+        @cli.Command(positional: true, help: "What they should do, in their language")
+        message: str,
+        @cli.Command(help: "Go on only when they have looked at the screen and left it, or after this many seconds", value_name: "SECONDS")
+        wait: Option<u64>,
+    },
+    @cli.Command(help: "For the person: watch the screen. You can use a workspace when its agent stops or asks")
+    Show {
+        @cli.Command(positional: true, help: "Its number. Without it, one that waits for you or where something happened last")
+        workspace: Option<str>,
+    },
+    @cli.Command(help: "For the person: put the screen away. The agents go on")
+    Hide,
     @cli.Command(help: "End the screen and its windows, when no other agent uses it. It also ends by itself, ten minutes after the last agent")
     Stop,
 }
@@ -112,11 +126,41 @@ priv fn act(action: ScreenAction) -> str needs { std.sys.Clock, std.sys.Env, std
             running.close(window)?
             ""
         },
+        .Ask { message, wait } => ask(running, message, wait)?,
+        .Show { workspace } => {
+            running.show(workspace)?
+            ""
+        },
+        .Hide => {
+            screen.hide()?
+            ""
+        },
         .Stop => {
             running.stop()?
             ""
         },
     }
+}
+
+/// Asks with a notification whose button shows the workspace.
+priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Process } fails { screen.Error } {
+    let workspace = running.wait_for_person()?
+    let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
+    // A text that starts with a dash would be read as an option.
+    let text = if message.starts_with("-") { " $message" } else { message.clone() }
+    let cmd = std.sys.command("omarchy-notification-send")
+    for word in ["--app-name", "t1omarchy", "--sticky", "An agent needs you", text, "--exec", program, "screen", "show", workspace.clone()] { std.sys.arg(mut cmd, word) }
+    let sent = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("The notification could not be sent.") }
+    if sent.status != .Code(0) { fail .Failed("The notification could not be sent.") }
+    let .Some(seconds) = wait else { return "Asked. The person can use workspace $workspace until you go on.\n" }
+    let looked = false
+    for _ in 0..seconds * 2 {
+        let shown = screen.is_shown()?
+        if looked && !shown { return "The person looked at workspace $workspace and left it. Check what they did.\n" }
+        looked = looked || shown
+        std.time.sleep(std.time.millis(500))
+    }
+    "The person did not come in $seconds seconds. They can still use workspace $workspace until you go on.\n"
 }
 
 /// The exit code is 1 when the screen or the machine says no.
