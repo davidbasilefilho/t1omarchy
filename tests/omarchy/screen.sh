@@ -172,3 +172,10 @@ vm './t1omarchy screen stop; for _ in {1..50}; do systemctl --user is-active --q
   ! systemctl --user is-active --quiet t1omarchy-screen.scope' || fail "the screen is still there"
 crashes=$(vm 'coredumpctl list --no-pager 2>/dev/null' || true)
 [[ $crashes != *portal* ]] || fail "a part of the screen crashed: $crashes"
+
+echo "== the screen works on a machine without a monitor"
+vm 'hyprctl --instance 0 eval "for _, monitor in ipairs(hl.get_monitors()) do hl.monitor({ output = monitor.name, disabled = true }) end"
+  sleep 1; hyprctl --instance 0 -j monitors | jq -c "[.[].name]"'
+said=$(vm "~/agent/claude -c 'set -x; window=\$(~/t1omarchy screen open foot cat | cut -d\" \" -f2); ~/t1omarchy screen type \$window Hello; ~/t1omarchy screen use \$window screenshot'" 2>&1) || true
+echo "$said"
+[[ $said == *"The text is in the window."* ]] || fail "an agent cannot use the screen without a monitor: $said"
