@@ -18,9 +18,8 @@ pub fn keep_quiet() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net,
     let events = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }) catch {
         std.sys.IoError { .. } => fail .Failed("The sound of this computer could not be followed."),
     }
-    let done = try { follow(mut events)? }
-    std.sys.IoChild.abort(move events)
-    done?
+    defer events.abort()
+    follow(mut events)?
 }
 
 priv fn follow(mut events: std.sys.IoChild) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { Error } {
