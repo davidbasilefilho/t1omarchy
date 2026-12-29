@@ -592,15 +592,39 @@ function screen.desktop()
   ]]))
 end
 
--- Many apps take shortcuts, and some take any key, only in the window with the focus. So the window has it for the
--- moment of `code`, and then the person, if they are in the screen, has it back. All of it is one step, so no key of
--- anyone else comes between.
-local function focused(id, code)
-  local before = inside and hl.get_active_window()
+-- Many apps take shortcuts, and some take any key, only in the window with the focus, and they learn of the focus a
+-- moment after they get it. So agents take turns with it: a window has the focus for that moment, gets its keys, and
+-- the person, if they are in the screen, has it back.
+local LEARNS, HOLDS, FORGETS = 30, 20, 500 -- milliseconds
+local turn -- { id = the window that has the focus for its keys, ready = whether its app knows }
+
+local function after(time, code) hl.timer(code, { type = "oneshot", timeout = time }) end
+
+-- Whether the keys for a window can go to it now. If not, it is the next one, or another one has its turn.
+local function has_focus(id)
+  -- The keys of a person who types right now stay with them, and the window gets its own without the focus.
+  if inside and mode == "use" and os.time() - touched < PERSON_USES then return true end
+  if turn then return turn.id == id and turn.ready end
+  local before = hl.get_active_window()
+  local mine = { id = id, ready = before and before.stable_id == id, before = inside and before and before.stable_id }
+  turn = mine
+  after(FORGETS, function() if turn == mine then turn = nil end end)
+  if mine.ready then return true end
   hl.dispatch(hl.dsp.focus({ window = "stableid:" .. id }))
-  local done, cause = pcall(code)
-  if before then hl.dispatch(hl.dsp.focus({ window = "stableid:" .. before.stable_id })) end
-  if not done then error(cause, 0) end
+  after(LEARNS, function() mine.ready = true end)
+  return false
+end
+
+local function end_turn()
+  local mine = turn
+  if not mine then return end
+  after(HOLDS, function()
+    if turn ~= mine then return end
+    turn = nil
+    if mine.before and hl.get_window("stableid:" .. mine.before) then
+      hl.dispatch(hl.dsp.focus({ window = "stableid:" .. mine.before }))
+    end
+  end)
 end
 
 -- Presses keys in a window. The keys mean what the keyboard that was used last says, so
@@ -623,7 +647,12 @@ function screen.keys(agent, id, strokes, typist)
   local window = own(agent, id)
   act(window.workspace.name, id)
   if not window.guest then
-    return focused(id, function() answer(load(SEND)(typist ~= nil, id, strokes)) end)
+    local send = load(SEND)
+    -- Without strokes it only looks at the keyboard.
+    if send(typist ~= nil, id, "") == "wait" or not has_focus(id) then answer("wait") end
+    send(typist ~= nil, id, strokes)
+    end_turn()
+    answer("sent")
   end
   answer(desktop(GUESTS .. ("answer((function(...) %s end)(%s, %q, %q))"):format(SEND, tostring(typist ~= nil), id:sub(2), strokes)))
 end
