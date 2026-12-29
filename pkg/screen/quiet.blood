@@ -14,7 +14,7 @@ priv struct Tab { is_guest: bool, process: str, title: str }
 /// But the name of a window that plays holds a sign, which comes right after the sound starts.
 pub fn keep_quiet() needs { Machine } fails { Error } {
     let cmd = std.sys.command("pactl")
-    std.sys.arg(mut cmd, "subscribe")
+    cmd.args = ["subscribe"]
     let events = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }) catch {
         std.sys.IoError { .. } => fail .Failed("The sound of this computer could not be followed."),
     }
