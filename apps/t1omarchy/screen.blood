@@ -125,6 +125,11 @@ priv struct Opening { opened: Vec<Shown> }
 priv struct Closing { closed: Vec<Shown> }
 
 @derive(std.Json)
+priv struct Linking { links: Vec<str>, note: str }
+
+priv const LINKS: str = "An app asked to open this, and nothing opened. `t1omarchy screen browser <ADDRESS>` does if you need it."
+
+@derive(std.Json)
 priv struct Recording { recording: str, note: str }
 
 @derive(std.Json, Copy)
@@ -138,9 +143,8 @@ priv fn say<T: std.Json>(answer: T) needs { std.sys.Stdio } fails { std.sys.IoEr
     std.sys.Stdio.write_out(screen.toon_of(std.json.encode(answer)))?
 }
 
-priv fn say_opened(running: screen.Screen, window: screen.Window, before: Option<str>) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+priv fn say_opened(running: screen.Screen, window: screen.Window, seen: str) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
-    let seen = running.first_look(window.id, before)?
     if seen.is_empty() { say(Untitled { title: window.title.clone() })? } else { std.sys.Stdio.write_out(seen)? }
     say_news(running, window.id, "", true)?
 }
@@ -149,6 +153,7 @@ priv fn say_opened(running: screen.Screen, window: screen.Window, before: Option
 /// is in the new ones. So nobody misses a dialog, or waits and looks for one.
 priv fn say_news(running: screen.Screen, except: str, said: str, with_controls: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     let news = running.news()?
+    if !news.links.is_empty() { say(Linking { links: news.links.clone(), note: LINKS })? }
     let closed = shown(news.closed.filter { window => window.id != except })
     if !closed.is_empty() { say(Closing { closed })? }
     let opened = news.opened.filter { window => window.id != except }
@@ -179,17 +184,24 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
         },
     }
     match action {
-        .Open { workspace, command } => say_opened(running, running.open(command, workspace)?, .None)?,
+        .Open { workspace, command } => {
+            let (window, seen) = running.open(command, workspace)?
+            say_opened(running, window, seen)?
+        },
         .Browser { workspace, window, address } => {
             if !may_use_browser() { fail .Refused("The person has not chosen that agents may use their browser. They can with `t1omarchy setup interactive --add own-browser`. Until then, use another way to read the web.") }
-            let .Some(name) = window else { return say_opened(running, running.open_browser(address, workspace)?, .None)? }
+            let .Some(name) = window else {
+                let opened = running.open_browser(address, workspace)?
+                return say_opened(running, opened, running.first_look(opened.id, .None)?)?
+            }
             let before = running.go_to(id_of(name), address)?
             let .Some(same) = running.windows()?.find { other => other.id == id_of(name) } else { fail .Failed("The window closed.") }
-            say_opened(running, same, .Some(before))?
+            say_opened(running, same, running.first_look(same.id, .Some(before))?)?
         },
         .Windows => {
             running.settle_to_look(.None)?
-            let _ = running.news()?
+            let links = running.news()?.links
+            if !links.is_empty() { say(Linking { links, note: LINKS })? }
             say(Overview { workspaces: [number(workspace) for workspace in running.workspaces()?], windows: shown(running.windows()?) })?
         },
         .Type { window, text } => {

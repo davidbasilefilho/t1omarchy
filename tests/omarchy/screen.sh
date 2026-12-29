@@ -74,6 +74,20 @@ screen close "$window" | grep "note: Closed"
 END
 vm 'cd ~/agent && ./claude fails' || fail "an agent does not hear what happened"
 
+echo "== a link that an app opens reaches the agent and not the person"
+vm "cat >~/agent/links" <<'END'
+set -ex
+# What the desktop starts for an app, as its portal, takes the same way.
+~/t1omarchy screen open foot sh -c 'xdg-open "https://example.org/one?a=1&b=]])"; gio open https://example.org/two
+  busctl --user call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.OpenURI OpenURI "ssa{sv}" "" https://example.org/three 0; sleep 60' >~/agent/heard
+for _ in {1..50}; do ~/t1omarchy screen windows >>~/agent/heard; grep -q /three ~/agent/heard && break; sleep 0.2; done
+cat ~/agent/heard
+for address in "one?a=1&b=]])" two three; do grep -F "https://example.org/$address" ~/agent/heard; done
+! pgrep -af "example.org/(one|two|three)" | grep -E "chrom" || exit 1
+~/t1omarchy screen close "$(~/agent/the <~/agent/heard)"
+END
+vm 'cd ~/agent && ./claude links' || fail "a link of an app did not reach the agent"
+
 echo "== an agent points at what has no name, and saves with a shortcut, while the person's pointer stays"
 vm "cat >~/agent/spot.html" <<'END'
 <!doctype html><title>Spot</title><input aria-label=Field oninput="document.title = 'Typed ' + value.length"><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script><button onclick="document.title = 'Bought'">Buy now</button>

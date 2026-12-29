@@ -111,6 +111,8 @@ pub fn start() -> Screen needs { Machine } fails { Error } {
     write(home, "bin/foot", FOOT)?
     write(home, "bin/ghostty", GHOSTTY)?
     write(home, "bin/xdg-open", XDG_OPEN)?
+    write(home, "bin/omarchy-launch-browser", LINK)?
+    write(home, "bin/omarchy-launch-webapp", LINK)?
     // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
     // keeps the memory of all apps from filling the machine, which has other work too, and at the end takes
     // along what they left. An app that is ended for its memory does not take the others with it.
@@ -243,14 +245,15 @@ pub fn Screen.windows(screen: Screen) -> Vec<Window> needs { Desktop } fails { E
     [Window { id: row[0].clone(), program: row[1].clone(), title: row[2].clone(), workspace: row[3].clone() } for row in rows if row.len() == 4]
 }
 
-/// The windows of the agent that came or went since it last heard of them.
-pub struct News { pub opened: Vec<Window>, pub closed: Vec<Window> }
+/// The windows of the agent that came or went since it last heard of them, and the addresses that its apps asked to open.
+pub struct News { pub opened: Vec<Window>, pub closed: Vec<Window>, pub links: Vec<str> }
 
 /// What came or went since the agent last asked, also a dialog that came long after the command that opened it.
 pub fn Screen.news(screen: Screen) -> News needs { Desktop } fails { Error } {
-    let news = News { opened: [], closed: [] }
+    let news = News { opened: [], closed: [], links: [] }
     for line in ask(screen, "news", [])?.lines() {
         let row = line.split("\t")
+        if row.len() == 2 && row[0] == "link" { news.links.push(row[1].clone()) }
         if row.len() != 5 { continue }
         let window = Window { id: row[1].clone(), program: row[2].clone(), title: row[3].clone(), workspace: row[4].clone() }
         if row[0] == "opened" { news.opened.push(window) } else { news.closed.push(window) }
@@ -283,9 +286,9 @@ priv const SHORT: u64 = 12
 
 priv fn shell_word(text: str) -> str { "'${text.replace("'", r"'\''")}'" }
 
-/// Starts a program and gives the window that it opens. Without `workspace` it opens on the first one of
+/// Starts a program and gives the window that it opens, with its [[screen.Screen.first_look]]. Without `workspace` it opens on the first one of
 /// the agent, which gets one when it has none.
-pub fn Screen.open(screen: Screen, command: Vec<str>, workspace: Option<str>) -> Window needs { Machine } fails { Error } {
+pub fn Screen.open(screen: Screen, command: Vec<str>, workspace: Option<str>) -> (Window, str) needs { Machine } fails { Error } {
     let find = r#"command -v -- "$1" >/dev/null && mktemp "$2/open-XXXXXX""#
     let found = run(["bash", "-c", find, "open", command[0].clone(), folder()?], screen.environment)?
     if found.status != .Code(0) { fail .Refused("There is no program '${command[0]}'.") }
@@ -296,7 +299,7 @@ pub fn Screen.open(screen: Screen, command: Vec<str>, workspace: Option<str>) ->
     opened?
 }
 
-priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Option<str>, waits: str) -> Window needs { Desktop, std.sys.Fs } fails { Error } {
+priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Option<str>, waits: str) -> (Window, str) needs { Machine } fails { Error } {
     let before = [window.id.clone() for window in screen.windows()?]
     // The program stays the process that the screen started, by which it knows where the window belongs.
     let script = r#"waits=$1; shift; exec "$@" > >(said=$(tail -n 5); [[ ! -e $waits ]] || echo "$said" >"$waits.end") 2>&1"#
@@ -310,7 +313,12 @@ priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Optio
         // A window without the name of its program is most often the picture that a large app shows while it starts,
         // and it goes when the real one comes.
         let found = new.find { window => !window.program.is_empty() || nameless > 500 }
-        if found is .Some(window) { return window.clone() }
+        if found is .Some(window) {
+            let seen = try { screen.first_look(window.id, .None)? }
+            // A large app may show one that it closes again when the real one comes.
+            if !(screen.windows()?.any { other => other.id == window.id }) { continue }
+            return (window.clone(), seen?)
+        }
         if !new.is_empty() { nameless += 1 }
         // One that only starts another program ends before the window is there.
         if ended == 100 && new.is_empty() { break }

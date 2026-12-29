@@ -544,6 +544,30 @@ function screen.windows(agent)
   answer(table.concat(lines, "\n"))
 end
 
+local links = {} -- what the apps of an agent asked to open in a browser, since it last heard
+
+-- An app that opens a link would start the browser of the person in front of them, so the agent hears the address and
+-- decides. A page can choose the address, so it comes as hexadecimal numbers and never as code. What another program
+-- opens for an app does not know its agent, and then it is the one that did something last.
+function screen.link(hex)
+  local text = hex:gsub("%x%x", function(byte) return string.char(tonumber(byte, 16)) end)
+  local agent, address = text:match("^([%d:]*)\t(.*)$")
+  if not agent then return end
+  if not alive(agent) then
+    local last
+    for workspace, time in pairs(acted) do
+      if holder(workspace) and (not last or time > acted[last]) then last = workspace end
+    end
+    agent = last and holder(last)
+  end
+  if not agent then return end
+  local list = links[agent] or {}
+  links[agent] = list
+  address = address:gsub("%c", " ")
+  for _, other in ipairs(list) do if other == address then return end end
+  if #list < 20 then list[#list + 1] = address end
+end
+
 local known = {} -- the windows that an agent has heard of, as lines of `screen.windows`
 
 -- The windows of an agent that came or went since it last heard, so that a dialog that comes late is told with the next
@@ -560,6 +584,8 @@ function screen.news(agent)
   end
   known[agent] = now
   table.sort(news)
+  for _, address in ipairs(links[agent] or {}) do news[#news + 1] = "link\t" .. address end
+  links[agent] = nil
   answer(table.concat(news, "\n"))
 end
 
@@ -1151,7 +1177,7 @@ end)
 
 /// Runs inside the screen when it starts. Accessibility is on before any app opens, because an app looks
 /// for it only once. The last line tells the commands that they can go on.
-priv const READY: str = r#"dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP
+priv const READY: str = r#"dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP PATH
 pactl list short sinks | cut -f2 | grep -qx t1omarchy ||
   pactl load-module module-null-sink sink_name=t1omarchy sink_properties="node.description=Agents priority.session=1" >/dev/null
 for n in $(seq "$1"); do hyprctl output create headless "agent-$n"; done
@@ -1207,10 +1233,31 @@ done
 exec /usr/bin/ghostty "${options[@]}" "$@"
 "#
 
-/// Takes the text of a Ghostty, and leaves everything else to the real `xdg-open`.
-priv const XDG_OPEN: str = r#"#!/bin/sh
-case $T1OMARCHY_TEXT:$1 in
-  ?*:/*/screen.txt) mv "$1" "$T1OMARCHY_TEXT.new" && mv "$T1OMARCHY_TEXT.new" "$T1OMARCHY_TEXT" && rmdir "${1%/*}" ;;
-  *) exec /usr/bin/xdg-open "$@" ;;
-esac
+/// Takes the text of a Ghostty, and what would open in the browser or in another program that runs on the desktop of
+/// the person. Everything else goes to the real `xdg-open`.
+priv const XDG_OPEN: str = r#"#!/bin/bash
+if [[ $T1OMARCHY_TEXT && $1 == /*/screen.txt ]]; then
+  mv "$1" "$T1OMARCHY_TEXT.new" && mv "$T1OMARCHY_TEXT.new" "$T1OMARCHY_TEXT" && rmdir "${1%/*}"
+  exit
+fi
+file=$1
+[[ $1 != file://* ]] || printf -v file %b "$(sed 's/%/\\x/g' <<<"${1#file://}")"
+if [[ -e $file ]]; then
+  opener=$(xdg-mime query default "$(xdg-mime query filetype "$file")")
+  [[ $opener == omarchy-browser.desktop || $opener == "$(omarchy-cmd-default-browser)" ]] || exec /usr/bin/xdg-open "$@"
+  set -- "file://$(realpath "$file")"
+elif [[ ! $1 =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]; then
+  exec /usr/bin/xdg-open "$@"
+fi
+exec "${0%/*}/omarchy-launch-browser" "$1"
+"#
+
+/// Stands before the commands of Omarchy that open the browser of the person and its web apps, which every way to
+/// open a link ends in. It opens nothing and tells the screen the address.
+priv const LINK: str = r#"#!/bin/bash
+for address in "$@"; do
+  [[ $address != -* ]] || continue
+  hyprctl eval "screen.link('$(printf '%s\t%s' "$T1OMARCHY_AGENT" "$address" | head -c 3000 | od -An -v -tx1 | tr -d ' \n')')" >/dev/null
+done
+echo "The browser of the person does not open from here. \`t1omarchy screen browser <ADDRESS>\` opens a page for you." >&2
 "#
