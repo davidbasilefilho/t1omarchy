@@ -152,7 +152,6 @@ if screen use "$browser" controls >/dev/null 2>&1; then
 else
   press y
 fi
-screen close "$browser" >/dev/null
 # What the agent does elsewhere takes no key of the person, not even the first one.
 for n in {1..8}; do screen type "$hidden" "$n" >/dev/null; done &
 sleep 0.2
@@ -160,14 +159,25 @@ press Shift_L y
 wait $!
 ! timeout 3 ~/t1omarchy screen type "$window" "too early" || false
 screen hide
+screen type "$hidden" "
+" >/dev/null
 # It waits until the person has stopped.
 screen type "$window" " again
 " >/dev/null
+typed="agentyY again"
+if screen use "$browser" controls >/dev/null 2>&1; then
+  # An agent points on another workspace, and the person still types where they are.
+  screen show
+  screen ask "Type another letter" >/dev/null
+  screen use "$browser" click 200 300 >/dev/null
+  press z
+  press Return
+  typed+=$'\nz'
+fi
 sleep 0.5
-screen type "$hidden" "
-" >/dev/null
-sleep 0.5
-[[ $(<~/agent/watched.txt) == "agentyY again" && $(<~/agent/hidden.txt) == 12345678 ]] || { cat ~/agent/watched.txt ~/agent/hidden.txt; exit 1; }
+[[ $(<~/agent/watched.txt) == "$typed" && $(<~/agent/hidden.txt) == 12345678 ]] || { cat ~/agent/watched.txt ~/agent/hidden.txt; exit 1; }
+screen hide
+screen close "$browser" >/dev/null
 END
 vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or could not help it"
 

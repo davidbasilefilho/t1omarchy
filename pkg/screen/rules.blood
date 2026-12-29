@@ -679,6 +679,9 @@ end
 local function bring_back()
   local front = hl.get_active_window()
   if front and front.workspace and front.workspace.name == shown then return false end
+  -- The pointer alone may have made the monitor of the person the active one, and then Hyprland takes the focus for
+  -- being there already and leaves it with the window in front.
+  if front and front.monitor then hl.dispatch(hl.dsp.focus({ monitor = front.monitor.name })) end
   hl.dispatch(hl.dsp.focus({ workspace = shown }))
   return true
 end
@@ -708,9 +711,11 @@ end
 -- The person goes first. Hyprland calls this before it passes on what they pressed, so already the first key goes
 -- where they are.
 local function interrupt()
-  if not turn or turn.stopped then return end
+  if not turn then return end
   -- What the command of Omarchy still types would land where the person is. It looks for this signal before each key.
+  -- It may not have started yet, so the next key of the person sends it again.
   if turn.follows then os.execute("pkill -TERM -P " .. turn.owner:match("^%d+")) end
+  if turn.stopped then return end
   give_back()
   -- A command keeps its turn until it is done.
   if turn.owner then turn.stopped = true else turn = nil end
