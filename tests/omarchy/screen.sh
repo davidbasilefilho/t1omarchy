@@ -167,9 +167,19 @@ vm 'kill $(<~/agent/stays.pid); sleep 0.5'
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
 [[ $held != *"Another agent has"* ]] || fail "a workspace stays taken: $held"
 
+echo "== the person hears nothing of the screen"
+vm "cat >~/agent/plays" <<'END'
+~/t1omarchy screen open foot sh -c "for player in paplay pw-play; do ffmpeg -v error -y -f lavfi -i anullsrc -t 20 /tmp/\$player.wav; \$player /tmp/\$player.wav & done; wait" >/dev/null
+sink=$(pactl list short sinks | awk '$2 == "t1omarchy" { print $1 }')
+for _ in {1..50}; do [[ $(pactl list short sink-inputs | cut -f2 | grep -cx "$sink") == 2 ]] && exit; sleep 0.2; done
+pactl list short sinks; pactl list short sink-inputs; pactl get-default-sink; exit 1
+END
+vm 'cd ~/agent && ./claude plays' || fail "the person hears an agent"
+
 echo "== the screen ends without a crash notice"
 vm './t1omarchy screen stop; for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
   ! systemctl --user is-active --quiet t1omarchy-screen.scope' || fail "the screen is still there"
+vm '! pactl list short sinks | grep t1omarchy' || fail "the silent output stays"
 crashes=$(vm 'coredumpctl list --no-pager 2>/dev/null' || true)
 [[ $crashes != *portal* ]] || fail "a part of the screen crashed: $crashes"
 
