@@ -133,6 +133,8 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   # Omarchy's command would ask on the desktop before this one.
   screen use "$browser" press "Buy now"
   becomes Bought
+  # The right button left the menu of the browser open, which takes the keys.
+  screen key "$browser" Escape
   # The page takes a number only when the cursor leaves the field, and a name may have the number of a control in it.
   size=$(screen use "$browser" controls | grep -oP '^  \K\d+(?=,spin button,Size)')
   screen use "$browser" press "$size" --text 42 --no-changes
