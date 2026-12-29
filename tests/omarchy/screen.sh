@@ -176,6 +176,12 @@ crashes=$(vm 'coredumpctl list --no-pager 2>/dev/null' || true)
 echo "== the screen works on a machine without a monitor"
 vm 'hyprctl --instance 0 eval "for _, monitor in ipairs(hl.get_monitors()) do hl.monitor({ output = monitor.name, disabled = true }) end"
   sleep 1; hyprctl --instance 0 -j monitors | jq -c "[.[].name]"'
-said=$(vm "~/agent/claude -c 'set -x; window=\$(~/t1omarchy screen open foot cat | cut -d\" \" -f2); ~/t1omarchy screen type \$window Hello; ~/t1omarchy screen use \$window screenshot'" 2>&1) || true
-echo "$said"
+works() { vm "~/agent/claude -c 'set -x; window=\$(~/t1omarchy screen open foot cat | cut -d\" \" -f2); ~/t1omarchy screen type \$window Hello; ~/t1omarchy screen use \$window screenshot'" 2>&1 || true; }
+said=$(works)
 [[ $said == *"The text is in the window."* ]] || fail "an agent cannot use the screen without a monitor: $said"
+
+echo "== the screen works while the computer is locked"
+vm 'export $(systemctl --user show-environment | grep -E "^(WAYLAND_DISPLAY|OMARCHY_PATH)="); omarchy-shell lock lock; sleep 2; omarchy-shell lock status'
+said=$(works)
+echo "$said"
+[[ $said == *"The text is in the window."* ]] || fail "an agent cannot use the screen while the computer is locked: $said"
