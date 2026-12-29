@@ -22,7 +22,7 @@ echo "$window" >~/agent/$name.window
 other=$(screen claim | cut -d' ' -f2)
 for n in {1..20}; do
   screen type "$window" "$name Line $n: a+B=c?
-" >/dev/null
+" >/dev/null || { sleep 3; echo "three seconds later $name has:"; cat ~/agent/$name.txt; exit 1; }
   echo "$name Line $n: a+B=c?" >>~/agent/$name.expected
   if ((n % 5 == 0)); then
     screen move "$window" "$other"

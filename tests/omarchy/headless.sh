@@ -8,6 +8,7 @@ added=(awake crash-restart linger agent-sudo codex claude-code t3-code screen-sk
 expect headless ready omarchy disk-unlock ssh file-watchers browser-sandbox
 expect headless missing "${added[@]}" temporary-files
 
+desktop_runs
 echo "== a dry run changes nothing"
 vm ./t1omarchy setup headless --dry-run
 expect headless missing "${added[@]}" temporary-files
@@ -15,7 +16,7 @@ expect headless missing "${added[@]}" temporary-files
 echo "== the setup survives a restart"
 vm ./t1omarchy setup headless
 restart
-vm 'for _ in {1..60}; do hyprctl instances -j | jq -e "length > 0" >/dev/null && exit; sleep 0.5; done; exit 1' || fail "the desktop does not start by itself"
+desktop_runs
 expect headless ready "${added[@]}" temporary-files disk-unlock agent-screens
 [[ $(vm 'sudo snapper -c root --csvout list | wc -l') -gt 1 ]] || fail "there is no snapshot"
 
