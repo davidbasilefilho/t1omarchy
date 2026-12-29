@@ -4,6 +4,9 @@ on:
     branches: [trial/focus-on-slow-machine]
 permissions:
   contents: read
+concurrency:
+  group: trial-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   trial:
     strategy:
@@ -28,7 +31,7 @@ jobs:
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           cache: "false"
-      - run: mise run pack
+      - run: mise run build
       - wait-all:
       - run: |
           sed -i 's/-device virtio-vga /-device virtio-vga-gl /; s/-display none/-display sdl,gl=on/' /dev/shm/omarchy/vm-boot
