@@ -181,7 +181,9 @@ screen hide
 # It opens without an agent too.
 screen stop
 for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
-screen toggle
+# As the bar does: on its own, without the program that started it.
+(setsid --fork bash -c '~/t1omarchy screen toggle &')
+for _ in {1..50}; do [[ $(up) == true ]] && break; sleep 0.2; done
 [[ $(bar .inside) == true && $(up) == true ]]
 screen toggle
 [[ $(bar .inside) == false && $(up) == false ]]

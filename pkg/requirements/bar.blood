@@ -22,7 +22,7 @@ export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-$(systemctl --user show-environment |
     if action == "undo" {
         return "$script${r#"omarchy-plugin-disable "$plugin" && rm -rf "$folder" && omarchy-shell shell rescanPlugins >/dev/null"#}"
     }
-    if action == "run" { script.push("mkdir -p \"$$folder/i18n\"\n") }
+    if action == "run" { script.push("[ -e \"$$folder\" ] && changed=1\nmkdir -p \"$$folder/i18n\"\n") }
     for (name, text) in bar_files() {
         let command = if action == "run" { "cat >\"$$folder/$name\"" } else { "cmp -s - \"$$folder/$name\"" }
         script.push("$command <<'END' || exit 1\n$text\nEND\n")
@@ -34,6 +34,8 @@ for _ in {1..40}; do
   sleep 0.05
 done
 omarchy-plugin-enable "$plugin"
+# The bar goes on with the button that it had until it starts again.
+[ -z "$changed" ] || omarchy-restart-shell
 "#)
     }
     script
