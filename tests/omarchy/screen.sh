@@ -95,6 +95,9 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   pointer=$(hyprctl cursorpos)
   screen use "$browser" click 200 300
   becomes Left
+  # A browser tells what is on its page a moment after it shows it.
+  for _ in {1..50}; do screen use "$browser" controls | grep -q '"Field"' && break; sleep 0.1; done
+  screen use "$browser" controls
   # Omarchy fills this field with a keyboard that writes wherever the focus is.
   long=$(printf 'field%.0s' {1..60})
   screen use "$browser" press Field --text "$long" --no-changes &
