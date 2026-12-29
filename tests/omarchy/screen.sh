@@ -290,8 +290,10 @@ bar() { sleep 0.5; jq -r "$1" "$XDG_RUNTIME_DIR/t1omarchy-bar.json"; }
 export WAYLAND_DISPLAY=$(hyprctl instances -j | jq -r --arg it "$HYPRLAND_INSTANCE_SIGNATURE" '.[] | select(.instance == $it) | .wl_socket')
 hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
   hl.bind("ALT + 3", hl.dsp.focus({ workspace = "3" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
+shot() { sleep 1.5; grim ~/agent/shot-$1.png || true; }
 set -ex
 home=$(under)
+shot 1-nobody
 screen open foot >/dev/null
 for n in 3 4; do
   screen claim "$n"
@@ -299,8 +301,11 @@ for n in 3 4; do
 done
 dark() { hyprctl -j clients | jq -r '.[] | select(.class == "aquamarine") | .workspace.name'; }
 [[ $(dark) == special:t1omarchy-rest ]]
+shot 2-used
+screen ask "Hello" >/dev/null; shot 4-asks
 screen show
 [[ $(dark) == special:t1omarchy ]]
+shot 3-inside
 [[ $(bar .inside) == true ]]
 wtype -M alt -k 3 -m alt
 [[ $(bar .shown) == 3 ]]
@@ -331,7 +336,7 @@ wtype -M alt -k 3 -m alt || true
 screen hide
 [[ $(bar .inside) == false && $(up) == false && $(under) == "$home" ]]
 END
-vm 'cd ~/agent && ./claude walks' || fail "the shortcuts of the person did not move them in the screen"
+walked=0; vm 'cd ~/agent && ./claude walks' || walked=$?; vm 'tar -C ~/agent -c $(cd ~/agent; ls shot-*)' >"$PWD/shots.tar" || true; [[ $walked == 0 ]] || fail "the shortcuts of the person did not move them in the screen"
 vm ./t1omarchy undo
 [[ $(on_bar) == *'"omarchy.workspaces"'* && $(on_bar) != *t1omarchy* ]] || fail "undo left the bar changed: $(on_bar)"
 

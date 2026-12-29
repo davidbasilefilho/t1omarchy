@@ -71,6 +71,12 @@ jobs:
           export DISPLAY=:9 LIBGL_ALWAYS_SOFTWARE=1
           sleep 1
           tests/omarchy/boot.sh run /dev/shm/omarchy dist/t1omarchy tests/omarchy/screen.sh
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures-${{ matrix.omarchy }}
+          path: shots.tar
       # What is released is the file that was checked.
       - name: Keep the files
         if: github.event_name == 'push' && matrix.omarchy == 'stable'
