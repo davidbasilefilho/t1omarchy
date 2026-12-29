@@ -89,6 +89,7 @@ The difference is what the machine holds. A headless machine has nothing private
 | Restart after a kernel crash or a hang            | Yes       | No                                                         |
 | Work that goes on after logout                    | Yes       | Offered                                                    |
 | Reaching the machine over SSH                     | Yes       | Offered                                                    |
+| T3 Code as a service                              | Yes       | Offered, and its window connects to the service            |
 | `sudo` without a password, only for agents        | Yes       | Offered                                                    |
 | Agents with full access                           | If chosen | As the person already has it                               |
 | Disk that unlocks by itself                       | Yes       | No                                                         |

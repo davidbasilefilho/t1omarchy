@@ -177,13 +177,11 @@ pub fn all() -> Vec<Requirement> {
             id: "t3-code"
             title: "T3 Code runs as a service"
             why: "nobody can give work to the agents from another device"
-            // On a person's computer, the window of T3 Code runs a server of its own and refuses to start
-            // beside a service.
-            interactive: .Untouched
+            interactive: .Optional
             check: .Succeeds(["systemctl", "--user", "is-enabled", "t3code.service"])
             // It listens only on the machine itself. Who may reach it is for the person to choose, with `t3 up`.
             setup: .Some(Setup {
-                run: r"{ command -v t3 >/dev/null || curl -fsSL https://t3.codes/install.sh | sh; } && PATH=$HOME/.local/bin:$PATH t3 service install"
+                run: t3_code_service()
                 undo: r"PATH=$HOME/.local/bin:$PATH t3 service uninstall"
             })
         },
@@ -218,6 +216,20 @@ priv fn passwordless_login(argument: str) -> str {
 /// Omarchy asks for a password in a window when it has no terminal, and over SSH there is no window.
 /// `script` gives it a terminal.
 priv fn agent(name: str) -> str { "script -qec 'omarchy-install-ai-cli $name' /dev/null" }
+
+/// The window of T3 Code runs a server of its own, and only one server can use the same data. So the window has
+/// to be closed first, and then it connects to the service. Setup never closes it, because the agent that runs
+/// setup may live in it.
+priv fn t3_code_service() -> str {
+    r#"PATH=$HOME/.local/bin:$PATH
+if pid=$(jq -er 'select(.serviceManaged != true).pid' "${T3CODE_HOME:-$HOME/.t3}/userdata/server-runtime.json" 2>/dev/null) && kill -0 "$pid" 2>/dev/null; then
+  echo 'T3 Code is open. Close it, and then run this again from a terminal outside of it.' >&2
+  exit 1
+fi
+{ command -v t3 >/dev/null || curl -fsSL https://t3.codes/install.sh | sh; } && t3 service install || exit 1
+[[ ! -e ~/.local/share/t3code/T3-Code.AppImage ]] ||
+  echo 'When you open T3 Code, choose "Turn off and open". Then run `t3 pair` and add its link in Settings, Environments, where your projects and threads are.'"#
+}
 
 /// Browsers based on Chromium tell accessibility what is on a page only with this option, which each reads
 /// from a file of its own. Firefox and the browsers based on it need nothing. `action` is `check`, `run` or
