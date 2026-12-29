@@ -1,0 +1,55 @@
+name: Reconcile
+
+# Puts main back into dev after a release, and updates the open pull requests after a squash. It is a
+# workflow of its own so that a failure here never blocks a release.
+
+on:
+  push:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reconcile-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.ref_protected
+    # Holds APP_CLIENT_ID and APP_PRIVATE_KEY and gives them to runs on main and dev only.
+    environment: reconcile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Whether the one-time setup is done: a boolean, so the secrets still reach only the mint step.
+    env:
+      APP_CONFIGURED: ${{ secrets.APP_CLIENT_ID != '' && secrets.APP_PRIVATE_KEY != '' }}
+    steps:
+      # Before the setup, a dev run warns and passes instead of putting a red check on every push. A
+      # main run fails: until main is merged into dev, the next release pull request conflicts.
+      - name: Report a missing App setup
+        if: env.APP_CONFIGURED != 'true'
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          message="The reconcile environment has no APP_CLIENT_ID or APP_PRIVATE_KEY, so this run changed nothing. https://github.com/davidbasilefilho/worker-app/blob/main/docs/setup.md has the one-time setup."
+          if [ "$BRANCH" = main ]; then
+            echo "::error title=Reconcile is not set up::$message"
+            exit 1
+          fi
+          echo "::warning title=Reconcile is not set up::$message"
+      - name: Mint the GitHub App token
+        id: app-token
+        if: env.APP_CONFIGURED == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+      - name: Reconcile
+        if: env.APP_CONFIGURED == 'true'
+        uses: davidbasilefilho/worker-app/squash-reconcile@b5b581d481a813c2d3037e9bac5df3eef88271b0 # v0.4.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}

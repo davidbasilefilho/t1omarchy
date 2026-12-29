@@ -23,6 +23,12 @@ jobs:
       - name: Check the title, the branches and the version
         uses: davidbasilefilho/worker-app/check-pull-request@b5b581d481a813c2d3037e9bac5df3eef88271b0 # v0.4.1
         with:
+          # hk.pkl checks each commit with the same list.
+          emojis: |
+            :tada: feat, perf, release
+            :wrench: fix
+            :blue_book: docs
+            :broom: chore, refactor, test, ci, build, style, revert
           branches: |
             dev: release/0.*/**
             main: dev

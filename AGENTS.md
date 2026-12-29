@@ -10,4 +10,4 @@
 - The code is Blood, an early language that changes with every release, so open the `blood` skill before you write it. mise pins the version; `mise run skill` copies the skill of a new one.
 - `mise run verify` must pass. Commands that change a system run in the virtual machine of `tests/omarchy`, a real Omarchy that the workflows boot, and never on the computer that you work on.
 - The version is in `package.json` and in `apps/t1omarchy/main.blood`, and a test keeps them equal.
-- Branches: `release/0.Y.Z/version` first, then `release/0.Y.Z/<type>/<change>`. Pull requests go to `dev` and merge by squash. Titles are Conventional Commits.
+- Branches: `release/0.Y.Z/version` first, then `release/0.Y.Z/<type>/<change>`. Pull requests go to `dev` and merge by squash. Titles read `<emoji> <type>(<scope>): <summary>`, as in `:wrench: fix: keep the password`: `:tada:` for feat, perf and release, `:wrench:` for fix, `:blue_book:` for docs and `:broom:` for the rest. The description of the pull request becomes the text of the commit.
