@@ -123,8 +123,14 @@ pub fn start() -> Screen needs { Machine } fails { Error } {
     let inside = "trap : TERM; T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session --config-file=$home/bus.conf -- Hyprland --config $home/screen.lua; while pgrep -xf \"Hyprland --config $home/screen.lua\" >/dev/null; do sleep 0.1; done; rm -f $home-bar.json; pactl list short modules | grep sink_name=t1omarchy | cut -f1 | xargs -r pactl unload-module; systemctl --user kill t1omarchy-screen.scope; sleep 2; systemctl --user kill -s KILL t1omarchy-screen.scope"
     let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=35% --property=MemorySwapMax=0 --property=OOMPolicy=continue --property=RefuseManualStop=yes env --unset=NOTIFY_SOCKET sh -c '$inside'"
     let rule = r#"{ workspace = "special:t1omarchy-rest silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000, border_size = 0 }"#
-    // More than once, because the unit of a screen that just ended may still be there.
+    // The unit of a screen that just ended may still be there for a moment.
     for _ in 0..5 {
+        for _ in 0..100 {
+            if run(["systemctl", "--user", "is-active", "--quiet", "t1omarchy-screen.scope"], [])?.status != .Code(0) { break }
+            // Another agent may have started it in this moment.
+            if find()? is .Some(running) { return running }
+            std.time.sleep(std.time.millis(30))
+        }
         launch(screen, rule)?
         for _ in 0..300 {
             if find()? is .Some(running) { return running }
@@ -196,7 +202,14 @@ priv fn write(home: str, name: str, text: str) needs { std.sys.Fs } fails { Erro
 /// Ends the screen with everything in it. While another agent uses it, only the windows of this one close and its
 /// workspaces are free again. Gives the windows that stay because they ask something first.
 pub fn Screen.stop(screen: Screen) -> Vec<Window> needs { Desktop } fails { Error } {
-    if ask(screen, "stop", [])? != "used" { return [] }
+    if ask(screen, "stop", [])? != "used" {
+        // One that is about to end would still take the next command.
+        for _ in 0..100 {
+            if (try { evaluate(screen.socket, "")? }.ok()).is_none() { break }
+            std.time.sleep(std.time.millis(20))
+        }
+        return []
+    }
     for window in screen.windows()? {
         while ask(screen, "close", [.Some(window.id.clone())])? == "wait" { std.time.sleep(std.time.millis(5)) }
     }
@@ -1400,14 +1413,14 @@ priv fn Screen.press_plainly(screen: Screen, target: Target, options: Vec<str>) 
     if number.is_none() || role.is_some() { let _ = finished(screen.look(target, .Controls, [])?, target)? }
     let words: Vec<str> = [named.clone()]
     if role is .Some(kind) { words.append_move(["--role", kind.clone()]) }
-    let pressed = press_once(screen, target, words)
+    let pressed = press_once(screen, target, words, false)
     // A page that a step before changed is drawn again, and its button is somewhere else than in the list for a moment. The
     // number that an agent gave is of that list.
     let timer = std.time.Timer.start()
     while pressed is .Unsent && number.is_none() && timer.elapsed_ms() < 2000 {
         std.time.sleep(std.time.millis(100))
         let _ = screen.look(target, .Controls, [])?
-        pressed = press_once(screen, target, words)
+        pressed = press_once(screen, target, words, false)
     }
     let said = match pressed {
         .Done(said) => said.clone(),

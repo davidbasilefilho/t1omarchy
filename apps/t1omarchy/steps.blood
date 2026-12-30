@@ -116,7 +116,11 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
         return
     }
     let place = read_place(file)?
+    let had = place.windows.len()
     place.windows.retain { window => open.contains(window) }
+    // A dialog that was answered leaves work to the window behind it, as to save a file, and until then a program may take a
+    // press and do nothing.
+    if place.windows.len() < had && !place.windows.is_empty() { running.settle(window_of(place)?)? }
     if verb == "again" { return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })? }
     match verb {
         "end" | "stopped" => return say_place(running, place, verb == "stopped")?,
@@ -193,6 +197,7 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
             let left = [other.id.clone() for other in running.windows()?]
             place.windows.retain { other => left.contains(other) }
             save_place(file, Place { known: left, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
+            running.settle(window_of(place)?)?
             work(running, window_of(place)?, verb, options, way_before)?
         },
     }

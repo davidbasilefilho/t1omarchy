@@ -46,13 +46,15 @@ priv const BUTTONS: [str; 7] = ["button", "push button", "toggle button", "check
 /// Presses a control without the pointer or the keyboard, which other agents may use meanwhile. `.None` when it is not
 /// sure which one is meant, or when it takes no press now, and nothing was done then.
 priv fn press_directly(screen: Screen, target: Target, words: Vec<str>) -> Option<str> needs { Machine } {
-    if press_once(screen, target, words) is .Done(said) { .Some(said.clone()) } else { .None }
+    if press_once(screen, target, words, true) is .Done(said) { .Some(said.clone()) } else { .None }
 }
 
 /// What came of a press. Only one that was not sent may be tried again, because a button may buy something.
 priv enum Pressed { Done(str), Unsent, Refused }
 
-priv fn press_once(screen: Screen, target: Target, words: Vec<str>) -> Pressed needs { Machine } {
+/// A page that nobody sees now, as one of the browser of the person, says that nothing of it shows, and `must_show` is false
+/// for it.
+priv fn press_once(screen: Screen, target: Target, words: Vec<str>, must_show: bool) -> Pressed needs { Machine } {
     let left = words.filter { word => word != "--no-changes" && word != "--listed" }
     let role = take_option(mut left, "--role") ?? ""
     if left.len() != 1 { return .Unsent }
@@ -61,7 +63,7 @@ priv fn press_once(screen: Screen, target: Target, words: Vec<str>) -> Pressed n
     let .Some(bus) = bus_for(screen, target) else { return .Unsent }
     let done: Option<bool> = .None
     if find_node(mut bus, target, fits[0]) is .Some((_, node)) {
-        if have_state(mut bus, [node.clone()], ENABLED)[0] && have_state(mut bus, [node.clone()], SHOWING)[0] { done = .Some(press_node(mut bus, node)) }
+        if have_state(mut bus, [node.clone()], ENABLED)[0] && (!must_show || have_state(mut bus, [node.clone()], SHOWING)[0]) { done = .Some(press_node(mut bus, node)) }
     }
     close_bus(move bus)
     match done {
