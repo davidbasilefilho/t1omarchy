@@ -1,0 +1,245 @@
+namespace screen
+
+/// The list of controls that Omarchy's command made last for a window, which it keeps in a file. `top` is the highest number
+/// that it ever gave there.
+@derive(std.Json)
+priv struct Listing { pid: Option<u64>, frame: Option<u64>, top: Option<u64>, elements: Option<Vec<Element>> }
+
+/// A control of it, with its place in the tree of the window: which child, of which child, and so on.
+@derive(std.Json)
+priv struct Element { n: u64, path: Vec<u64>, role: str, name: str }
+
+priv fn listed_before(target: Target) -> Vec<Element> needs { std.sys.Env, std.sys.Fs } { (read_listing(target) ?? Listing { pid: .None, frame: .None, top: .None, elements: .None }).elements ?? [] }
+
+priv fn read_listing(target: Target) -> Option<Listing> needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? ""
+    try { std.json.decode<Listing>(std.sys.Fs.read_text(std.path.join(home, "omarchy-computer/controls.${target.address}.json"))?)? }.ok()
+}
+
+/// The controls that a number or a name can mean, of one role or of any. LibreOffice lists each menu twice.
+priv fn meant_by(elements: Vec<Element>, wanted: str, role: str) -> Vec<Element> {
+    let able = elements.filter { element => role.is_empty() || element.role == role }
+    if role.is_empty() && (try { std.num.parse_u64(wanted)? }.ok()) is .Some(number) { return able.filter { element => element.n == number } }
+    let fits = [able[place].clone() for place in fitting([element.name.clone() for element in able], wanted)]
+    if !fits.is_empty() && fits[0].role.starts_with("menu") && (fits.all { fit => fit.role == fits[0].role && fit.name == fits[0].name }) { return [fits[0].clone()] }
+    fits
+}
+
+/// The window of a control and the control, when it is still where it was in the last list.
+priv fn find_node(mut bus: Bus, target: Target, element: Element) -> Option<(Node, Node)> needs { Machine } {
+    let frame = read_listing(target)?.frame?
+    let program = program_of(mut bus, target.process)?
+    let way: Vec<u64> = [frame]
+    way.append_cloned(element.path)
+    let passed = follow_way(mut bus, program, way)
+    if passed.len() != way.len() { return .None }
+    let node = passed[passed.len() - 1].clone()
+    if names_of(mut bus, [node.clone()])[0].trim() != element.name.trim() { return .None }
+    .Some((passed[0].clone(), node))
+}
+
+/// The bus with the controls of a window, and `.None` when nobody answers there.
+priv fn bus_for(screen: Screen, target: Target) -> Option<Bus> needs { Machine } { try { open_bus(environment_of(screen, target)?)? }.ok() }
+
+/// What a click does in these is all that a program does for them, so nobody needs the pointer.
+priv const BUTTONS: [str; 7] = ["button", "push button", "toggle button", "check box", "radio button", "menu item", "check menu item"]
+
+/// Presses a control without the pointer or the keyboard, which other agents may use meanwhile. `.None` when it is not
+/// sure which one is meant, or when it takes no press now, and nothing was done then.
+priv fn press_directly(screen: Screen, target: Target, words: Vec<str>) -> Option<str> needs { Machine } {
+    if press_once(screen, target, words, true) is .Done(said) { .Some(said.clone()) } else { .None }
+}
+
+/// What came of a press. Only one that was not sent may be tried again, because a button may buy something.
+priv enum Pressed { Done(str), Unsent, Refused }
+
+/// A page that nobody sees now, as one of the browser of the person, says that nothing of it shows, and `must_show` is false
+/// for it.
+priv fn press_once(screen: Screen, target: Target, words: Vec<str>, must_show: bool) -> Pressed needs { Machine } {
+    let left = words.filter { word => word != "--no-changes" && word != "--listed" }
+    let role = take_option(mut left, "--role") ?? ""
+    if left.len() != 1 { return .Unsent }
+    let fits = meant_by(listed_before(target), left[0], role)
+    let is_listed = fits.len() == 1 && (BUTTONS.any { name => fits[0].role == name })
+    if !is_listed && (must_show || !fits.is_empty()) { return .Unsent }
+    let .Some(bus) = bus_for(screen, target) else { return .Unsent }
+    // The list leaves out what does not show, so of a page that nobody sees it may have nothing.
+    let found: Option<(Node, str, str)> = if is_listed { if find_node(mut bus, target, fits[0]) is .Some((_, node)) { .Some((node, fits[0].role.clone(), fits[0].name.clone())) } else { .None } } else { button_on_page(mut bus, target, left[0], role) }
+    let done: Option<bool> = .None
+    if found is .Some((node, _, _)) {
+        if have_state(mut bus, [node.clone()], ENABLED)[0] && (!must_show || have_state(mut bus, [node.clone()], SHOWING)[0]) { done = .Some(press_node(mut bus, node)) }
+    }
+    close_bus(move bus)
+    let .Some((_, kind, name)) = found else { return .Unsent }
+    match done {
+        .None => .Unsent,
+        .Some(true) => .Done("pressed $kind '$name'\n"),
+        .Some(false) => .Refused,
+    }
+}
+
+/// The only button on the page that a name can mean, with its role and its name, also when the page does not show.
+priv fn button_on_page(mut bus: Bus, target: Target, wanted: str, role: str) -> Option<(Node, str, str)> needs { Machine } {
+    let buttons: Vec<(Node, str, str)> = []
+    let level: Vec<Node> = [page_of(mut bus, target)?]
+    let seen: u64 = 0
+    while !level.is_empty() {
+        seen += level.len()
+        // A page with more is not searched whole, and then nobody knows whether another button has the name.
+        if seen > MOST_NODES { return .None }
+        let kinds = ask_bus_all(mut bus, [question(node, ACCESSIBLE, "GetRoleName", []) for node in level])
+        let names = names_of(mut bus, level)
+        for at in 0..level.len() {
+            let kind = if kinds[at].is_empty() { "" } else { kinds[at][0].clone() }
+            if (BUTTONS.any { name => kind == name }) && (role.is_empty() || kind == role) { buttons.push((level[at].clone(), kind, names[at].trim().clone())) }
+        }
+        let below = ask_bus_all(mut bus, [question(node, ACCESSIBLE, "GetChildren", []) for node in level])
+        level = []
+        for values in below { level.append_move(nodes_of(values)) }
+    }
+    let fits = fitting([name.clone() for (_, _, name) in buttons], wanted)
+    if fits.len() == 1 { .Some(buttons[fits[0]].clone()) } else { .None }
+}
+
+priv const MOST_NODES: u64 = 10_000
+
+/// Whether a box is on, and `.None` when it is not sure which one is meant.
+priv fn is_on(screen: Screen, target: Target, wanted: str) -> Option<bool> needs { Machine } {
+    let fits = meant_by(listed_before(target), wanted, "")
+    if fits.len() != 1 { return .None }
+    let .Some(bus) = bus_for(screen, target) else { return .None }
+    let is_on = if find_node(mut bus, target, fits[0]) is .Some((_, node)) { .Some(have_state(mut bus, [node.clone()], CHECKED)[0] || have_state(mut bus, [node.clone()], PRESSED)[0]) } else { .None }
+    close_bus(move bus)
+    is_on
+}
+
+/// The names of the windows of a program that keep the person from its other ones until they are answered.
+priv fn modal_windows(screen: Screen, target: Target) -> Vec<str> needs { Machine } {
+    let .Some(bus) = bus_for(screen, target) else { return [] }
+    let windows = if program_of(mut bus, target.process) is .Some(program) { children_of(mut bus, program) } else { [] }
+    let are_modal = have_state(mut bus, windows, MODAL)
+    let are_shown = have_state(mut bus, windows, SHOWING)
+    let names = names_of(mut bus, windows)
+    close_bus(move bus)
+    [std.text.join(names[at].lines(), " ").replace("\t", " ") for at in 0..windows.len() if are_modal[at] && are_shown[at]]
+}
+
+/// Presses the last of these names, which lead from a menu of the last list to one of its items. A menu of Qt has all its
+/// items in one child without a name.
+priv fn press_way(screen: Screen, target: Target, names: Vec<str>) -> bool needs { Machine } {
+    let menus = listed_before(target).filter { element => element.role.starts_with("menu") && !fitting([element.name.clone()], names[0]).is_empty() }
+    let exact = menus.filter { menu => menu.name == names[0] }
+    let first = if exact.is_empty() { menus } else { exact }
+    if first.is_empty() || (first.any { menu => menu.name != first[0].name }) { return false }
+    let .Some(bus) = bus_for(screen, target) else { return false }
+    let is_done = if find_node(mut bus, target, first[0]) is .Some((_, menu)) { press_below(mut bus, menu, names[1..names.len()].to_vec()) } else { false }
+    close_bus(move bus)
+    is_done
+}
+
+priv fn press_below(mut bus: Bus, menu: Node, names: Vec<str>) -> bool needs { Desktop } {
+    let node = menu.clone()
+    for wanted in names {
+        let items = children_of(mut bus, node)
+        if items.len() == 1 { items = children_of(mut bus, items[0]) }
+        let fits = fitting(names_of(mut bus, items), wanted)
+        if fits.len() != 1 { return false }
+        node = items[fits[0]].clone()
+    }
+    have_state(mut bus, [node.clone()], ENABLED)[0] && press_node(mut bus, node)
+}
+
+/// The items of an open menu, each as its number, its role and its name. Those of a menu in it come after it, and only an
+/// open one has any.
+priv fn items_of(target: Target, menu: str) -> Vec<Element> needs { std.sys.Env, std.sys.Fs } {
+    let elements = listed_before(target)
+    let ways = [element.path.clone() for element in elements if element.role.starts_with("menu") && element.name == menu]
+    elements.filter { element => !element.name.is_empty() && (ways.any { way => element.path.len() > way.len() && element.path[0..way.len()] == way.view_of() }) }
+}
+
+/// The middle of each of these controls in a window of this size, as "x y". A program that counts from somewhere else, as
+/// from the edge of the shadow around its window, tells another size of it.
+priv fn middles_of(screen: Screen, target: Target, names: Vec<str>, width: i64, height: i64) -> Vec<str> needs { Machine } fails { Error } {
+    let elements = listed_before(target)
+    let bus = open_bus(environment_of(screen, target)?)?
+    let found = try { [middle_of(mut bus, target, elements, name, width, height)? for name in names] }
+    close_bus(move bus)
+    found?
+}
+
+priv fn middle_of(mut bus: Bus, target: Target, elements: Vec<Element>, name: str, width: i64, height: i64) -> str needs { Machine } fails { Error } {
+    let fits = meant_by(elements, name, "")
+    if fits.is_empty() { fail .Failed("\"$name\" is not in the list of this window. `controls` shows what is.") }
+    if fits.len() > 1 { fail .Failed("More than one control has the name \"$name\". Use its number from `controls`.") }
+    let .Some((top, node)) = find_node(mut bus, target, fits[0]) else { fail .Failed("The control is not where it was. List the controls again.") }
+    let whole = place_in_window(mut bus, top)
+    let place = place_in_window(mut bus, node)
+    if whole.len() != 4 || place.len() != 4 || place[2] <= 0 || place[3] <= 0 || whole[2] < width || whole[3] < height {
+        fail .Failed("The program does not tell where \"$name\" is. Take the place from a screenshot.")
+    }
+    "${place[0] - whole[0] - (whole[2] - width) / 2 + place[2] / 2} ${place[1] - whole[1] - (whole[3] - height) / 2 + place[3] / 2}"
+}
+
+/// The name and the place of a control that is about to be pressed, for the person who watches.
+priv fn where_shown(screen: Screen, target: Target, wanted: str) -> Option<(str, str)> needs { Machine } {
+    let fits = meant_by(listed_before(target), wanted, "")
+    if fits.is_empty() { return .None }
+    let bus = bus_for(screen, target)?
+    let place = if find_node(mut bus, target, fits[0]) is .Some((_, node)) { place_in_window(mut bus, node) } else { [] }
+    close_bus(move bus)
+    if place.len() == 4 { .Some((fits[0].name.clone(), std.text.join(["$side" for side in place], " "))) } else { .None }
+}
+
+/// What a field shows after a text went into it with Enter, when that is another text. `.None` when it shows the same, or
+/// nothing, as a field that sends what was in it.
+priv fn shown_instead(screen: Screen, target: Target, wanted: str, text: str) -> Option<str> needs { Machine } {
+    let fits = meant_by(listed_before(target), wanted, "")
+    if fits.len() != 1 { return .None }
+    let bus = bus_for(screen, target)?
+    let said = if find_node(mut bus, target, fits[0]) is .Some((_, node)) { text_in(mut bus, node) } else { [] }
+    close_bus(move bus)
+    if said.is_empty() || said[0].trim().is_empty() { return .None }
+    let shown = without_spaces(said[0]).lower()
+    let given = without_spaces(text).lower()
+    if shown.contains(given) || given.contains(shown) || is_same_number(shown, given) { .None } else { .Some(said[0].trim().clone()) }
+}
+
+/// Whether both start with the same number, as 4,2cm and 4,20cm.
+priv fn is_same_number(one: str, other: str) -> bool {
+    let numbers = [std.text.join(characters(text.replace(",", ".")).filter { letter => "0123456789.-".contains(letter) }, "") for text in [one.clone(), other.clone()]]
+    !numbers[0].is_empty() && (try { std.num.parse_f64(numbers[0])? }.ok()) == (try { std.num.parse_f64(numbers[1])? }.ok()) && !(characters(one).all { letter => !"0123456789".contains(letter) })
+}
+
+priv fn text_in(mut bus: Bus, node: Node) -> Vec<str> needs { Desktop } { ask_bus(mut bus, question(node, "org.a11y.atspi.Text", "GetText", [.Whole(0), .Whole(std.u32.MAX)])) }
+
+/// Puts a text into a field of a program and the cursor too, without the keyboard. `.None` when it did not, and then it
+/// has to be typed. A page counts only what was typed, so its fields are not filled this way.
+priv fn fill_directly(screen: Screen, target: Target, wanted: str, role: str, text: str) -> Option<str> needs { Machine } {
+    let fits = meant_by(listed_before(target), wanted, role)
+    if fits.len() != 1 || !(["text", "entry"].any { name => fits[0].role == name }) || text.contains("\n") { return .None }
+    let .Some(bus) = bus_for(screen, target) else { return .None }
+    let is_done = if find_node(mut bus, target, fits[0]) is .Some((_, node)) { !is_page(mut bus, node) && fill(mut bus, node, text) } else { false }
+    close_bus(move bus)
+    if is_done { .Some("filled ${fits[0].role} '${fits[0].name}' = '$text'\n") } else { .None }
+}
+
+priv fn is_page(mut bus: Bus, node: Node) -> bool needs { Desktop } {
+    let answer = ask_bus(mut bus, question(Node { app: node.app.clone(), path: ROOT }, "org.freedesktop.DBus.Properties", "Get", [.Text("org.a11y.atspi.Application"), .Text("ToolkitName")]))
+    answer.is_empty() || ["chrom", "gecko", "webkit"].any { name => answer[0].lower().contains(name) }
+}
+
+priv fn fill(mut bus: Bus, node: Node, text: str) -> bool needs { Desktop } {
+    if !have_state(mut bus, [node.clone()], ENABLED)[0] { return false }
+    let _ = ask_bus(mut bus, question(node, "org.a11y.atspi.Component", "GrabFocus", []))
+    let took = ask_bus(mut bus, question(node, "org.a11y.atspi.EditableText", "SetTextContents", [.Text(text.clone())]))
+    if took.is_empty() || took[0] != "1" { return false }
+    let shown = text_in(mut bus, node)
+    if shown.is_empty() || shown[0] != text { return false }
+    // The cursor comes a moment after the program took the question for it.
+    let timer = std.time.Timer.start()
+    while !have_state(mut bus, [node.clone()], FOCUSED)[0] {
+        if timer.elapsed_ms() > 200 { return false }
+        std.time.sleep(std.time.millis(2))
+    }
+    true
+}

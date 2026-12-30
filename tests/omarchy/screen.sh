@@ -74,6 +74,26 @@ screen close "$window" | grep "note: Closed"
 END
 vm 'cd ~/agent && ./claude fails' || fail "an agent does not hear what happened"
 
+echo "== an app that names no buttons is worked by the words that it shows"
+vm "cat >~/agent/words" <<'END'
+screen() { ~/t1omarchy screen "$@"; }
+set -ex
+screen usage --on
+# A terminal that answers a click, as an app that draws its own buttons.
+window=$(screen open foot sh -c "stty -echo -icanon; printf '\033[?1000h  Cancel      Save file\n'; head -c 6 >~/agent/clicked; echo; echo Finished; exec cat >/dev/null" | ~/agent/the)
+# The stable Omarchy 4.6 has no pointer for agents.
+if screen use "$window" screenshot --out ~/agent/words.png; then
+  screen use "$window" controls | grep "word,Save file"
+  screen use "$window" press "Save file" | grep "Finished"
+  [[ $(stat -c %s ~/agent/clicked) == 6 ]]
+fi
+screen close "$window"
+screen usage | grep "Open,"
+grep "wait" ~/.local/state/t1omarchy/usage
+screen usage --off
+END
+vm 'cd ~/agent && ./claude words' || fail "an app without names was not worked by its words"
+
 echo "== a link that an app opens reaches the agent and not the person"
 vm "cat >~/agent/links" <<'END'
 set -ex
@@ -153,6 +173,15 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   fi
   screen type "$sheet" $'one\t\t\ttwo\n'
   screen use "$sheet" read | grep 'A1: one | D1: two'
+  # Also after a text that keeps it busy, and with letters that the keyboard does not have.
+  screen key "$sheet" ctrl+Home
+  screen type "$sheet" "$(for n in {1..20}; do printf 'Diária %s\t2\t780\t=B%s*C%s\n' "$n" "$n" "$n"; done; printf 'Total\t\t\t=SUM(D1:D20)')"$'\n' || { screen use "$sheet" read; false; }
+  screen use "$sheet" read | grep 'A21: Total | D21: 31200'
+  screen key "$sheet" ctrl+a Delete ctrl+Home
+  # A key that opens nothing is told as soon as the program rests.
+  ! screen do "$sheet" >~/agent/none 2>&1 <<<$'key ctrl+Home\nnew' || false
+  grep "nothing left to do" ~/agent/none
+  screen type "$sheet" $'one\t\t\ttwo\n'
   # It lists each menu twice, and a way through one is a single command.
   screen use "$sheet" press Format Columns "Width..." >~/agent/dialog
   for _ in {1..20}; do screen windows | grep -q 'soffice,Column Width' && break; sleep 0.3; done
@@ -229,8 +258,11 @@ program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-c
 browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | ~/agent/the)
 if screen use "$browser" controls >/dev/null 2>&1; then
   for _ in {1..50}; do screen use "$browser" controls | grep -q ',Field' && break; sleep 0.1; done
-  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..2000})" --no-changes >~/agent/stopped 2>&1 &
-  for _ in {1..100}; do screen windows | grep -q Typed && break; sleep 0.05; done
+  # Long enough to come in between. Chrome takes 2 GB for three times as much, and the screen has 1.4 GB on this machine.
+  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..1500})" --no-changes >~/agent/stopped 2>&1 &
+  # The page tells of the text only when nearly all of it is there, so this looks for the command that writes.
+  for _ in {1..500}; do pgrep -f "computer press Field" >/dev/null && break; sleep 0.02; done
+  sleep 0.2
   press y
   wait $! && { echo "the agent went on:"; cat ~/agent/stopped; exit 1; }
   grep "The person began" ~/agent/stopped || { cat ~/agent/stopped; exit 1; }
@@ -271,6 +303,7 @@ cat "$acts"
 jq -e '.kind == "type" and .text == "…" and .window[2] > 0.1 and .screen[2] > 0.5' "$acts"
 screen key "$quiet" ctrl+l
 jq -e '.kind == "key" and .text == "ctrl+l"' "$acts"
+jq -e '[.recent[-2:][].text] == ["…", "ctrl+l"]' "$acts"
 if screen use "$browser" controls >/dev/null 2>&1; then
   screen use "$browser" click 200 300 >/dev/null
   jq -e '.kind == "click" and .at[0] > .window[0]' "$acts"
@@ -290,6 +323,7 @@ vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or 
 echo "== an agent works in the person's own browser, which stays where it is"
 vm 'mkdir -p ~/.t3/userdata && echo "{\"kept\": 1}" >~/.t3/userdata/settings.json'
 vm './t1omarchy setup interactive --add own-browser --no-snapshot >/dev/null'
+[[ $(vm 'cat ~/.config/environment.d/t1omarchy-browser.conf') == ACCESSIBILITY_ENABLED=1 ]] || fail "a browser that starts while the switch is off shows no pages"
 [[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1,"enableAgentBrowserAccess":false}' ]] || fail "T3 Code still gives agents its own browser"
 vm "cat >~/agent/plays.html" <<'END'
 <!doctype html><title>Plays</title><script>onkeydown = () => { const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination); o.start() }</script>
@@ -334,9 +368,26 @@ screen show
 screen hide
 # The window belongs to the workspace, so another agent cannot use it.
 ~/agent/codex -c "~/t1omarchy screen type $window wrong; true" 2>&1 | grep "not on a workspace of yours"
-screen close "$window"
+# When it closes in front of the person, they go on to the next workspace with a window of an agent, as with any window.
+bar() { jq -r "$1" "$XDG_RUNTIME_DIR/t1omarchy-bar.json"; }
+screen show
+at=$(bar .shown)
+other=$((at % 10 + 1))
+screen claim "$other"
+next=$(screen open --workspace "$other" foot | ~/agent/the)
+screen show "$at"
+[[ $(where) == special:t1omarchy ]]
+hyprctl dispatch "hl.dsp.window.close({ window = 'address:$(hyprctl -j clients | jq -r '.[] | select(.title | startswith("Form")) | .address')' })"
+sleep 1.5
+bar .
+[[ -z $(where) && $(bar .inside) == true && $(bar .shown) == "$other" ]]
+[[ $(hyprctl -j monitors | jq -r '.[0].specialWorkspace.name') == special:t1omarchy ]]
+# After the last one it goes back to one before it, where agents of the tests above left windows.
+screen close "$next"
 sleep 1
-[[ -z $(where) ]]
+[[ $(bar .inside) == true && $(bar .shown) != "$other" ]]
+screen hide
+[[ $(bar .inside) == false ]]
 # What a page plays does not reach the person, and the agent hears it.
 window=$(screen browser "file://$HOME/agent/plays.html" | ~/agent/the)
 screen key "$window" a
@@ -458,14 +509,25 @@ for way in fullscreen smart; do
   cat ~/agent/picture.log
   [[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) ]]
 done
-# On some desktops the focus goes to a window beneath when the picture is taken, and Hyprland puts the screen away for it.
-hyprctl eval 'puts_away = hl.on("layer.closed", function() hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end)'
+# On some desktops the focus goes to a window beneath, or on another workspace, when the picture is taken, and Hyprland
+# puts the screen away for it.
+hyprctl eval 'puts_away = hl.on("layer.closed", function() hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) hl.dispatch(hl.dsp.focus({ workspace = "'$home'" })) end)'
 timeout 20 omarchy-capture-screenshot smart >/dev/null 2>&1 &
 sleep 2
 wtype -k Return
 sleep 2
 hyprctl eval 'puts_away:remove()'
-[[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) && $(dark) == special:t1omarchy ]]
+[[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) && $(under) == $((n + 1)) && $(dark) == special:t1omarchy ]]
+# What is drawn over the screen goes with the person at once, also while the screen is too busy to say so.
+busy=$(hyprctl -j clients | jq -r '.[] | select(.class == "aquamarine") | .pid')
+kill -STOP "$busy"
+hyprctl dispatch 'hl.dsp.workspace.toggle_special("t1omarchy")'
+sleep 0.5
+drawn=$(hyprctl -j layers | grep -c t1omarchy-acts || true)
+kill -CONT "$busy"
+[[ $drawn == 0 ]]
+sleep 1
+screen show $((n + 1))
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
 [[ $(bar .inside) == false && $(under) == $((n + 2)) && $(dark) == special:t1omarchy-rest ]]
@@ -489,6 +551,17 @@ sleep 2
 hyprctl -j clients | jq -c '.[] | {class, workspace: .workspace.name}'
 [[ $(hyprctl -j activewindow | jq -r '"\(.class) \(.workspace.name)"') == "opened $home" ]]
 [[ $(bar .inside) == false && $(under) == "$home" ]]
+# Their own windows are not seen behind the screen, and are there again when they leave.
+seen() { hyprctl getprop class:opened opacity; }
+[[ $(seen) == 1 ]]
+screen show "$n"
+hyprctl dispatch "hl.dsp.window.move({ workspace = '$(under)', follow = false, window = 'class:opened' })"
+sleep 0.3
+[[ $(seen) == 0 ]]
+hyprctl dispatch "hl.dsp.window.move({ workspace = '$home', follow = false, window = 'class:opened' })"
+screen hide
+sleep 0.3
+[[ $(seen) == 1 ]]
 pkill -f 'app-id opened'
 screen show "$n"
 # What the button does.
@@ -510,15 +583,40 @@ vm 'cd ~/agent && ./claude walks' || fail "the shortcuts of the person did not m
 vm ./t1omarchy undo
 [[ $(on_bar) == *'"omarchy.workspaces"'* && $(on_bar) != *t1omarchy* ]] || fail "undo left the bar changed: $(on_bar)"
 [[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1}' ]] || fail "undo left the setting of T3 Code changed"
+vm '[[ ! -e ~/.config/environment.d/t1omarchy-browser.conf ]]' || fail "undo left the setting for the browser"
 
 echo "== the workspace of an agent is free when the agent ends"
-vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
+vm './t1omarchy screen stop' || fail "an agent that is done could not say so"
+vm './t1omarchy screen windows' >/dev/null || fail "one agent ended the screen of another"
 vm 'systemctl --user stop t1omarchy-screen.scope' 2>/dev/null && fail "systemd ended the screen of an agent"
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
 [[ $(grep -c "Another agent has" <<<"$held") == 2 ]] || fail "the agent that is still there does not keep its two workspaces: $held"
 vm 'kill $(<~/agent/stays.pid); sleep 0.5'
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
 [[ $held != *"Another agent has"* ]] || fail "a workspace stays taken: $held"
+
+echo "== what an agent left open closes by itself, and one that is done closes only its own"
+vm "cat >~/agent/leaves" <<'END'
+screen() { ~/t1omarchy screen "$@"; }
+rules() { hyprctl --instance "$(jq -r .screen "$XDG_RUNTIME_DIR/t1omarchy-bar.json")" eval "$1"; }
+set -ex
+idle=$(screen open foot | ~/agent/the)
+busy=$(screen open foot sh -c 'while :; do :; done' | ~/agent/the)
+rules 'screen.tidy()'
+sleep 5
+rules 'screen.tidy(nil, 600)'
+screen windows | grep "$idle"
+sleep 5
+rules 'screen.tidy(nil, 4)'
+for _ in {1..50}; do screen windows | grep -q "$idle" || break; sleep 0.1; done
+screen windows | tee ~/agent/left
+! grep "$idle" ~/agent/left
+grep "$busy" ~/agent/left
+screen key "$idle" Return 2>&1 | grep "no agent used it"
+screen stop
+! ~/t1omarchy screen windows | grep "$busy"
+END
+vm 'cd ~/agent && ./claude leaves' || fail "windows that nobody uses stay, or one that works was closed"
 
 echo "== the person hears nothing of the screen, and an agent can listen to it"
 vm "cat >~/agent/plays" <<'END'

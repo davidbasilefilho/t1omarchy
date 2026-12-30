@@ -265,16 +265,20 @@ fi
 /// Browsers based on Chromium tell accessibility what is on a page only with this option. The command that
 /// starts such a browser reads its options from a file, and the command itself tells the name of the file.
 /// Undo looks in every file, because the default browser may be another one by then.
+///
+/// It also tells nothing for its whole life when the switch of the desktop for accessibility was off as it started, and
+/// something turns that off at times. The variable makes it look no more at the switch.
 priv fn show_pages(action: Action) -> str {
-    r#"flag=--force-renderer-accessibility
+    r#"flag=--force-renderer-accessibility always=ACCESSIBILITY_ENABLED=1
 IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 entries=("${folders[@]/%//applications/$(omarchy-cmd-default-browser)}")
 browser=$(sed -sn 's/^Exec=\([^ ]*\).*/\1/p' "${entries[@]}" 2>/dev/null | head -n1)
 file=$(grep -av '^ *#' "$(command -v "$browser")" 2>/dev/null | grep -aoEm1 '[[:alnum:]_-]+-flags\.conf' | head -n1)
 cd "${XDG_CONFIG_HOME:-$HOME/.config}" || exit 1
+session=environment.d/t1omarchy-browser.conf
 case @ACTION@ in
   # The option may be there without a word of the person about agents, who act in their name with it.
-  check) [ -n "$file" ] && grep -qxs -e "$flag" "$file" && grep -qxs own-browser "${XDG_STATE_HOME:-$HOME/.local/state}/t1omarchy/added" ;;
+  check) [ -n "$file" ] && grep -qxs -e "$flag" "$file" && grep -qxs own-browser "${XDG_STATE_HOME:-$HOME/.local/state}/t1omarchy/added" && grep -qxs "$always" "$session" ;;
   run)
     [ -n "$file" ] || {
       echo "The command of your default browser names no file for its options. Browsers based on Chromium need the option $flag." >&2
@@ -285,8 +289,12 @@ case @ACTION@ in
       [ ! -s "$file" ] || [ -z "$(tail -c1 "$file")" ] || echo >>"$file"
       echo "$flag" >>"$file"
     }
+    mkdir -p "${session%/*}" && echo "$always" >"$session" || exit 1
+    # The file counts from the next sign-in.
+    systemctl --user set-environment "$always" 2>/dev/null || true
     ;;
   undo)
+    [ ! -e "$session" ] || { rm -f "$session"; systemctl --user unset-environment "${always%=*}" 2>/dev/null || true; }
     grep -lxs -e "$flag" ./*-flags.conf | while read -r file; do
       sed -i "/^$flag\$/d" "$file"
       [ -s "$file" ] || rm -f "$file"

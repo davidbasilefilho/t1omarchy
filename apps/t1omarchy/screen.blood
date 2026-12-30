@@ -39,15 +39,22 @@ pub enum ScreenAction {
     Use {
         @cli.Command(positional: true, help: "The window, as `open` and `windows` name it")
         window: str,
-        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. press takes several controls in a row, each with its own options. For what has no name: click <x> <y> [--button right] [--double], drag <x1> <y1> <x2> <y2> and scroll <notches> [x y], with the places as in the screenshot")
+        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. press takes several controls in a row, each with its own options. A name is a regular expression, and one written as it stands in the list wins. With the pointer: click <place> [--button right] [--double], drag <place> <place> and scroll <notches> [place], with --hold ctrl or shift to add to what is selected. A place is the name of a control or <x> <y> as in the screenshot, and +<x> +<y> after a drag says how far")
         command: Vec<str>,
     },
-    @cli.Command(help: "Run a bash program for a whole task, which comes on the standard input, and print one short answer. Its functions work in the window: press, type, key, click, drag, scroll, controls, close, text for what it says, shot <file> for a picture. new waits for the window that the step before opens and goes on in it until it closes. open and browse start one. It stops at the first line that fails")
+    @cli.Command(help: "Run a bash program for a whole task, which comes on the standard input, and print one short answer. Its functions work in the window: press, type, key, click, drag, scroll, controls, close, text for what it says, shot <file> for a picture. new waits for the window that the step before opens and goes on in it until it closes. wait_for <text> [seconds] waits until the window shows it, as a page that still loads. open and browse start one. It stops at the first line that fails")
     Do {
         @cli.Command(positional: true, help: "The window where it starts. Without it, the first step opens one")
         window: Option<str>,
         @cli.Command(help: "Do the program in place of the step that failed, and then the steps after it, which wait under this name", value_name: "NAME")
         go_on: Option<str>,
+    },
+    @cli.Command(help: "How often agents used each command here and how long it took. Nothing is written down until you turn it on")
+    Usage {
+        @cli.Command(help: "Write down which command ran, when, for how long and with what result from now on, and never what was typed or seen")
+        on: bool,
+        @cli.Command(help: "Stop, and remove what was written down")
+        off: bool,
     },
     @cli.Command(hidden: true, help: "One step of a program of `do`")
     Step {
@@ -99,7 +106,7 @@ pub enum ScreenAction {
     Toggle,
     @cli.Command(hidden: true, help: "Keep the sound of the agents' windows in the person's browser away from the person")
     Quiet,
-    @cli.Command(help: "End the screen and its windows, when no other agent uses it. It also ends by itself, ten minutes after the last agent")
+    @cli.Command(help: "Close all your windows when you are done. The screen ends too when no other agent uses it. A window that no agent used for ten minutes also closes by itself, and the screen ten minutes after the last agent")
     Stop,
 }
 
@@ -165,6 +172,8 @@ priv fn say_opened(running: screen.Screen, window: screen.Window, seen: str) nee
     // The window that welcomes, as of LibreOffice, comes a moment after the one it is in front of.
     if !window.id.starts_with("p") { running.settle_started(window)? }
     say_news(running, window.id, "", .None, true)?
+    let front = if window.id.starts_with("p") { [] } else { running.dialogs_after(window.id)? }
+    if !front.is_empty() { say(Note { note: "${screen.called(front[front.len() - 1])} is in front of ${name_of(window)}, which does nothing until it is answered or closed." })? }
     say_known(window.program)?
 }
 
@@ -257,7 +266,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             }
         },
         .Key { window, shortcuts } => {
-            running.press_all_keys(id_of(window), shortcuts.clone())?
+            running.press_all_keys(id_of(window), shortcuts)?
             running.settle(id_of(window))?
             say_news(running, "", "", .Some(Step { window: id_of(window), way: way_of(after("key", shortcuts)) }), true)?
         },
@@ -274,7 +283,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             say_news(running, "", said, .Some(Step { window: id_of(window), way: way_of(after("press", options)) }), !is_quiet)?
         },
         .Step { words } => take_step(running, words)?,
-        .Do { .. } => {},
+        .Do { .. } | .Usage { .. } => {},
         .Listen { seconds } => {
             let time = seconds ?? 10
             match running.listen(time)? {
@@ -290,7 +299,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             say(Note { note: if is_closed {
                 "Closed."
             } else {
-                "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it."
+                why_open(running, id_of(window))?
             } })?
             say_news(running, id_of(window), "", .None, true)?
         },
@@ -298,7 +307,13 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
         .Show { workspace } => running.show(workspace)?,
         .Hide => running.hide()?,
         .Toggle => running.toggle()?,
-        .Stop => running.stop()?,
+        .Stop => {
+            let left = running.stop()?
+            if !left.is_empty() {
+                say(Left { windows: shown(left) })?
+                fail .Failed(why_open(running, left[0].id)?)
+            }
+        },
         .Quiet => {},
     }
 }
@@ -331,15 +346,23 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
 /// The exit code is 1 when the screen or the machine says no.
 priv fn use_screen(action: ScreenAction) -> u8 needs { screen.Machine, std.sys.Stdio } fails { std.sys.IoError } {
     let code: u8 = 0
+    let result = "done"
+    let timer = std.time.Timer.start()
     try {
-        act(action)?
+        if action is .Usage { on, off } { show_usage(on, off)? } else { act(action)? }
         if action is .Do { window, go_on } { code = do_steps(window, go_on)? }
     } catch {
-        screen.Error.Refused(why) | screen.Error.Failed(why) => {
+        screen.Error.Refused(why) => {
             std.sys.Stdio.eprintln(why)
-            return 1
+            result = "refused"
+            code = 1
+        },
+        screen.Error.Failed(why) => {
+            std.sys.Stdio.eprintln(why)
+            code = 1
         },
         _ => ?,
     }
+    note_usage(usage_name(action), timer.elapsed_ms(), if code == 0 || result == "refused" { result } else { "failed" })
     code
 }

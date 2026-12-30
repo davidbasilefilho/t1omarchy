@@ -15,16 +15,28 @@ printf '%s\n' "$3" >"$do_folder/steps"
 if [[ $4 ]]; then cat "$do_waiting/rest" >>"$do_folder/steps"; cp "$do_waiting/state" "$do_folder/state"; cp "$do_waiting/values" "$do_folder/before"; fi
 do_said=$(bash -n "$do_folder/steps" 2>&1) || { echo "This is not valid bash, so nothing was done: ${do_said//"$do_folder/steps: "/}" >&2; rm -rf "${do_folder:?}"; exit 1; }
 do_step() { "$T1OMARCHY" screen step "$@" </dev/null; }
-for do_name in type key press text controls shot click drag scroll new open browse close; do eval "$do_name() { do_step $do_name \"\$@\" || return; }"; done
-if [[ $4 && -z $do_window ]]; then do_step again; else do_step begin $do_window; fi || { rm -rf "${do_folder:?}"; exit 1; }
+for do_name in type key press text controls shot click drag scroll new open browse close wait_for; do eval "$do_name() { do_step $do_name \"\$@\" || return; }"; done
+if [[ $4 && -z $do_window ]]; then do_step again; else do_step begin $do_window; fi || {
+  # It says where the steps are when a window came in front of the one that they are for, and then all of them wait.
+  [[ -s $do_folder/state ]] || { rm -rf "${do_folder:?}"; exit 1; }
+  mv "$do_folder/steps" "$do_folder/rest"
+  if [[ $4 ]]; then cp "$do_waiting/values" "$do_folder/values"; rm -rf "${do_waiting:?}"; else printf 'cd %q\n' "$PWD" >"$do_folder/values"; fi
+  echo "Nothing was done yet, and all the lines wait: \`t1omarchy screen do --go-on ${do_folder##*/do-} <<'END'\` takes what to do in that window first, and then does them."
+  do_step stopped
+  exit 1
+}
 [[ -z $4 ]] || rm -rf "${do_waiting:?}"
 do_ending=end
 # In a subshell it is the line with the subshell that failed.
 do_stopped() {
   (( BASHPID == $$ )) || exit 1
   do_ending=stopped
-  echo "It stopped at line $1: $(sed -n "$1p" "$do_folder/steps"). What came before it is done."
-  do_keep "$1"
+  # In a function of the program it is the line that called it, which is the one to do again.
+  local do_line=$1 do_in= do_level=0
+  while [[ ${FUNCNAME[do_level]} != source ]]; do (( ++do_level < ${#FUNCNAME[@]} )) || break; done
+  if (( do_level > 1 && do_level < ${#FUNCNAME[@]} )); then do_line=${BASH_LINENO[do_level - 1]} do_in=" (in ${FUNCNAME[1]}: $(sed -n "$1{s/^ *//;p}" "$do_folder/steps"))"; fi
+  echo "It stopped at line $do_line: $(sed -n "${do_line}p" "$do_folder/steps")$do_in. What came before it is done."
+  do_keep "$do_line"
   exit 1
 }
 # The steps after the one that failed wait with the variables and functions that they use. Those of a loop or a function
@@ -40,7 +52,7 @@ do_keep() {
     while read -r do_name; do [[ $do_there == *" $do_name "* || $do_name == do_* || $do_name == BASH* || $do_name == PIPESTATUS ]] || declare -p "$do_name"; done < <(compgen -v)
     while read -r do_name; do [[ $do_there == *" $do_name "* ]] || declare -f "$do_name"; done < <(compgen -A function)
   } >"$do_folder/values" 2>/dev/null
-  echo "The $(grep -c '[^[:space:]]' "$do_folder/rest") lines after it wait: \`t1omarchy screen do --go-on ${do_folder##*/do-} <<'END'\` takes what to do in place of it, and then does them."
+  echo "The $(grep -c '[^[:space:]]' "$do_folder/rest") lines after it wait: \`t1omarchy screen do --go-on ${do_folder##*/do-} <<'END'\` takes what to do in place of it, or the same line again, and then does them."
 }
 # Also when the program ends itself with `exit`.
 trap 'do_step $do_ending; [[ -e $do_folder/rest ]] || rm -rf "${do_folder:?}"' EXIT
@@ -83,22 +95,50 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
     let verb = options.remove(0) ?? ""
     let open = [window.id.clone() for window in running.windows()?]
     if verb == "begin" {
-        let _ = running.news()?
+        let news = running.news()?
         let start = [id_of(word) for word in options]
         for window in start { if !open.contains(window) { fail .Refused("There is no window ${screen.called(window)} of yours.") } }
-        return save_place(file, Place { known: open, windows: start, way: "", listed: "" })?
+        // An agent writes the steps with what it heard last, and a window that welcomes may come after that.
+        let later = if start.is_empty() { [] } else { running.dialogs_after(start[0])?.filter { id => news.opened.any { window => window.id == id } } }
+        let is_free = later.is_empty()
+        // Steps that start in a dialog go on in the window behind it when it closes.
+        if start.len() == 1 {
+            let behind = running.windows_behind(start[0])?
+            behind.append_move(start)
+            start = behind
+        }
+        if news.opened.find({ window => later.contains(window.id) }) is .Some(front) {
+            std.sys.Stdio.eprintln("The window \"${front.title}\", ${name_of(front)}, came up in front of ${name_of(running.windows()?.find { window => window.id == id_of(options[0]) } ?? front)} after your last command.")
+        }
+        start.append_move(later)
+        save_place(file, Place { known: open, windows: start, way: "", listed: "" })?
+        if !is_free { fail .Failed("Answer or close it first.") }
+        return
     }
     let place = read_place(file)?
+    let had = place.windows.len()
     place.windows.retain { window => open.contains(window) }
+    // A dialog that was answered leaves work to the window behind it, as to save a file, and until then a program may take a
+    // press and do nothing.
+    if place.windows.len() < had && !place.windows.is_empty() { running.settle(window_of(place)?)? }
     if verb == "again" { return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })? }
     match verb {
         "end" | "stopped" => return say_place(running, place, verb == "stopped")?,
         "new" => {
-            let seconds: u64 = 10
+            let seconds: Option<u64> = .None
             let title = ""
-            for option in options { if (try { std.num.parse_u64(option)? }.ok()) is .Some(most) { seconds = most } else { title = option.clone() } }
+            for option in options { if (try { std.num.parse_u64(option)? }.ok()) is .Some(most) { seconds = .Some(most) } else { title = option.clone() } }
             let window = running.wait_for_new(place.known, place.windows, title, seconds)?
             let _ = running.first_look(window.id, .None)?
+            // A step may open two windows, and a person has the last one in front and the other one after it.
+            let came = running.windows()?.filter { other => !place.known.contains(other.id) && !place.windows.contains(other.id) }
+            if came.len() > 1 {
+                if title.is_empty() { window = came[came.len() - 1].clone() }
+                let others = came.filter { other => other.id != window.id }
+                for other in others { place.windows.push(other.id.clone()) }
+                let names = ["\"${other.title}\", ${name_of(other)}" for other in others]
+                std.sys.Stdio.eprintln("The step before opened ${came.len()} windows. The steps go on in \"${window.title}\", and when it closes in ${std.text.join(names, ", then ")}, which has to be answered or closed too.")
+            }
             if !place.windows.is_empty() { running.learn(window.id, place.windows[0], place.way)? }
             place.windows.push(window.id.clone())
             // The next `new` is for what comes from now on.
@@ -136,25 +176,29 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
         place.windows.push(came[came.len() - 1].clone())
     }
     let window = window_of(place)?
-    let only_looks = verb == "shot" || verb == "text" || verb == "controls"
+    let only_looks = verb == "shot" || verb == "text" || verb == "controls" || verb == "wait_for"
+    let way_before = place.way.clone()
     if !only_looks { place.way = way_of(words) }
     let is_listed = verb == "controls" && options.is_empty()
     save_place(file, Place { known: if only_looks { place.known.clone() } else { open.clone() }, windows: place.windows.clone(), way: place.way.clone(), listed: if is_listed { window.clone() } else if verb == "shot" { place.listed.clone() } else { "" } })?
-    work(running, window, verb, options) catch {
+    work(running, window, verb, options, way_before) catch {
         // A program may open two dialogs for one step, and an agent may forget `new`: then the step is for the later one.
+        // One that came by itself, as to welcome, would take keys that are not meant for it, but the name of its button is.
         cause => {
             let is_there = running.windows()?.any { other => other.id == window }
-            if is_there && in_front(running, window, place.windows)? is .Some(later) {
+            let is_named = verb == "press" && !options.contains("--text")
+            if is_there && in_front(running, window, place.windows)? is .Some(later) && (is_named || (!way_before.is_empty() && !place.known.contains(later))) {
                 place.windows.push(later.clone())
                 save_place(file, Place { known: open, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
-                return work(running, later, verb, options)?
+                return work(running, later, verb, options, way_before)?
             }
             // A dialog that was answered may stay for a moment, and then the step is for the window behind it.
             if !closes_soon(running, open)? { fail cause }
             let left = [other.id.clone() for other in running.windows()?]
             place.windows.retain { other => left.contains(other) }
             save_place(file, Place { known: left, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
-            work(running, window_of(place)?, verb, options)?
+            running.settle(window_of(place)?)?
+            work(running, window_of(place)?, verb, options, way_before)?
         },
     }
 }
@@ -188,27 +232,46 @@ priv fn closes_soon(running: screen.Screen, open: Vec<str>) -> bool needs { scre
     false
 }
 
+/// Whether the window of the last step closes within a second, or another one comes up.
+priv fn moves_soon(running: screen.Screen, place: Place) -> bool needs { screen.Machine } fails { screen.Error } {
+    let front = window_of(place)?
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < 1000 {
+        let now = running.windows()?
+        if !(now.any { window => window.id == front }) || (now.any { window => !place.known.contains(window.id) }) { return true }
+        std.time.sleep(std.time.millis(20))
+    }
+    false
+}
+
+/// What an agent that closed a window needs to know when it is still there.
+priv fn why_open(running: screen.Screen, window: str) -> str needs { screen.Machine } fails { screen.Error } {
+    let asks = running.dialogs_after(window)?
+    if (running.windows()?.find { other => asks.contains(other.id) }) is .Some(dialog) { return "${screen.called(window)} is still open. \"${dialog.title}\", ${name_of(dialog)}, has to be answered first." }
+    "The window is still open, and no other window asks anything. Most often only a view in it closed, as a print preview, and closing it again closes the rest. A picture shows it."
+}
+
 /// The dialog that came after `window` and into which no step went yet.
 priv fn in_front(running: screen.Screen, window: str, used: Vec<str>) -> Option<str> needs { screen.Machine } fails { screen.Error } {
     let later = running.dialogs_after(window)?.filter { id => !used.contains(id) }
     if later.is_empty() { .None } else { .Some(later[later.len() - 1].clone()) }
 }
 
-/// Does a step in the window that it is for.
-priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+/// Does a step in the window that it is for. `way` is the step before it.
+priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>, way: str) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     match verb {
         "type" => {
             if running.type_text(window, std.text.join(options, " "))? == .Lacking {
                 std.sys.Stdio.eprintln("The window does not show all of the text that was typed, as a sheet with narrow cells. A picture tells whether it is there.")
             }
         },
-        "key" => running.press_all_keys(window, options.clone())?,
-        "close" => if !running.close(window)? { fail .Failed("The window is still open. It may ask something, as about unsaved work.") },
+        "key" => running.press_all_keys(window, options)?,
+        "close" => if !running.close(window)? { fail .Failed(why_open(running, window)?) },
         "press" | "click" | "drag" | "scroll" => {
             let words = options.clone()
             if verb == "press" { words.push("--no-changes") }
             let said = running.use_window(window, screen.Verb.from_name(verb) ?? .Press, words)?
-            if said.contains("a screenshot shows which") { std.sys.Stdio.eprintln(said.trim()) }
+            if said.contains("a screenshot shows which") || said.contains("After Enter the field shows") { std.sys.Stdio.eprintln(said.trim()) }
         },
         "shot" => {
             let picture: Vec<str> = if options.is_empty() || options[0].starts_with("-") { [] } else { ["--out"] }
@@ -218,7 +281,14 @@ priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) 
             if !picture.contains("--out") || !said.contains("(scale 1)") { std.sys.Stdio.write_out(said)? }
         },
         "text" => std.sys.Stdio.write_out("${running.text(window)?.trim()}\n")?,
-        "controls" => std.sys.Stdio.write_out(running.use_window(window, .Controls, options)?)?,
+        "wait_for" => {
+            if options.is_empty() { fail .Refused("wait_for needs the text to wait for.") }
+            running.wait_for_text(window, options[0], if options.len() > 1 { std.num.parse_u64(options[1]) ?? 10 } else { 10 })?
+        },
+        "controls" => {
+            std.sys.Stdio.write_out(running.use_window(window, .Controls, options)?)?
+            running.learn_more(window, way)?
+        },
         _ => fail .Refused("'$verb' is not a step."),
     }
     if verb == "press" || verb == "key" || verb == "type" { running.settle(window)? }
@@ -230,6 +300,10 @@ priv struct Left { windows: Vec<Shown> }
 /// The answer about the whole task: the windows that are open, with what is in a dialog that the steps left. When they
 /// stopped, it is also what is in the window where that happened, unless it is a long list.
 priv fn say_place(running: screen.Screen, place: Place, is_stopped: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    // A dialog that the last step answered is there for a moment more.
+    if place.windows.len() > 1 { let _ = try { running.settle_to_look(.Some(window_of(place)?))? }.ok() }
+    // Its button may also bring up a question, as whether to replace a file, which another program may ask for it.
+    if place.windows.len() > 1 && !is_stopped && place.way.starts_with("press ") { let _ = moves_soon(running, place)? }
     let news = running.news()?
     if !news.links.is_empty() { say(Linking { links: news.links.clone(), note: LINKS })? }
     let now = running.windows()?
@@ -240,8 +314,11 @@ priv fn say_place(running: screen.Screen, place: Place, is_stopped: bool) needs 
         let is_news = window.id != main && news.opened.any { other => other.id == window.id }
         if !is_news && window.id != front { continue }
         if window.id == place.listed { continue }
+        // Behind a question it takes no step, and the question tells what goes on.
+        if window.id != main && !running.dialogs_after(window.id)?.is_empty() { continue }
         let seen = running.look_into(window.id)?
-        if is_news && !main.is_empty() { running.learn(window.id, main, place.way)? }
+        // One that a step went into already is known by what opened it, and not by that step.
+        if is_news && !main.is_empty() && !place.windows.contains(window.id) { running.learn(window.id, main, place.way)? }
         if is_news || seen.lines().len() < LONG { std.sys.Stdio.write_out(seen)? }
     }
 }

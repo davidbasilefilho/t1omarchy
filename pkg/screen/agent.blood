@@ -46,6 +46,9 @@ priv fn caller() -> str needs { std.sys.Env, std.sys.Fs } fails { Error } {
     "${asks.id}:${asks.started}"
 }
 
+/// The process of the agent that asks.
+pub fn agent_process() -> str needs { std.sys.Env, std.sys.Fs } fails { Error } { caller()?.split(":")[0].clone() }
+
 /// The conversation that a command is for, as its program tells it.
 priv fn conversation() -> str needs { std.sys.Env } {
     let told = std.sys.Env.var_non_empty("CODEX_THREAD_ID") ?? std.sys.Env.var_non_empty("T3CODE_THREAD_ID") ?? ""

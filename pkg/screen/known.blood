@@ -13,12 +13,18 @@ pub fn known_dialogs(program: str) -> Vec<Dialog> needs { std.sys.Env, std.sys.P
     [dialog for line in kept.stdout.lines() if (try { std.json.decode<Dialog>(line)? }.ok()) is .Some(dialog)]
 }
 
+/// Whether a dialog of a program came by itself before, as one that welcomes.
+priv fn has_welcomed(program: str) -> bool needs { std.sys.Env, std.sys.Process } fails { Error } {
+    run(["grep", "-qrF", "\"opens\":\"\"", std.path.join(programs(), program)], [])?.status == .Code(0)
+}
+
 priv fn programs() -> str needs { std.sys.Env } {
     let state = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.local/state"
     std.path.join(state, "t1omarchy/programs")
 }
 
-/// The names in a dialog by what an agent does with them. The lists in it, as of fonts or of files, are left out.
+/// The names in a dialog by what an agent does with them. A long list in it, as of fonts, and
+/// one of files are left out.
 priv fn described(title: str, way: str, controls: Vec<Control>) -> Dialog {
     // Its folders are buttons too, and they are the person's.
     let has_files = controls.any { control => control.role == "file chooser" }
@@ -27,6 +33,7 @@ priv fn described(title: str, way: str, controls: Vec<Control>) -> Dialog {
     let choices: Vec<str> = []
     let tabs: Vec<str> = []
     let buttons: Vec<str> = []
+    let has_short_list = controls.filter({ control => is_item(control) }).len() <= 20
     for control in controls {
         let is_nameless = control.name.is_empty() && control.states.contains("editable")
         let name = if is_nameless { "(no name)" } else { brief_name(control.name, 60) }
@@ -34,6 +41,7 @@ priv fn described(title: str, way: str, controls: Vec<Control>) -> Dialog {
         match control.role {
             "entry" | "text" | "spin button" | "combo box" => if !fields.contains(name) { fields.push(name) },
             "check box" | "radio button" | "toggle button" => if !has_files && !choices.contains(name) { choices.push(name) },
+            "table cell" | "list item" | "icon" => if !has_files && has_short_list && !choices.contains(name) { choices.push(name) },
             "page tab" => if !tabs.contains(name) { tabs.push(name) },
             "button" => if !buttons.contains(name) { buttons.push(name) },
             _ => {},
@@ -45,6 +53,26 @@ priv fn described(title: str, way: str, controls: Vec<Control>) -> Dialog {
     dialog.buttons = in_line(buttons)
     dialog
 }
+
+/// A dialog with the names of two of its pages.
+priv fn joined(known: Dialog, seen: Dialog) -> Dialog {
+    Dialog {
+        title: known.title.clone(),
+        opens: known.opens.clone(),
+        fields: both(known.fields, seen.fields),
+        choices: both(known.choices, seen.choices),
+        tabs: both(known.tabs, seen.tabs),
+        buttons: both(known.buttons, seen.buttons),
+    }
+}
+
+priv fn both(known: str, seen: str) -> str {
+    let names = [name.clone() for name in known.split(" | ") if !name.is_empty()]
+    for name in seen.split(" | ") { if !name.is_empty() && !names.contains(name) { names.push(name.clone()) } }
+    in_line(names)
+}
+
+priv fn is_item(control: Control) -> bool { ["table cell", "list item", "icon"].any { role => control.role == role } }
 
 priv fn in_line(names: Vec<str>) -> str { std.text.join([name.clone() for name in names[0..std.num.min(names.len(), 20)]], " | ") }
 

@@ -22,6 +22,8 @@ priv const RULES: str = r#"hl.config({
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1, bitdepth = 8 })
 
 -- The folder has a foot and a ghostty that let the commands read what the terminal shows.
+-- Chromium and what is built on it, as Electron, tell their pages from the start with this.
+hl.env("ACCESSIBILITY_ENABLED", "1")
 hl.env("PATH", os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy/bin:" .. os.getenv("PATH"))
 
 -- The person hears nothing of what plays here. Most apps read the first, and those of PipeWire the second.
@@ -46,6 +48,8 @@ hl.workspace_rule({ workspace = "w[t1]", gaps_in = 0 })
 local holders = {} -- the name of a workspace -> "<process>:<when it started>[:<conversation>]" of its agent
 local taken = {} -- the name of a workspace -> when its agent got it
 local acted = {} -- the name of a workspace -> when its agent last did something there
+local used = {} -- the name of a workspace -> when its agent last asked for a window there, also only to look
+local put_away = {} -- the windows that were closed because nobody used them
 
 local function answer(text) error("=" .. text, 0) end
 local function refuse(text) error("!" .. text, 0) end
@@ -313,6 +317,7 @@ local FOLLOW = [[
   local function stop()
     for _, listener in ipairs(t1omarchy.listeners) do listener:remove() end
     t1omarchy.listeners = {}
+    if t1omarchy.behind then t1omarchy.behind:set_enabled(false) end
   end
   local function is_up(monitor) return monitor.active_special_workspace and monitor.active_special_workspace.name == "special:t1omarchy" end
   local monitor
@@ -335,15 +340,29 @@ local FOLLOW = [[
   hl.config({ binds = { hide_special_on_workspace_change = false } })
   if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
   local name = monitor.name
+  -- The windows of the person on the workspace under the screen are not part of it, so only the background is behind it.
+  if #t1omarchy.listeners == 0 then
+    t1omarchy.behind = hl.window_rule({ name = "t1omarchy-behind", match = { workspace = "r[1-2147483647]m[" .. name .. "]" },
+      opacity = "0 override 0 override 0 override", border_color = "rgba(00000000)", no_shadow = true, no_blur = true })
+    t1omarchy.behind:set_enabled(true)
+  end
   t1omarchy.shown = shown
   local block = math.floor((t1omarchy.home - 1) / 10) * 10
   focus(block + shown)
+  -- The person stays when only the focus went elsewhere.
+  local function stay()
+    hl.timer(function()
+      focus(block + t1omarchy.shown)
+      if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
+    end, { type = "oneshot", timeout = 1 })
+  end
   if #t1omarchy.listeners == 0 then
     t1omarchy.listeners = {
       hl.on("workspace.active", function(workspace)
         if not workspace or workspace.id < 1 or not workspace.monitor or workspace.monitor.name ~= name then return end
         local number = (workspace.id - 1) % 10 + 1
         if number == t1omarchy.shown then return end
+        if t1omarchy.closes and not t1omarchy.leaves then return stay() end
         t1omarchy.shown = number
         t1omarchy.moves = true
         hl.timer(function() t1omarchy.moves = nil end, { type = "oneshot", timeout = 1 })
@@ -351,13 +370,7 @@ local FOLLOW = [[
       end),
       hl.on("workspace.special_active", function(_, on)
         if not on or on.name ~= name or is_up(on) then return end
-        if t1omarchy.closes and not t1omarchy.leaves and not t1omarchy.moves then
-          t1omarchy.closes = nil
-          hl.timer(function()
-            if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
-          end, { type = "oneshot", timeout = 1 })
-          return
-        end
+        if (t1omarchy.closes or t1omarchy.emptied) and not t1omarchy.leaves and not t1omarchy.moves then return stay() end
         stop()
         hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
         t1omarchy.hides = nil
@@ -366,11 +379,20 @@ local FOLLOW = [[
         tell("screen.look()")
       end),
       -- What covered the screen for a moment, as what takes a picture of it, gives the focus back when it closes. Hyprland
-      -- may give it to a window beneath and put the screen away for that, and the person did not ask to leave.
+      -- may give it to a window beneath or on another workspace and put the screen away for that, and the person did not
+      -- ask to leave.
       hl.on("layer.closed", function()
         t1omarchy.closes = true
         hl.timer(function() t1omarchy.closes = nil end, { type = "oneshot", timeout = 50 })
       end),
+      -- The last window of an agent in the browser of the person may close here, and Hyprland puts away what is empty.
+      -- The screen looks where the person goes on, once the window is gone.
+      hl.on("window.close", function(window)
+        if not window or window.pid == process or not window.workspace or window.workspace.name ~= "special:t1omarchy" then return end
+        t1omarchy.emptied = true
+        hl.timer(function() t1omarchy.emptied = nil end, { type = "oneshot", timeout = 1000 })
+      end),
+      hl.on("window.destroy", function() if t1omarchy.emptied then hl.timer(function() tell("screen.look()") end, { type = "oneshot", timeout = 20 }) end end),
       -- What the person opens here is theirs. Agents cannot reach it, and it would take half of their screen. So it goes
       -- to where the person came from, and they with it.
       hl.on("window.open", function(window)
@@ -449,6 +471,8 @@ end
 -- `host` is the part of the monitor that the screen covers.
 local ACTS = os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy-acts.json"
 local host, steps, pointed = {}, 0, nil
+-- The last things that it did, because several may come faster than anybody reads one: { step, kind, text }.
+local SAID, recent = 3, {}
 
 local function write_act(parts)
   steps = steps + 1
@@ -461,6 +485,17 @@ end
 
 local function json(text)
   return '"' .. text:gsub('[%c"\\]', function(letter) return ("\\u%04x"):format(letter:byte()) end) .. '"'
+end
+
+-- What it writes is one text that goes on, and not one for each piece.
+local function remember(kind, text)
+  if text == "" then return "" end
+  local last = recent[#recent]
+  if kind == "type" and last and last[2] == "type" then last[3] = text else recent[#recent + 1] = { steps + 1, kind, text } end
+  if #recent > SAID then table.remove(recent, 1) end
+  local lines = {}
+  for _, line in ipairs(recent) do lines[#lines + 1] = ('{"step":%d,"kind":%s,"text":%s}'):format(line[1], json(line[2]), json(line[3])) end
+  return ',"recent":[' .. table.concat(lines, ",") .. "]"
 end
 
 local function look()
@@ -495,7 +530,7 @@ local function look()
   local sides = {}
   for side in (place or ""):gmatch("%S+") do sides[#sides + 1] = tonumber(side) end
   host = { x = sides[1], y = sides[2], width = sides[3], height = sides[4] }
-  if inside and not was_inside then write_act() elseif was_inside and not inside then os.remove(ACTS) end
+  if inside and not was_inside then recent = {} write_act() elseif was_inside and not inside then os.remove(ACTS) end
   up = inside
   if inside then
     show(number)
@@ -513,6 +548,7 @@ end
 
 -- A window may have been only the picture of an app that starts, or closed by itself, so the answer has what is there.
 local function gone(agent, id)
+  if put_away[id] then refuse("Window " .. (guests[id] and "" or "w") .. id .. " was closed because no agent used it for ten minutes. Open it again if you need it.") end
   local there = {}
   for _, window in ipairs(hl.get_windows()) do
     if window.workspace and holder(window.workspace.name) == agent then there[#there + 1] = "w" .. window.stable_id .. " (" .. (window.title:gsub("%c", " ")) .. ")" end
@@ -526,12 +562,14 @@ end
 local function own(agent, id)
   if guests[id] then
     if holder(guests[id]) ~= agent then not_yours(id, guests[id]) end
+    used[guests[id]] = os.time()
     return { guest = describe_guests()[id] or gone(agent, id), workspace = { name = guests[id] } }
   end
   -- Not by address: Hyprland gives the address of a closed window to the next one.
   local window = hl.get_window("stableid:" .. id)
   if not window or not window.workspace then gone(agent, id) end
   if holder(window.workspace.name) ~= agent then not_yours(id, window.workspace.name) end
+  used[window.workspace.name] = os.time()
   return window
 end
 
@@ -613,7 +651,7 @@ function screen.did(agent, id, kind, text, x, y, width, height)
   if kind == "drag" and pointed then at = at .. (',"to":[%.5f,%.5f]'):format(part(pointed.x, pointed.y)) end
   local left, top = part(window.at.x, window.at.y)
   local right, bottom = part(window.at.x + window.size.x, window.at.y + window.size.y)
-  write_act((',"kind":%s,"text":%s,"window":[%.5f,%.5f,%.5f,%.5f]%s'):format(json(kind), json(text), left, top, right - left, bottom - top, at))
+  write_act((',"kind":%s,"text":%s,"window":[%.5f,%.5f,%.5f,%.5f]%s%s'):format(json(kind), json(text), left, top, right - left, bottom - top, at, remember(kind, text)))
   answer("")
 end
 
@@ -717,7 +755,7 @@ function screen.news(agent)
   local _, said = pcall(screen.windows, agent)
   for line in said:sub(2):gmatch("[^\n]+") do now[line:match("^[^\t]+")] = line end
   for id, line in pairs(now) do
-    if known[agent] and not known[agent][id] then news[#news + 1] = "opened\t" .. line end
+    if not (known[agent] or {})[id] then news[#news + 1] = "opened\t" .. line end
   end
   for id, line in pairs(known[agent] or {}) do
     if not now[id] then news[#news + 1] = "closed\t" .. line end
@@ -910,7 +948,8 @@ end
 -- What a program needs to reach the desktop of the person.
 function screen.desktop()
   answer(desktop(GUESTS .. [[
-    answer("HYPRLAND_INSTANCE_SIGNATURE=" .. os.getenv("HYPRLAND_INSTANCE_SIGNATURE") .. "\nWAYLAND_DISPLAY=" .. os.getenv("WAYLAND_DISPLAY"))
+    answer("HYPRLAND_INSTANCE_SIGNATURE=" .. os.getenv("HYPRLAND_INSTANCE_SIGNATURE") .. "\nWAYLAND_DISPLAY=" .. os.getenv("WAYLAND_DISPLAY")
+      .. "\nDBUS_SESSION_BUS_ADDRESS=" .. (os.getenv("DBUS_SESSION_BUS_ADDRESS") or "unix:path=" .. os.getenv("XDG_RUNTIME_DIR") .. "/bus"))
   ]]))
 end
 
@@ -927,39 +966,65 @@ end
 
 local function state_of(pid)
   local state = read_process(pid, "stat"):match("^.*%) (%a)")
-  return state == "S" and read_process(pid, "wchan"):match("nanosleep") and "naps" or state
+  if state ~= "S" then return state end
+  local wait = read_process(pid, "wchan")
+  return wait:match("nanosleep") and "naps" or wait:match("futex") and "waits" or state
 end
 
--- The programs that sleep a moment between two looks for something to do, as Blender.
-local naps = {}
+-- The programs that sleep a moment between two looks for something to do, as Blender, and those that wait for something to
+-- do as others wait for a part of themselves to be done.
+local naps, waits = {}, {}
 
--- Before a program gets its keys, because after them a sleep may also be the wait for another program.
+-- When a program was given its time after the last thing that an agent did there, in seconds since the computer started,
+-- and false until then.
+local given = {}
+local function uptime() return tonumber(read_process(".", "uptime"):match("^%S+")) or 0 end
+
+-- Before a program gets its keys, because after them a sleep may also be the wait for another program. In the middle of a
+-- text it is never sure that it rests, so a wait counts as its rest only after a second without anything to do.
 local function learn_rest(pid)
   local state = state_of(pid)
-  if state ~= "R" then naps[pid] = state == "naps" or nil end
+  if state == "R" then return end
+  naps[pid] = state == "naps" or nil
+  if state ~= "waits" then waits[pid] = nil elseif given[pid] == nil or given[pid] and uptime() - given[pid] > 1 then waits[pid] = true end
 end
 
 -- What a program does: "works", "rests" when it waits for something to do, and so has read what it was sent, or
--- "stuck" when it waits for the disk, or sleeps until another program lets go of a file.
+-- "stuck" when it waits for the disk, or sleeps until another program lets go of a file. One that waits for a part of
+-- itself works too, as LibreOffice for the one that computes, and keys that came then got lost.
 local function doing(pid)
   local state = state_of(pid)
   if state == "D" or state == "naps" and not naps[pid] then return "stuck" end
-  return state == "R" and "works" or "rests"
+  return (state == "R" or state == "waits" and not waits[pid]) and "works" or "rests"
 end
 
 local function rests(pid) return doing(pid) == "rests" end
 
 -- Goes on after `least` milliseconds, once the program was seen at rest `rests` times in a row, or twice. How long that takes depends on the
 -- machine and on what the program does. One that never rests, as a video, gets no more than `MOST`, and one that a
--- busy disk holds up gets longer, because it reads its keys only after that.
-local STEP, MOST, STUCK = 10, 400, 3000 -- milliseconds
-local function once_read(pid, least, code, most, rests)
-  local waited, rested = least, 0
+-- busy disk holds up gets longer, because it reads its keys only after that. Who asks for more than two times waits
+-- for no keys, and for them a program that naps this long rests that way.
+local STEP, MOST, STUCK, NAPS = 10, 400, 3000, 30 -- milliseconds, milliseconds, milliseconds, times
+-- How long one may do what it was asked to that did not go on without rest the last time.
+local DOES, restless = 1500, {} -- milliseconds
+-- One that works most of the time while it gets a text is behind with it, as LibreOffice with a sheet, and what comes too
+-- early is lost. So it gets longer. A video works for a part of each picture only.
+local BEHIND, BUSY, hopeless = 10000, 0.6, {} -- milliseconds, a part of the time
+local function once_read(pid, least, code, most, rests, is_text)
+  local waited, rested, napped, looked, worked = least, 0, 0, 0, 0
   local function look()
     local now = doing(pid)
+    napped = rests and now == "stuck" and state_of(pid) == "naps" and napped + 1 or 0
+    if napped == NAPS then naps[pid] = true end
     rested = now == "rests" and rested + 1 or 0
-    local done = rested == (rests or 2)
-    if done or waited >= (now == "stuck" and STUCK or most or MOST) then return code(done) end
+    -- A slow computer interrupts one that is behind, and that looks like a rest. The longer it worked, the longer it rests.
+    local done = rested >= math.max(rests or 2, is_text and math.min(waited // (10 * STEP), 20) or 0)
+    looked, worked = looked + 1, worked + (now == "works" and 1 or 0)
+    local is_behind = is_text and not hopeless[pid] and worked >= looked * BUSY
+    if done or waited >= (is_behind and BEHIND or now == "stuck" and STUCK or most or MOST) then
+      if is_text then hopeless[pid] = not done and is_behind or nil end
+      return code(done)
+    end
     waited = waited + STEP
     after(STEP, look)
   end
@@ -976,7 +1041,7 @@ local LEARNS, HOLDS, FORGETS = 20, 10, 500 -- milliseconds
 --   pointer = where their pointer was, stopped = whether they came in between }
 local turn
 local others -- the binding that holds back every keyboard but the person's
-local unread = {} -- how often keys went to a window that has not read them yet
+local unread = {} -- the last keys that went to a window that has not read them yet
 
 local function person_types() return inside and mode == "use" and os.time() - touched < PERSON_USES end
 
@@ -1086,13 +1151,17 @@ end
 
 -- Keys are on their way to a window, and its turn ends when it has read them.
 local function sent_keys(id, pid)
-  local mine, count = turn and turn.id == id and turn, (unread[id] or 0) + 1
-  unread[id] = count
-  once_read(pid, HOLDS, function()
-    if unread[id] ~= count then return end -- more came meanwhile
+  -- A number would come again, and then an older wait that ends late would count for these keys.
+  local mine, keys = turn and turn.id == id and turn, {}
+  given[pid] = false
+  unread[id] = keys
+  -- LibreOffice takes a second for a sheet of text, and what comes before it is done may count as one key.
+  once_read(pid, HOLDS, function(rests_now)
+    if unread[id] ~= keys then return end -- more came meanwhile
+    restless[pid] = not rests_now or nil
     unread[id] = nil
     if mine and turn == mine then end_turn() end
-  end)
+  end, restless[pid] and MOST or STUCK)
 end
 
 -- Answers "wait" until the keys for a window can go to it.
@@ -1107,6 +1176,12 @@ local function is_in_view(window)
   local monitor = window.monitor
   return not monitor or (window.at.x >= monitor.x and window.at.x + window.size.x <= monitor.x + monitor.width
     and window.at.y >= monitor.y and window.at.y + window.size.y <= monitor.y + monitor.height)
+end
+
+function screen.size(agent, id)
+  local window = own(agent, id)
+  window = window.guest or window
+  answer(("%d %d"):format(window.size.x, window.size.y))
 end
 
 function screen.is_in_view(agent, id)
@@ -1125,6 +1200,8 @@ function screen.take(agent, id, owner, follows_focus)
   if follows_focus and person_types() then refuse("The person is using the screen. Try again when they stop.") end
   act(window.workspace.name, id)
   if not is_free() then answer("wait") end
+  learn_rest(window.pid)
+  given[window.pid] = false
   take_turn(id, owner, follows_focus)
   if not is_in_view(window) then
     hl.dispatch(hl.dsp.focus({ window = "stableid:" .. id }))
@@ -1151,22 +1228,44 @@ end
 -- It also rests for a moment between two steps, for 25 milliseconds in LibreOffice before a dialog.
 -- What comes from another program, as the dialog that saves a file, takes 150. That is long after each press, so only
 -- who looks waits for it.
-local DOES, RESTS, LOOKS = 1500, 5, 15 -- milliseconds, times, times
-local restless, settling, acted = {}, {}, {}
+local RESTS, LOOKS = 5, 15 -- times
+local settling, acted = {}, {}
+
+-- The record that `t1omarchy screen usage` reads, while the person wants it.
+local USAGE = (os.getenv("XDG_STATE_HOME") or os.getenv("HOME") .. "/.local/state") .. "/t1omarchy/usage"
+local function note_wait(agent, from, till)
+  local file = io.open(USAGE, "r+")
+  if not file then return end
+  file:seek("end")
+  file:write(("%.0f\t%s\twait\t%.0f\tdone\n"):format(from * 1000, agent:match("^%d+") or "", (till - from) * 1000))
+  file:close()
+end
+
 
 -- Waits from now on until the program of a window has done what it was asked to. Without a window it is the one where
--- the agent did something last. Gives the window.
-function screen.settle(agent, id, looks)
+-- the agent did something last. Gives the window. `why` is "looks" for who looks at the window now, and "types" before each
+-- piece of a text and after the last one.
+function screen.settle(agent, id, why)
   id = id or acted[agent]
   if not id then answer("") end
   acted[agent] = id
   local window = own(agent, id)
   local pid, mine = (window.guest or window).pid, {}
   settling[id] = mine
+  local began = uptime()
+  local looks = why == "looks"
+  -- Who thought about the last answer before looking has waited already.
+  local since = looks and given[pid] and began - given[pid]
+  local times = not looks and RESTS or since and math.max(since > 1 and 2 or RESTS, LOOKS - math.floor(since * 1000 / STEP)) or LOOKS
+  if since then learn_rest(pid) end
   once_read(pid, HOLDS, function(rests_now)
     restless[pid] = not rests_now or nil
-    if settling[id] == mine then settling[id] = nil end
-  end, not restless[pid] and not window.guest and DOES or nil, looks and LOOKS or RESTS)
+    if settling[id] ~= mine then return end
+    settling[id] = nil
+    local now = uptime()
+    given[pid] = given[pid] or now
+    note_wait(agent, began, now)
+  end, not restless[pid] and not window.guest and DOES or since and times * STEP + HOLDS or nil, times, why == "types" and not window.guest)
   answer(id)
 end
 
@@ -1275,12 +1374,24 @@ function screen.silence(agent, id)
   silent[id] = true
 end
 
+-- When a window told that it names no controls, first and last. It takes a third of a second each time to say so. One
+-- that still starts, as a browser, may name them later, so it is asked each time until it said so for a while.
+local nameless, NAMELESS, STILL_STARTS = {}, 10, 15 -- seconds
+
+function screen.nameless(agent, id)
+  own(agent, id)
+  local first = nameless[id] and nameless[id].first or uptime()
+  nameless[id] = { first = first, last = uptime() }
+end
+
 function screen.target(agent, id, acts)
   local window = own(agent, id)
   if acts then act(window.workspace.name, id) end
   local place = window.guest and "desktop" or "screen"
   window = window.guest or window
-  answer(table.concat({ window.address, window.pid, silent[id] and "silent" or "open", place }, "\t"))
+  local told = nameless[id]
+  local names = told and told.last - told.first > STILL_STARTS and uptime() - told.last < NAMELESS and "nameless" or "names"
+  answer(table.concat({ window.address, window.pid, silent[id] and "silent" or "open", place, names }, "\t"))
 end
 
 -- A dialog, or a window that a program opens later, would come up wherever the focus is. It belongs with
@@ -1328,9 +1439,19 @@ end
 -- After the answer, which a screen that is gone cannot give.
 local function soon() hl.timer(finish, { type = "oneshot", timeout = 1 }) end
 
+-- Whether a program that an agent started still runs, also one without a window, as a build before a game.
+local function has_programs(agent)
+  local found = io.popen("grep -lsxzF T1OMARCHY_AGENT=" .. agent .. " /proc/[0-9]*/environ")
+  local first = found:read("l")
+  found:close()
+  return first ~= nil
+end
+
 function screen.stop(agent)
-  for _, other in pairs(holders) do
-    if other ~= agent and alive(other) then refuse("Another agent still uses the screen.") end
+  -- One that keeps a workspace with nothing on it loses nothing, and its next command starts the screen again.
+  for workspace, other in pairs(holders) do
+    local is_idle = is_empty(workspace) and os.time() - (taken[workspace] or 0) > 60 and not (alive(other) and has_programs(other))
+    if other ~= agent and alive(other) and not is_idle then answer("used") end
   end
   soon()
 end
@@ -1364,9 +1485,58 @@ hl.timer(function()
   tell()
 end, { type = "repeat", timeout = 1000 })
 
+-- Whether a program has something to do that nobody asks about, as a picture that it draws for an hour, or a server in a
+-- terminal. `ticks` is how long it had worked a minute before, in hundredths of a second.
+local ticks = {}
+local function children(pid) return read_process(pid, "task/" .. pid .. "/children"):gmatch("%d+") end
+local function worked(pid)
+  local fields = {}
+  for field in (read_process(pid, "stat"):match("^.*%) (.*)$") or ""):gmatch("%S+") do fields[#fields + 1] = tonumber(field) or 0 end
+  local time = (fields[12] or 0) + (fields[13] or 0)
+  for child in children(pid) do time = time + worked(child) end
+  return time
+end
+local function is_busy(pid)
+  local now, before = worked(pid), ticks[pid]
+  ticks[pid] = now
+  if not before or now - before > 300 then return true end
+  local terminal = io.open(os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy/text-" .. pid)
+  if not terminal then return false end
+  terminal:close()
+  -- What a terminal runs leads a session of its own, unlike what waits beside it.
+  for child in children(pid) do
+    if read_process(child, "stat"):match("^.*%) %a %d+ %d+ (%d+)") == child and children(child)() then return true end
+  end
+  return false
+end
+
+-- Asks the windows to close that an agent left and no longer uses, once each. One with work that was not saved asks back
+-- and stays, and one where the person was asked for help waits for them.
+local LEFT, tidied = 600, {} -- seconds
+function screen.tidy(_, seconds)
+  describe_guests()
+  for workspace in pairs(holders) do
+    local last = math.max(used[workspace] or 0, acted[workspace] or 0, taken[workspace] or 0)
+    local is_left = not inside and not asked[workspace] and os.time() - last >= (seconds or LEFT)
+    local found = {}
+    for _, window in ipairs(hl.get_workspace_windows(workspace) or {}) do found[window.stable_id] = window.pid end
+    for id, on in pairs(guests) do if on == workspace then found[id] = false end end
+    for id, pid in pairs(found) do
+      local busy = pid and is_busy(pid)
+      if not is_left then
+        tidied[id] = nil
+      elseif not busy and not tidied[id] then
+        tidied[id], put_away[id] = true, true
+        if pid then hl.dispatch(hl.dsp.window.close({ window = "stableid:" .. id })) else close_guest(id) end
+      end
+    end
+  end
+end
+
 -- Ten minutes after the last agent ended, the screen ends too, unless the person is in it.
 local minutes = 0
 hl.timer(function()
+  pcall(screen.tidy)
   minutes = inside and 0 or minutes + 1
   for _, agent in pairs(holders) do
     if alive(agent) then minutes = 0 end

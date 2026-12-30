@@ -45,3 +45,10 @@ test "the step that opens a dialog is kept without what it filled in" {
     assert way_of(["press", "Name", "--text", "secret", "Export"]) == "press Export"
     assert way_of(["type", "secret"]) == ""
 }
+
+test "the record of use tells an agent that thinks from commands that run at once" {
+    let lines = ["1000\t7\tOpen\t500\tdone", "1100\t7\twait\t300\tdone", "3500\t7\tDo\t1000\tfailed", "3600\t7\tStep press\t200\tdone", "4000\t8\tKey\t100\trefused", "bad"]
+    let all = sum_up([one for line in lines if read_use(line) is .Some(one)])
+    assert (all.commands_s, all.waited_s, all.between_s, all.together_s) == (1, 0, 2, 0)
+    assert all.used[0].command == "Do" && all.used[0].failed == 1
+}

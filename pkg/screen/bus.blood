@@ -1,0 +1,321 @@
+namespace screen
+
+/// The bus on which programs tell their controls. A press takes some twenty questions to a program, and `busctl` would
+/// start once for each, which takes longer than all of the answers.
+priv struct Bus {
+    connection: std.os.Fd,
+    queue: std.sys.Poller,
+    /// The number of the last question.
+    asked: u32,
+    /// What came and was not read yet.
+    came: std.bytes.Bytes,
+}
+
+/// A control in a program: the name of the program on the bus and the path of the control in it.
+@derive(Eq, Show)
+priv struct Node { app: str, path: str }
+
+/// A question to one control, or to the bus itself.
+priv struct Question { node: Node, interface: str, member: str, arguments: Vec<Argument> }
+
+priv enum Argument { Text(str), Whole(u32) }
+
+priv const ACCESSIBLE: str = "org.a11y.atspi.Accessible"
+priv const ROOT: str = "/org/a11y/atspi/accessible/root"
+
+/// The bits of what a control says of itself.
+priv const CHECKED: u64 = 4
+priv const ENABLED: u64 = 8
+priv const FOCUSED: u64 = 12
+priv const MODAL: u64 = 16
+priv const PRESSED: u64 = 20
+priv const SHOWING: u64 = 25
+
+/// The bus of the controls that a program of `environment` finds. Whoever opens it closes it.
+priv fn open_bus(environment: Vec<str>) -> Bus needs { Desktop } fails { Error } {
+    let first = connect(value_of(environment, "DBUS_SESSION_BUS_ADDRESS=") ?? "")?
+    let said = ask_bus(mut first, question(Node { app: "org.a11y.Bus", path: "/org/a11y/bus" }, "org.a11y.Bus", "GetAddress", []))
+    close_bus(move first)
+    if said.is_empty() { fail .Failed(NO_BUS) }
+    connect(said[0])?
+}
+
+priv const NO_BUS: str = "The bus where programs tell their controls does not answer."
+
+priv fn close_bus(move bus: Bus) needs { Desktop } {
+    let Bus { connection, queue, .. } = move bus
+    let _ = try { std.sys.Poll.close(mut queue)? }.ok()
+    std.sys.Net.close_quiet(move connection)
+}
+
+priv fn question(node: Node, interface: str, member: str, arguments: Vec<Argument>) -> Question {
+    Question { node: node.clone(), interface: interface.clone(), member: member.clone(), arguments: arguments.clone() }
+}
+
+/// Connects to a bus by its address, as `unix:path=/run/user/1000/bus,guid=…`.
+priv fn connect(address: str) -> Bus needs { Desktop } fails { Error } {
+    let path = value_of(address.replace("unix:", "").split(","), "path=") ?? ""
+    let connection = std.sys.Unix.connect(path) catch { std.sys.IoError { .. } => fail .Failed(NO_BUS) }
+    let queue = std.sys.Poll.open() catch { std.sys.IoError { .. } => {
+        std.sys.Net.close_quiet(move connection)
+        fail .Failed(NO_BUS)
+    } }
+    let bus = Bus { connection: move connection, queue: move queue, asked: 0, came: std.bytes.Bytes.new() }
+    // It knows who asks by the socket, and wants the number once more in letters.
+    let greeted = try {
+        std.sys.Poll.register_fd(mut bus.queue, bus.connection.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+        let user = std.text.join(["3$digit" for digit in characters("${std.sys.Unix.peer(bus.connection)?.uid()}")], "")
+        std.sys.Net.send(bus.connection, std.bytes.of_str("\0AUTH EXTERNAL $user\r\n"))?
+        while !(bus.came.to_str() catch { std.Malformed { .. } => "\n" }).contains("\n") { hear(mut bus, )? }
+        bus.came.clear()
+        std.sys.Net.send(bus.connection, std.bytes.of_str("BEGIN\r\n"))?
+    }
+    let is_there = greeted.is_ok() && !ask_bus(mut bus, question(Node { app: "org.freedesktop.DBus", path: "/org/freedesktop/DBus" }, "org.freedesktop.DBus", "Hello", [])).is_empty()
+    if !is_there {
+        close_bus(move bus)
+        fail .Failed(NO_BUS)
+    }
+    move bus
+}
+
+/// Waits for more, and gives up after two seconds, as a program that hangs answers nothing.
+priv fn hear(mut bus: Bus) needs { Desktop } fails { std.sys.IoError } {
+    let ready: Vec<std.sys.PollEvent> = []
+    if std.sys.Poll.wait(mut bus.queue, mut ready, .Some(2_000_000_000))? == 0 { fail std.sys.IoError { kind: .TimedOut, path: "" } }
+    if std.sys.Net.recv(bus.connection, mut bus.came)? == 0 { fail std.sys.IoError { kind: .BrokenPipe, path: "" } }
+}
+
+/// The values of one answer in a row, and none when the program refused or did not answer.
+priv fn ask_bus(mut bus: Bus, asked: Question) -> Vec<str> needs { Desktop } {
+    let answers = ask_bus_all(mut bus, [asked.clone()])
+    answers[0].clone()
+}
+
+/// The answers to many questions, which go out together, so that they take little longer than one.
+priv fn ask_bus_all(mut bus: Bus, questions: Vec<Question>) -> Vec<Vec<str>> needs { Desktop } {
+    let answers: Vec<Vec<str>> = [[] for _ in questions]
+    if questions.is_empty() { return answers }
+    let first = bus.asked + 1
+    let letter: Vec<u8> = []
+    for asked in questions {
+        bus.asked += 1
+        write_question(mut letter, asked, bus.asked)
+    }
+    let _ = try {
+        std.sys.Net.send(bus.connection, letter)?
+        let missing = questions.len()
+        while missing > 0 {
+            let .Some(size) = size_of(bus.came.view_of()) else { hear(mut bus, )?; continue }
+            if bus.came.len() < size { hear(mut bus, )?; continue }
+            if read_answer(bus.came.view_of()[0..size]) is .Some((number, values)) && number >= first && number <= bus.asked {
+                answers[(number - first).to_u64()] = values.clone()
+                missing -= 1
+            }
+            bus.came.consume(size)
+        }
+    }.ok()
+    answers
+}
+
+priv fn padding(at: u64, sides: u64) -> u64 { (sides - at % sides) % sides }
+
+priv fn align(mut letter: Vec<u8>, sides: u64) { for _ in 0..padding(letter.len(), sides) { letter.push(0) } }
+
+priv fn write_text(mut letter: Vec<u8>, text: str) {
+    align(mut letter, 4)
+    letter.push_u32_le(text.len().to_u32())
+    letter.push_bytes(std.bytes.of_str(text))
+    letter.push(0)
+}
+
+/// One of the fields before the content of a message: its number, the letter of its type, and its text.
+priv fn write_field(mut letter: Vec<u8>, number: u8, kind: u8, text: str) {
+    align(mut letter, 8)
+    letter.push_bytes([number, 1, kind, 0])
+    if kind == 'g' {
+        letter.push(text.len().to_u8())
+        letter.push_bytes(std.bytes.of_str(text))
+        letter.push(0)
+    } else { write_text(mut letter, text) }
+}
+
+/// Adds a question as the bus wants it: https://dbus.freedesktop.org/doc/dbus-specification.html#message-protocol
+priv fn write_question(mut letters: Vec<u8>, asked: Question, number: u32) {
+    let content: Vec<u8> = []
+    let kinds = ""
+    for argument in asked.arguments {
+        match argument {
+            .Text(text) => {
+                write_text(mut content, text)
+                kinds.push("s")
+            },
+            .Whole(whole) => {
+                align(mut content, 4)
+                content.push_u32_le(whole)
+                kinds.push(if asked.member == "GetExtents" { "u" } else { "i" })
+            },
+        }
+    }
+    let letter: Vec<u8> = ['l', 1, 0, 1]
+    letter.push_u32_le(content.len().to_u32())
+    letter.push_u32_le(number)
+    letter.push_u32_le(0)
+    let start = letter.len()
+    write_field(mut letter, 1, 'o', asked.node.path)
+    write_field(mut letter, 2, 's', asked.interface)
+    write_field(mut letter, 3, 's', asked.member)
+    write_field(mut letter, 6, 's', asked.node.app)
+    if !kinds.is_empty() { write_field(mut letter, 8, 'g', kinds) }
+    letter.put_u32_le(12, (letter.len() - start).to_u32())
+    align(mut letter, 8)
+    letters.push_bytes(letter)
+    letters.push_bytes(content)
+}
+
+/// How long the first message is, once enough of it came to say so.
+priv fn size_of(came: [u8]) -> Option<u64> {
+    if came.len() < 16 { return .None }
+    let head = std.bytes.Reader.new(came)
+    head.skip(4)?
+    let content = head.u32_le()?.to_u64()
+    head.skip(4)?
+    let fields = head.u32_le()?.to_u64()
+    .Some(16 + fields + padding(fields, 8) + content)
+}
+
+/// The number of the question that a message answers, and its values. A refusal has none, and what is no answer gives
+/// `.None`.
+priv fn read_answer(message: [u8]) -> Option<(u32, Vec<str>)> {
+    if message[1] != 2 && message[1] != 3 { return .None }
+    let head = std.bytes.Reader.new(message)
+    head.skip(12)?
+    let end = 16 + head.u32_le()?.to_u64()
+    let number: u32 = 0
+    let kinds = ""
+    while head.pos() < end {
+        head.skip(padding(head.pos(), 8))?
+        let field = head.u8()?
+        let values: Vec<str> = []
+        read_values(mut head, "v", mut values)?
+        if field == 5 { number = (try { std.num.parse_u64(values[0])? }.ok() ?? 0).to_u32() }
+        if field == 8 { kinds = values[0].clone() }
+    }
+    head.skip(padding(end, 8))?
+    let values: Vec<str> = []
+    if message[1] == 2 { read_values(mut head, kinds, mut values)? }
+    .Some((number, values))
+}
+
+/// Reads one value after the other as `kinds` names their types, those in lists too, all in a row.
+priv fn read_values(mut content: std.bytes.Reader, kinds: str, mut values: Vec<str>) -> Option<()> {
+    let at: u64 = 0
+    while at < kinds.len() {
+        let kind = kinds.byte(at)
+        at += 1
+        match kind {
+            's' | 'o' => {
+                content.skip(padding(content.pos(), 4))?
+                let size = content.u32_le()?.to_u64()
+                values.push(std.text.from_utf8_lossy(content.take(size)?))
+                content.skip(1)?
+            },
+            'g' => {
+                let size = content.u8()?.to_u64()
+                values.push(std.text.from_utf8_lossy(content.take(size)?))
+                content.skip(1)?
+            },
+            'v' => {
+                let inner: Vec<str> = []
+                read_values(mut content, "g", mut inner)?
+                read_values(mut content, inner[0], mut values)?
+            },
+            'u' | 'b' => {
+                content.skip(padding(content.pos(), 4))?
+                values.push("${content.u32_le()?}")
+            },
+            'i' => {
+                content.skip(padding(content.pos(), 4))?
+                values.push("${content.i32_le()?}")
+            },
+            'd' => {
+                content.skip(padding(content.pos(), 8) + 8)?
+                values.push("")
+            },
+            'a' => {
+                let end = after_type(kinds, at)
+                content.skip(padding(content.pos(), 4))?
+                let size = content.u32_le()?.to_u64()
+                let inner = kinds[at..end].clone()
+                if inner.starts_with("(") || inner.starts_with("{") { content.skip(padding(content.pos(), 8))? }
+                let last = content.pos() + size
+                while content.pos() < last { read_values(mut content, inner, mut values)? }
+                at = end
+            },
+            '(' | '{' => content.skip(padding(content.pos(), 8))?,
+            ')' | '}' => {},
+            _ => return .None,
+        }
+    }
+    .Some(())
+}
+
+/// Where the type that starts at `from` ends, as `(so)` or `s`.
+priv fn after_type(kinds: str, from: u64) -> u64 {
+    let depth: u64 = 0
+    for at in from..kinds.len() {
+        let kind = kinds.byte(at)
+        if kind == '(' || kind == '{' { depth += 1 }
+        if kind == ')' || kind == '}' { depth -= 1 }
+        if depth == 0 && kind != 'a' { return at + 1 }
+    }
+    kinds.len()
+}
+
+priv fn nodes_of(values: Vec<str>) -> Vec<Node> { [Node { app: values[at * 2].clone(), path: values[at * 2 + 1].clone() } for at in 0..values.len() / 2] }
+
+priv fn children_of(mut bus: Bus, node: Node) -> Vec<Node> needs { Desktop } { nodes_of(ask_bus(mut bus, question(node, ACCESSIBLE, "GetChildren", []))) }
+
+/// The names of controls, in the same order.
+priv fn names_of(mut bus: Bus, nodes: Vec<Node>) -> Vec<str> needs { Desktop } {
+    let questions = [question(node, "org.freedesktop.DBus.Properties", "Get", [.Text(ACCESSIBLE), .Text("Name")]) for node in nodes]
+    [if answer.is_empty() { "" } else { answer[0].clone() } for answer in ask_bus_all(mut bus, questions)]
+}
+
+/// Whether controls say this of themselves, in the same order.
+priv fn have_state(mut bus: Bus, nodes: Vec<Node>, state: u64) -> Vec<bool> needs { Desktop } {
+    let answers = ask_bus_all(mut bus, [question(node, ACCESSIBLE, "GetState", []) for node in nodes])
+    [!answer.is_empty() && (try { std.num.parse_u64(answer[0])? }.ok() ?? 0) >> state & 1 == 1 for answer in answers]
+}
+
+/// The root of the program with this process.
+priv fn program_of(mut bus: Bus, process: str) -> Option<Node> needs { Desktop } {
+    let programs = children_of(mut bus, Node { app: "org.a11y.atspi.Registry", path: ROOT })
+    let owner = Node { app: "org.freedesktop.DBus", path: "/org/freedesktop/DBus" }
+    let answers = ask_bus_all(mut bus, [question(owner, "org.freedesktop.DBus", "GetConnectionUnixProcessID", [.Text(program.app.clone())]) for program in programs])
+    let .Some(place) = answers.find_index { answer => !answer.is_empty() && answer[0] == process } else { return .None }
+    .Some(Node { app: programs[place].app.clone(), path: ROOT })
+}
+
+/// Follows places in the tree, each the one of a child, and gives all that it came by.
+priv fn follow_way(mut bus: Bus, from: Node, way: Vec<u64>) -> Vec<Node> needs { Desktop } {
+    let passed: Vec<Node> = []
+    let node = from.clone()
+    for place in way {
+        let found = nodes_of(ask_bus(mut bus, question(node, ACCESSIBLE, "GetChildAtIndex", [.Whole(place.to_u32())])))
+        if found.is_empty() { return [] }
+        node = found[0].clone()
+        passed.push(node.clone())
+    }
+    passed
+}
+
+/// Does what a click on the control does, and gives whether it took it.
+priv fn press_node(mut bus: Bus, node: Node) -> bool needs { Desktop } {
+    let answer = ask_bus(mut bus, question(node, "org.a11y.atspi.Action", "DoAction", [.Whole(0)]))
+    !answer.is_empty() && answer[0] == "1"
+}
+
+/// The place of a control in its window: from the left, from the top, its width and its height.
+priv fn place_in_window(mut bus: Bus, node: Node) -> Vec<i64> needs { Desktop } {
+    [try { std.num.parse_i64(side)? }.ok() ?? 0 for side in ask_bus(mut bus, question(node, "org.a11y.atspi.Component", "GetExtents", [.Whole(1)]))]
+}

@@ -1,0 +1,80 @@
+namespace screen
+
+/// How far the page in the window of a browser is.
+@derive(Copy)
+priv enum Page {
+    /// The window has none, as one of another program.
+    Absent,
+    /// It is empty until it comes, and then busy while it loads.
+    Coming,
+    There,
+}
+
+/// The state in which a page loads.
+priv const LOADING: u64 = 3
+
+/// The relation of the window of a browser to the page that it shows.
+priv const EMBEDS: str = "13"
+
+/// The page of a window, and `.None` when it shows none. The window names it in its relations: for each its number, and
+/// then the name of the program and the path of all that it is to.
+priv fn page_of(mut bus: Bus, target: Target) -> Option<Node> needs { Machine } {
+    let frame = read_listing(target)?.frame?
+    let top = follow_way(mut bus, program_of(mut bus, target.process)?, [frame])
+    if top.is_empty() { return .None }
+    let said = ask_bus(mut bus, question(top[0], ACCESSIBLE, "GetRelationSet", []))
+    let at = said.find_index { value => value == EMBEDS }?
+    if said.len() < at + 3 { return .None }
+    let node = Node { app: said[at + 1].clone(), path: said[at + 2].clone() }
+    if ask_bus(mut bus, question(node, ACCESSIBLE, "GetRoleName", [])) == ["document web"] { .Some(node) } else { .None }
+}
+
+/// The path of the page that a window shows, which another page does not have, and nothing when it shows none.
+priv fn page_shown(screen: Screen, target: Target) -> str needs { Machine } {
+    let .Some(bus) = bus_for(screen, target) else { return "" }
+    let path = if page_of(mut bus, target) is .Some(page) { page.path.clone() } else { "" }
+    close_bus(move bus)
+    path
+}
+
+/// Whether the page is there. Before it, the window may show one of `known`, which it takes the place of, and one of the
+/// browser for a new tab.
+priv fn page_state(screen: Screen, target: Target, known: str) -> Page needs { Machine } {
+    let .Some(bus) = bus_for(screen, target) else { return .Absent }
+    let state = if page_of(mut bus, target) is .Some(page) {
+        let is_empty = ask_bus(mut bus, question(page, "org.freedesktop.DBus.Properties", "Get", [.Text(ACCESSIBLE), .Text("ChildCount")])) == ["0"]
+        let address = ask_bus(mut bus, question(page, "org.a11y.atspi.Document", "GetAttributeValue", [.Text("URI")]))
+        let is_blank = !address.is_empty() && address[0].starts_with("chrome://new")
+        if is_empty || is_blank || known.split(" ").contains(page.path) || have_state(mut bus, [page.clone()], LOADING)[0] { Page.Coming } else { Page.There }
+    } else { Page.Absent }
+    close_bus(move bus)
+    state
+}
+
+/// The numbers of the controls on the page, and `.None` when the window shows no page. The page counts its way up to the
+/// window, which is how the list says where each control is.
+priv fn on_page(screen: Screen, target: Target) -> Option<Vec<str>> needs { Machine } {
+    let .Some(bus) = bus_for(screen, target) else { return .None }
+    let way = way_to_page(mut bus, target)
+    close_bus(move bus)
+    let .Some(way) = way else { return .None }
+    .Some(["${element.n}" for element in listed_before(target) if element.path.len() >= way.len() && element.path[0..way.len()] == way.view_of()])
+}
+
+priv fn way_to_page(mut bus: Bus, target: Target) -> Option<Vec<u64>> needs { Machine } {
+    let node = page_of(mut bus, target)?
+    let way: Vec<u64> = []
+    // The window is the child of the program, whose place is not part of the way.
+    while way.len() < 100 {
+        let place = ask_bus(mut bus, question(node, ACCESSIBLE, "GetIndexInParent", []))
+        let above = nodes_of(ask_bus(mut bus, question(node, "org.freedesktop.DBus.Properties", "Get", [.Text(ACCESSIBLE), .Text("Parent")])))
+        if place.is_empty() || above.is_empty() { return .None }
+        if above[0].path == ROOT {
+            way.reverse()
+            return .Some(way)
+        }
+        way.push((try { std.num.parse_u64(place[0])? }.ok())?)
+        node = above[0].clone()
+    }
+    .None
+}

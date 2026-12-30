@@ -66,6 +66,9 @@ priv fn parts(text: str) -> Vec<Part> {
     found
 }
 
+/// How long a piece gets before it ends with its line, so that no program works on one for longer than anybody waits.
+priv const PIECE: u64 = 300
+
 /// A text in parts that a program has to read one by one. Some, as LibreOffice, take a Tab or an Enter that comes again
 /// before they have read the first for one key, and do what comes right after the second before it.
 /// The first may be the same as the last of the text before.
@@ -75,7 +78,8 @@ priv fn pieces(text: str) -> Vec<str> {
     let was_again = false
     for character in characters(text) {
         let is_again = (character == last || last.is_empty()) && (character == "\t" || character == "\n")
-        if !last.is_empty() && (is_again || was_again) { found.push("") }
+        let is_long = found[found.len() - 1].len() > PIECE && last == "\n"
+        if !last.is_empty() && (is_again || was_again || is_long) { found.push("") }
         was_again = is_again
         found[found.len() - 1].push(character)
         last = character.clone()

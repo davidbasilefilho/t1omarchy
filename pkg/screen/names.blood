@@ -1,0 +1,77 @@
+namespace screen
+
+/// The places in `names` of those that `wanted` means. A name is a regular expression, without a difference between large
+/// and small letters, and fits also a part of one. One that is there just as it was written wins, because many names have
+/// signs with a meaning in an expression, as "Open..." and "C++".
+priv fn fitting(names: Vec<str>, wanted: str) -> Vec<u64> {
+    let places = [index for index in 0..names.len()]
+    let found = places.filter { index => names[index] == wanted }
+    if found.is_empty() { found = places.filter { index => names[index].lower() == wanted.lower() } }
+    if found.is_empty() { found = places.filter { index => names[index].lower().contains(wanted.lower()) } }
+    if found.is_empty() && has_signs(wanted) {
+        let matcher: Option<regex.Matcher> = try { regex.Matcher.compile("(?i)$wanted", regex.CompileOptions { budget: .Runtime })? }.ok()
+        if matcher is .Some(expression) { found = places.filter { index => regex.is_match(expression, names[index]) } }
+    }
+    // Words that were read from a picture may have lost the space between them.
+    let tight = without_spaces(wanted.lower())
+    if found.is_empty() && !tight.is_empty() { found = places.filter { index => without_spaces(names[index].lower()).contains(tight) } }
+    found
+}
+
+/// An expression as a person reads it in a caption, and a name as it is.
+priv fn as_read(wanted: str) -> str {
+    let text = wanted.replace("(?i)", "")
+    for sign in [".*?", ".*", ".+", r"\d+", r"\d*", r"\w+", r"\w*", r"\d", r"\w"] { text = text.replace(sign, "…") }
+    for sign in [r"\s+", r"\s*", r"\s", r"\b"] { text = text.replace(sign, if sign == r"\b" { "" } else { " " }) }
+    if text.contains("|") { text = text.replace("(", "").replace(")", "").replace("|", " / ") }
+    if text.starts_with("^") { text = text[1..text.len()].clone() }
+    if text.ends_with("$$") { text = text[0..text.len() - 1].clone() }
+    text.replace("\\", "").trim().clone()
+}
+
+/// What a caption says of one act. The line of a caption has the last few, so each is short by itself, and of a way through
+/// menus only its end shows.
+priv fn as_caption(text: str) -> str {
+    let names = text.trim().split(" › ")
+    ends_whole(names[names.len() - 1], 24)
+}
+
+/// A text of at most so many letters, which ends with a whole word when it has any.
+priv fn ends_whole(text: str, most: u64) -> str {
+    if characters(text).len() <= most { return text.clone() }
+    let start = characters(brief_name(text, most))
+    start.truncate(most)
+    "${std.text.join(start, "").trim()}…"
+}
+
+test "a caption is short, and ends with whole words" {
+    assert as_caption("Revenue") == "Revenue"
+    assert as_caption("The sum of the first quarter is higher") == "The sum of the first…"
+    assert characters(as_caption("https://example.org/a/long/address/without/space")).len() == 25
+    assert as_caption("Format › Columns › Width...") == "Width..."
+}
+
+test "a caption shows an expression as plain text" {
+    assert as_read("^export.*pdf$$") == "export…pdf"
+    assert as_read("(Save|Salvar)") == "Save / Salvar"
+    assert as_read(r"Total \(R\$\)") == "Total (R$$)"
+    assert as_read("Open...") == "Open..."
+    assert as_read("C++") == "C++"
+}
+
+/// Whether a name can mean more than its letters.
+priv fn has_signs(name: str) -> bool { characters(name).any { character => r"\.*+?[](){}|^$$".contains(character) } }
+
+test "a name is an expression, and one that is there as it was written wins" {
+    let names: Vec<str> = ["Open...", "Open Remote...", "Export...", "Export as PDF...", "Next >", "C++", "Price ($$)", "Exportar"]
+    assert fitting(names, "Open...") == [0]
+    assert fitting(names, "open") == [0, 1]
+    assert fitting(names, "^export.*pdf") == [3]
+    assert fitting(names, "Remote|PDF") == [1, 3]
+    assert fitting(names, "Next >") == [4]
+    assert fitting(names, "c++") == [5]
+    assert fitting(names, "Price ($$)") == [6]
+    assert fitting(names, "($$)") == [6]
+    assert fitting(names, "Import").is_empty()
+    assert fitting(["EditMode"], "Edit Mode") == [0]
+}

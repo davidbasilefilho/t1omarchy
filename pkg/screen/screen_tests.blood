@@ -1,5 +1,15 @@
 namespace screen
 
+test "a long text that scrolled is there when its end is" {
+    let lines: Vec<str> = ["Day1", "Day2", "Day3", "Day4", "Total"]
+    assert has_end("A3Day3A4Day4A5Total", lines)
+    assert !has_end("A3Day3A5Total", lines)
+    assert !has_end("A2Day2A3Day3A4Day4", lines)
+    assert !has_end("A5Total", lines)
+    // A name may be a part of another one.
+    assert has_end("Day9Day10Day11Total", ["Day1", "Day2", "Day9", "Day10", "Day11", "Total"])
+}
+
 test "text becomes the keys of a US keyboard, unless a letter is not on it" {
     assert strokes("aZ 1!\n") == .Some(":a;SHIFT:z;:space;:1;SHIFT:1;:Return;")
     assert strokes("ação") == .None
@@ -81,7 +91,11 @@ notes[3]: "pressed button 'Go' [focused] via action:press","2 new or changed, 1 
 
 test "each control of a press has its own options" {
     assert steps_of(["City", "--text", "--role", "Go", "--role", "button", "--enter"]) == [["City", "--text", "--role"], ["Go", "--role", "button", "--enter"]]
-    assert steps_of(["--no-changes", "Go"]) == [["--no-changes", "Go"]]
+    assert steps_of(["--off", "Number", "--on", "Percentage", "OK"]) == [["Number", "--off"], ["Percentage", "--on"], ["OK"]]
+    assert steps_of(["Number", "--off", "Percentage", "--on", "OK"]) == [["Number", "--off"], ["Percentage", "--on"], ["OK"]]
+    assert steps_of(["--no-changes", "Go"]) == [["Go", "--no-changes"]]
+    assert steps_of(["--role", "button", "Go", "Home"]) == [["Go", "--role", "button"], ["Home"]]
+    assert steps_of(["--text", "a.ods", "Save"]) == [["--text", "a.ods"], ["Save"]]
 }
 
 test "a press takes the one control that it can mean, and asks when there are two" {
@@ -113,4 +127,19 @@ test "an answer leaves out the rest of a long list, but not what comes after it"
 test "a long name is cut after a word, so that a part of it still finds the control" {
     assert brief_name("Enter the column width that you want", 20) == "Enter the column"
     assert brief_name("Brush\nShortcut: B", 60) == "Brush"
+}
+
+priv fn row(left: u64, width: u64, text: str) -> str { "5\t1\t1\t1\t1\t1\t$left\t20\t$width\t20\t90\t$text" }
+
+test "words that stand close together on a picture are one button, and a gap parts two" {
+    let words = read_words(std.text.join(["level\tpage_num", row(40, 60, "Recover"), row(108, 40, "Last"), row(200, 50, "Edit"), row(300, 10, "|")], "\n"))
+    assert words == [Words { text: "Recover Last", x: 47, y: 15 }, Words { text: "Edit", x: 112, y: 15 }]
+    assert the_one(words, "edit")?.x == 112
+    assert the_one(words, "last")?.x == 47
+}
+
+test "a name is found when its accents were read as other letters, and never one that only looks alike" {
+    let words: Vec<Words> = [Words { text: "Configuragdes", x: 1, y: 1 }, Words { text: "Export", x: 2, y: 2 }]
+    assert the_one(words, "Configurações")?.x == 1
+    assert (try { the_one(words, "Import")? }.ok()).is_none()
 }

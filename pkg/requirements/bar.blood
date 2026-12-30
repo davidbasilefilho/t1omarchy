@@ -131,9 +131,21 @@ BarWidget {
     onLoadFailed: root.act = ({})
   }
 
+  // The desktop says at once when the person goes elsewhere, and the screen of the agents only when it is not busy.
+  property bool isUp: true
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (event.name === "activespecial" && root.monitor && event.data.endsWith("," + root.monitor.name))
+        root.isUp = event.data.startsWith("special:t1omarchy,")
+      else if (event.name === "workspace") acts.forget()
+    }
+  }
+
   Acts {
+    id: acts
     screen: root.QsWindow.window ? root.QsWindow.window.screen : null
-    visible: root.insideHere
+    visible: root.insideHere && root.isUp
     act: root.act
     works: root.works
   }
@@ -238,8 +250,17 @@ PanelWindow {
   color: "transparent"
   mask: Region {}
 
+  // What it did last was on a workspace that the person left.
+  property bool forgot: false
+  function forget() {
+    forgot = true
+    pointer.reset()
+    note.reset()
+  }
+
   onActChanged: {
     if (!act.kind) return
+    forgot = false
     recent.restart()
     for (const other of [press, dragging, nod, beat]) other.stop()
     if (act.at) {
@@ -249,8 +270,8 @@ PanelWindow {
       } else if (act.kind === "drag") dragging.start()
       else if (act.kind === "scroll") nod.start()
       else press.start()
-    } else if (pointer.isThere && !still) beat.start()
-    if (act.text) note.show(act.text, act.kind === "key")
+    } else if (pointer.isThere && !still && act.kind !== "look") beat.start()
+    if (act.text) note.show(act)
     else note.leave()
   }
   onWorksChanged: if (!works) {
@@ -330,7 +351,7 @@ PanelWindow {
 
   // The window where it works.
   Rectangle {
-    visible: root.target !== undefined
+    visible: root.target !== undefined && !root.forgot
     // It lies on the border that Hyprland draws around the window.
     x: visible ? root.target[0] * root.width - root.line : 0
     y: visible ? root.target[1] * root.height - root.line : 0
@@ -510,13 +531,24 @@ PanelWindow {
   // small run-up and falls.
   Rectangle {
     id: note
-    property string said: ""
+    // The last things that the agent did, in one line with the newest at the end. Several may come before anybody has
+    // read one, and each is short, so that a long text hides none of the others.
+    property var said: []
+    property var seen: ({})
     property real drop: 0
     // Over 1 it is wide and low, under 1 narrow and tall.
     property real squash: 1
 
-    function show(text, isKey) {
-      said = isKey ? text.replace(/(^|[+ ])([a-z])/g, (all, before, letter) => before + letter.toUpperCase()) : text
+    function words(line) {
+      return line.kind === "key" ? line.text.replace(/(^|[+ ])([a-z])/g, (all, before, letter) => before + letter.toUpperCase()) : line.text
+    }
+
+    // An older screen of the agents tells only the last one.
+    function show(act) {
+      const now = Date.now(), was = seen, lines = act.recent || [act], isKey = act.kind === "key"
+      seen = {}
+      for (const line of lines) seen[line.step] = was[line.step] || now
+      said = lines.filter((line, place) => place === lines.length - 1 || now - seen[line.step] < quiets.interval).map(words)
       for (const other of [leaves, comes, pressed]) other.stop()
       quiets.restart()
       if (root.still) opacity = 1
@@ -536,6 +568,7 @@ PanelWindow {
     function reset() {
       for (const other of [leaves, comes, pressed]) other.stop()
       quiets.stop()
+      said = []
       opacity = drop = 0
       squash = 1
     }
@@ -567,13 +600,12 @@ PanelWindow {
     opacity: 0
     transform: Scale { origin.x: note.width / 2; origin.y: note.height; xScale: note.squash; yScale: 1 / note.squash }
     Behavior on width { enabled: note.visible && !root.still; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+    Behavior on height { enabled: note.visible && !root.still; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
     Text {
       id: caption
       anchors.centerIn: parent
-      width: Math.min(implicitWidth, root.width * 0.7)
-      elide: Text.ElideRight
-      text: note.said
+      text: note.said.join(" › ")
       textFormat: Text.PlainText
       color: Commons.Color.foreground
       font { family: Style.fontFamily; pixelSize: Style.space(15) }

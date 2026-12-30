@@ -2,9 +2,11 @@
 
 [docs/proposal.md](docs/proposal.md) explains the project, the decisions behind it, and the order of work.
 
-Everything is in Blood, a young language that changes each release. `mise.toml` pins the version; read the `blood` skill in `.agents/skills` for `.blood` files, and run `mise run skill` after upgrades. Write Blood, not translated TypeScript (`blood guide style` and `blood guide naming` cover what the linter misses).
+Everything is in Blood, a young language that changes each release. Always work on the newest release: when `gh release list -R anomalyco/blood -L 1` is newer than the one in `mise.toml`, upgrade first, migrate by `blood guide upgrading`, use what is new where it makes the code simpler or faster, and run `mise run skill`. Read the `blood` skill in `.agents/skills` for `.blood` files. Write Blood, not translated TypeScript (`blood guide style` and `blood guide naming` cover what the linter misses).
 
 A change serves someone: UX is the person who uses the machine, AX the agent that uses it, and DX is HDX and ADX together, the human and the agent who develop the project. Say so when it helps one and costs another.
+
+Solve a problem at its root inside t1omarchy, in a way that serves every user and every program an agent may use, in any language and toolkit. A shortcut for some programs comes only in addition to the root, and only when it is general too.
 
 `pkg/requirements` lists each mode's promises with a read-only check. t1omarchy layers on stock Omarchy: prefer Omarchy's commands (`omarchy commands`), never edit files its packages own, and keep MIT notices on parts from t3os. No disk password or key enters the repository, logs, or command output.
 
