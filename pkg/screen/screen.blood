@@ -390,6 +390,7 @@ pub fn Screen.text(screen: Screen, window: str) -> str needs { Machine } fails {
 
 /// Waits until the window has `wanted` in its title, in the name of a control or in what it says, as the results of a page.
 pub fn Screen.wait_for_text(screen: Screen, window: str, wanted: str, seconds: u64) needs { Machine } fails { Error } {
+    screen.show_act(window, "look", "wait $wanted", .None)
     let timer = std.time.Timer.start()
     while timer.elapsed_ms() < seconds * 1000 {
         let shown: Vec<str> = [screen.title_of_window(window)?]
@@ -510,6 +511,7 @@ priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Optio
             if !(screen.windows()?.any { other => other.id == window.id }) { continue }
             let shown = seen?
             if screen.is_picture(window.id, shown)? { before.push(window.id.clone()); continue }
+            screen.show_act(window.id, "open", "open ${command[0].split("/")[command[0].split("/").len() - 1]}", .None)
             return (window.clone(), shown)
         }
         if !new.is_empty() { nameless += 1 }
@@ -628,6 +630,8 @@ priv fn Screen.refuse_behind_dialog(screen: Screen, window: str) needs { Machine
 pub fn Screen.press_all_keys(screen: Screen, window: str, combos: Vec<str>) needs { Machine } fails { Error } {
     let shortcuts = [named_shortcut(combo)? for combo in combos]
     screen.refuse_behind_dialog(window)?
+    // A letter alone may be one of a password.
+    screen.show_act(window, "key", std.text.join([if combo.len() > 1 { combo.clone() } else { "…" } for combo in combos], "  "), .None)
     let last = ""
     let keys = ""
     let was_again = false
@@ -643,8 +647,6 @@ pub fn Screen.press_all_keys(screen: Screen, window: str, combos: Vec<str>) need
         last = shortcut.clone()
     }
     screen.press_keys(window, keys)?
-    // A letter alone may be one of a password.
-    screen.show_act(window, "key", std.text.join([if combo.len() > 1 { combo.clone() } else { "…" } for combo in combos], "  "), .None)
 }
 
 /// Shows a person who watches what an agent just did, and does nothing when nobody does. An act that cannot be shown is
@@ -751,13 +753,13 @@ priv const LONG_TEXT: u64 = 40
 /// as text, because a field for a password shows none.
 pub fn Screen.type_text(screen: Screen, window: str, text: str) -> Arrival needs { Machine } fails { Error } {
     let arrival = screen.write_text(window, text)?
-    let letters = characters(text)
-    let is_long = letters.len() > 60
-    if is_long { letters.truncate(60) }
-    let start = std.text.join(letters, "")
-    screen.show_act(window, "type", if arrival != .Whole { "…" } else if is_long { "$start…" } else { start }, .None)
+    // A long one was shown while it was written. One that the window does not show may be a password.
+    if !is_long_text(text) { screen.show_act(window, "type", if arrival != .Whole { "…" } else { text }, .None) }
     arrival
 }
+
+/// Whether a text is one that takes a while, and no password.
+priv fn is_long_text(text: str) -> bool { (text.trim().contains("\n") && text.len() > 60) || text.len() > 200 }
 
 priv fn Screen.write_text(screen: Screen, window: str, text: str) -> Arrival needs { Machine } fails { Error } {
     let target = screen.target(window, true)?
@@ -770,7 +772,12 @@ priv fn Screen.write_text(screen: Screen, window: str, text: str) -> Arrival nee
     for piece in pieces(text) {
         // To have read the piece before is not enough: LibreOffice then still took what is the same again for one key.
         screen.wait_until_read(window)?
-        screen.settle(window)?
+        screen.wait_until_done([.Some(window.clone()), .Some("types")])?
+        if is_long_text(text) && piece.trim().len() > 3 {
+            let start = characters(piece.trim())
+            start.truncate(60)
+            screen.show_act(window, "type", "${std.text.join(start, "")}…", .None)
+        }
         // The person's keyboard may be of any country, and the one of the screen is a US keyboard.
         if !target.is_on_desktop && strokes(piece) is .Some(keys) { screen.press_keys(window, keys)? } else { screen.write_letters(target, piece)? }
     }
@@ -779,7 +786,10 @@ priv fn Screen.write_text(screen: Screen, window: str, text: str) -> Arrival nee
     let last = earlier.clone()
     let timer = std.time.Timer.start()
     // To read a big window while its program still writes takes both of them longer.
-    if !target.is_on_desktop { screen.settle(window)? }
+    if !target.is_on_desktop {
+        screen.wait_until_read(window)?
+        screen.wait_until_done([.Some(window.clone()), .Some("types")])?
+    }
     let still = std.time.Timer.start()
     // A program that has read the keys and shows nothing new, as a calculator, will not show the text. A slow one is behind
     // for longer after more of it.
@@ -800,11 +810,18 @@ priv fn Screen.write_text(screen: Screen, window: str, text: str) -> Arrival nee
     .Lacking
 }
 
-/// Whether a window shows the last lines of a text, and of those before them none out of its turn.
+/// Whether a window shows the last lines of a text, one after the other, and above them none of the text. So a line that
+/// got lost between two others is found.
 priv fn has_end(shown: str, lines: Vec<str>) -> bool {
-    let first = lines.find_index { line => shown.contains(line) } ?? lines.len()
-    let end = lines[first..]
-    end.len() >= 3 && end.all { line => shown.contains(line) }
+    let above = shown.clone()
+    let left = lines.len()
+    while left > 0 {
+        let place = above.rfind(lines[left - 1]) catch { NotFound => break }
+        above = above[0..place].clone()
+        left -= 1
+    }
+    // A number of a cell may be in its name too.
+    lines.len() - left >= 3 && !(lines[0..left].any { line => line.len() > 2 && above.contains(line) })
 }
 
 priv fn times(text: str, part: str) -> u64 { text.split(part).len() - 1 }
@@ -869,7 +886,8 @@ pub fn Screen.move_window(screen: Screen, window: str, workspace: str) needs { D
 }
 
 /// Asks a window to close, and gives whether it did. A program with unsaved work may ask back instead.
-pub fn Screen.close(screen: Screen, window: str) -> bool needs { Desktop } fails { Error } {
+pub fn Screen.close(screen: Screen, window: str) -> bool needs { Machine } fails { Error } {
+    screen.show_act(window, "close", "close", .None)
     // What runs in a terminal gets the last keys a moment after the terminal read them.
     std.time.sleep(std.time.millis(50))
     while ask(screen, "close", [.Some(window.clone())])? == "wait" { std.time.sleep(std.time.millis(5)) }
@@ -903,6 +921,7 @@ priv fn Verb.name(verb: Verb) -> str {
 
 /// Works a window of the agent by names or with the pointer, and gives what Omarchy's command printed as TOON.
 pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
+    if verb == .Screenshot || verb == .Controls || verb == .Read { screen.show_act(window, "look", verb.name(), .None) }
     // What the command before asked for may still be on its way, and a picture or a list would show it half done.
     if verb == .Screenshot || verb == .Controls || verb == .Read { screen.settle_to_look(.Some(window.clone()))? }
     let before = if verb == .Press { screen.windows()? } else { [] }
@@ -1491,7 +1510,8 @@ priv fn Screen.use_pointer(screen: Screen, window: str, verb: Verb, options: Vec
     }
     screen.give_turn()?
     let _ = finished(answer?, screen.target(window, false)?)?
-    screen.show_act(window, verb.name(), "", if verb == .Drag { .Some("${words[0]} ${words[1]} 0 0") } else { .None })
+    let named = std.text.join([option.clone() for option in options if !option.is_empty() && !option.starts_with("-") && (try { std.num.parse_f64(option)? }.ok()).is_none()], " › ")
+    screen.show_act(window, verb.name(), "${verb.name()} $named".trim(), if verb == .Drag { .Some("${words[0]} ${words[1]} 0 0") } else { .None })
     screen.settle(window)?
     "Done, and the program has finished with it. `t1omarchy screen use ${called(window)} screenshot` shows what it did.\n"
 }

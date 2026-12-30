@@ -300,6 +300,7 @@ cat "$acts"
 jq -e '.kind == "type" and .text == "…" and .window[2] > 0.1 and .screen[2] > 0.5' "$acts"
 screen key "$quiet" ctrl+l
 jq -e '.kind == "key" and .text == "ctrl+l"' "$acts"
+jq -e '[.recent[-2:][].text] == ["…", "ctrl+l"]' "$acts"
 if screen use "$browser" controls >/dev/null 2>&1; then
   screen use "$browser" click 200 300 >/dev/null
   jq -e '.kind == "click" and .at[0] > .window[0]' "$acts"

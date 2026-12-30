@@ -471,6 +471,8 @@ end
 -- `host` is the part of the monitor that the screen covers.
 local ACTS = os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy-acts.json"
 local host, steps, pointed = {}, 0, nil
+-- The last things that it did, because several may come faster than anybody reads one: { step, kind, text }.
+local SAID, recent = 3, {}
 
 local function write_act(parts)
   steps = steps + 1
@@ -483,6 +485,17 @@ end
 
 local function json(text)
   return '"' .. text:gsub('[%c"\\]', function(letter) return ("\\u%04x"):format(letter:byte()) end) .. '"'
+end
+
+-- What it writes is one line that goes on, and not one for each piece.
+local function remember(kind, text)
+  if text == "" then return "" end
+  local last = recent[#recent]
+  if kind == "type" and last and last[2] == "type" then last[3] = text else recent[#recent + 1] = { steps + 1, kind, text } end
+  if #recent > SAID then table.remove(recent, 1) end
+  local lines = {}
+  for _, line in ipairs(recent) do lines[#lines + 1] = ('{"step":%d,"kind":%s,"text":%s}'):format(line[1], json(line[2]), json(line[3])) end
+  return ',"recent":[' .. table.concat(lines, ",") .. "]"
 end
 
 local function look()
@@ -517,7 +530,7 @@ local function look()
   local sides = {}
   for side in (place or ""):gmatch("%S+") do sides[#sides + 1] = tonumber(side) end
   host = { x = sides[1], y = sides[2], width = sides[3], height = sides[4] }
-  if inside and not was_inside then write_act() elseif was_inside and not inside then os.remove(ACTS) end
+  if inside and not was_inside then recent = {} write_act() elseif was_inside and not inside then os.remove(ACTS) end
   up = inside
   if inside then
     show(number)
@@ -638,7 +651,7 @@ function screen.did(agent, id, kind, text, x, y, width, height)
   if kind == "drag" and pointed then at = at .. (',"to":[%.5f,%.5f]'):format(part(pointed.x, pointed.y)) end
   local left, top = part(window.at.x, window.at.y)
   local right, bottom = part(window.at.x + window.size.x, window.at.y + window.size.y)
-  write_act((',"kind":%s,"text":%s,"window":[%.5f,%.5f,%.5f,%.5f]%s'):format(json(kind), json(text), left, top, right - left, bottom - top, at))
+  write_act((',"kind":%s,"text":%s,"window":[%.5f,%.5f,%.5f,%.5f]%s%s'):format(json(kind), json(text), left, top, right - left, bottom - top, at, remember(kind, text)))
   answer("")
 end
 
@@ -981,15 +994,23 @@ local function rests(pid) return doing(pid) == "rests" end
 local STEP, MOST, STUCK, NAPS = 10, 400, 3000, 30 -- milliseconds, milliseconds, milliseconds, times
 -- How long one may do what it was asked to that did not go on without rest the last time.
 local DOES, restless = 1500, {} -- milliseconds
-local function once_read(pid, least, code, most, rests)
-  local waited, rested, napped = least, 0, 0
+-- One that works most of the time while it gets a text is behind with it, as LibreOffice with a sheet, and what comes too
+-- early is lost. So it gets longer. A video works for a part of each picture only.
+local BEHIND, BUSY, hopeless = 10000, 0.6, {} -- milliseconds, a part of the time
+local function once_read(pid, least, code, most, rests, is_text)
+  local waited, rested, napped, looked, worked = least, 0, 0, 0, 0
   local function look()
     local now = doing(pid)
     napped = rests and now == "stuck" and state_of(pid) == "naps" and napped + 1 or 0
     if napped == NAPS then naps[pid] = true end
     rested = now == "rests" and rested + 1 or 0
     local done = rested == (rests or 2)
-    if done or waited >= (now == "stuck" and STUCK or most or MOST) then return code(done) end
+    looked, worked = looked + 1, worked + (now == "works" and 1 or 0)
+    local is_behind = is_text and not hopeless[pid] and worked >= looked * BUSY
+    if done or waited >= (is_behind and BEHIND or now == "stuck" and STUCK or most or MOST) then
+      if is_text then hopeless[pid] = not done and is_behind or nil end
+      return code(done)
+    end
     waited = waited + STEP
     after(STEP, look)
   end
@@ -1211,8 +1232,9 @@ end
 local function uptime() return tonumber(read_process(".", "uptime"):match("^%S+")) or 0 end
 
 -- Waits from now on until the program of a window has done what it was asked to. Without a window it is the one where
--- the agent did something last. Gives the window.
-function screen.settle(agent, id, looks)
+-- the agent did something last. Gives the window. `why` is "looks" for who looks at the window now, and "types" before each
+-- piece of a text and after the last one.
+function screen.settle(agent, id, why)
   id = id or acted[agent]
   if not id then answer("") end
   acted[agent] = id
@@ -1220,6 +1242,7 @@ function screen.settle(agent, id, looks)
   local pid, mine = (window.guest or window).pid, {}
   settling[id] = mine
   local began = uptime()
+  local looks = why == "looks"
   -- Who thought about the last answer before looking has waited already.
   local since = looks and given[pid] and began - given[pid]
   local times = not looks and RESTS or since and math.max(since > 1 and 2 or RESTS, LOOKS - math.floor(since * 1000 / STEP)) or LOOKS
@@ -1231,7 +1254,7 @@ function screen.settle(agent, id, looks)
     local now = uptime()
     given[pid] = given[pid] or now
     note_wait(agent, began, now)
-  end, not restless[pid] and not window.guest and DOES or since and times * STEP + HOLDS or nil, times)
+  end, not restless[pid] and not window.guest and DOES or since and times * STEP + HOLDS or nil, times, why == "types" and not window.guest)
   answer(id)
 end
 

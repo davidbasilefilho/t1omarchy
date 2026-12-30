@@ -270,8 +270,8 @@ PanelWindow {
       } else if (act.kind === "drag") dragging.start()
       else if (act.kind === "scroll") nod.start()
       else press.start()
-    } else if (pointer.isThere && !still) beat.start()
-    if (act.text) note.show(act.text, act.kind === "key")
+    } else if (pointer.isThere && !still && act.kind !== "look") beat.start()
+    if (act.text) note.show(act)
     else note.leave()
   }
   onWorksChanged: if (!works) {
@@ -531,13 +531,23 @@ PanelWindow {
   // small run-up and falls.
   Rectangle {
     id: note
-    property string said: ""
+    // The last things that the agent did, the newest at the end. Several may come before anybody has read one.
+    property var said: []
+    property var seen: ({})
     property real drop: 0
     // Over 1 it is wide and low, under 1 narrow and tall.
     property real squash: 1
 
-    function show(text, isKey) {
-      said = isKey ? text.replace(/(^|[+ ])([a-z])/g, (all, before, letter) => before + letter.toUpperCase()) : text
+    function words(line) {
+      return line.kind === "key" ? line.text.replace(/(^|[+ ])([a-z])/g, (all, before, letter) => before + letter.toUpperCase()) : line.text
+    }
+
+    // An older screen of the agents tells only the last one.
+    function show(act) {
+      const now = Date.now(), was = seen, lines = act.recent || [act], isKey = act.kind === "key"
+      seen = {}
+      for (const line of lines) seen[line.step] = was[line.step] || now
+      said = lines.filter((line, place) => place === lines.length - 1 || now - seen[line.step] < quiets.interval).map(words)
       for (const other of [leaves, comes, pressed]) other.stop()
       quiets.restart()
       if (root.still) opacity = 1
@@ -557,6 +567,7 @@ PanelWindow {
     function reset() {
       for (const other of [leaves, comes, pressed]) other.stop()
       quiets.stop()
+      said = []
       opacity = drop = 0
       squash = 1
     }
@@ -588,16 +599,29 @@ PanelWindow {
     opacity: 0
     transform: Scale { origin.x: note.width / 2; origin.y: note.height; xScale: note.squash; yScale: 1 / note.squash }
     Behavior on width { enabled: note.visible && !root.still; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+    Behavior on height { enabled: note.visible && !root.still; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
-    Text {
+    Column {
       id: caption
       anchors.centerIn: parent
-      width: Math.min(implicitWidth, root.width * 0.7)
-      elide: Text.ElideRight
-      text: note.said
-      textFormat: Text.PlainText
-      color: Commons.Color.foreground
-      font { family: Style.fontFamily; pixelSize: Style.space(15) }
+      spacing: Style.space(4)
+
+      Repeater {
+        model: note.said
+
+        Text {
+          required property string modelData
+          required property int index
+          width: Math.min(implicitWidth, root.width * 0.7)
+          elide: Text.ElideRight
+          text: modelData
+          textFormat: Text.PlainText
+          color: Commons.Color.foreground
+          // What came before the last one is dimmed.
+          opacity: index === note.said.length - 1 ? 1 : 0.55
+          font { family: Style.fontFamily; pixelSize: Style.space(15) }
+        }
+      }
     }
 
     SequentialAnimation {

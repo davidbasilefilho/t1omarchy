@@ -6,6 +6,8 @@ test "a long text that scrolled is there when its end is" {
     assert !has_end("A3Day3A5Total", lines)
     assert !has_end("A2Day2A3Day3A4Day4", lines)
     assert !has_end("A5Total", lines)
+    // A name may be a part of another one.
+    assert has_end("Day9Day10Day11Total", ["Day1", "Day2", "Day9", "Day10", "Day11", "Total"])
 }
 
 test "text becomes the keys of a US keyboard, unless a letter is not on it" {
