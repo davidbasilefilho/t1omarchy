@@ -261,7 +261,26 @@ if screen use "$browser" controls >/dev/null 2>&1; then
 fi
 sleep 0.5
 [[ $(<~/agent/watched.txt) == "$typed" && $(<~/agent/hidden.txt) == 12345678 ]] || { cat ~/agent/watched.txt ~/agent/hidden.txt; exit 1; }
+# The bar draws what the agent does from a file that is there only while the person watches. It has no text that a window
+# keeps to itself, as a password.
+acts=$XDG_RUNTIME_DIR/t1omarchy-acts.json
+quiet=$(screen open --workspace "$elsewhere" foot sh -c "stty -echo; exec cat >/dev/null" | ~/agent/the)
+screen show "$elsewhere"
+screen type "$quiet" "hunter22" >/dev/null 2>&1 || true
+cat "$acts"
+jq -e '.kind == "type" and .text == "…" and .window[2] > 0.1' "$acts"
+screen key "$quiet" ctrl+l
+jq -e '.kind == "key" and .text == "ctrl+l"' "$acts"
+if screen use "$browser" controls >/dev/null 2>&1; then
+  screen use "$browser" click 200 300 >/dev/null
+  jq -e '.kind == "point" and .at[0] > .window[0]' "$acts"
+  screen use "$browser" press Field --text "short" --no-changes
+  cat "$acts"
+  jq -e '.kind == "press" and .text == "Field" and .at[1] > .window[1]' "$acts"
+fi
 screen hide
+[[ ! -e $acts ]]
+screen close "$quiet"
 screen close "$browser" >/dev/null
 END
 vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or could not help it"
@@ -410,6 +429,9 @@ wtype -M alt -k n -m alt
 [[ $(bar .shown) == $((n + 1)) ]]
 # Windows are laid out as on the desktop of the person.
 [[ $(hyprctl --instance "$(bar .screen)" -j getoption general:layout | jq -r .str) == scrolling ]]
+# What the agent does is drawn over the screen.
+for _ in {1..20}; do hyprctl -j layers | grep t1omarchy-acts && break; sleep 0.1; done
+hyprctl -j layers | grep t1omarchy-acts
 # A picture of the screen leaves the person where they are, also with a window of theirs under it.
 if screen claim "$home" >/dev/null 2>&1; then
   under_me=$(screen open --workspace "$home" foot | ~/agent/the)
