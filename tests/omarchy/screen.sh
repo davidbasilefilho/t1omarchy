@@ -173,6 +173,12 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   fi
   screen type "$sheet" $'one\t\t\ttwo\n'
   screen use "$sheet" read | grep 'A1: one | D1: two'
+  # Also after a text that keeps it busy, and with letters that the keyboard does not have.
+  screen key "$sheet" ctrl+Home
+  screen type "$sheet" "$(for n in {1..20}; do printf 'Diária %s\t2\t780\t=B%s*C%s\n' "$n" "$n" "$n"; done; printf 'Total\t\t\t=SUM(D1:D20)')"$'\n'
+  screen use "$sheet" read | grep 'A21: Total | D21: 31200'
+  screen key "$sheet" ctrl+a Delete ctrl+Home
+  screen type "$sheet" $'one\t\t\ttwo\n'
   # It lists each menu twice, and a way through one is a single command.
   screen use "$sheet" press Format Columns "Width..." >~/agent/dialog
   for _ in {1..20}; do screen windows | grep -q 'soffice,Column Width' && break; sleep 0.3; done
@@ -359,13 +365,15 @@ screen hide
 bar() { jq -r "$1" "$XDG_RUNTIME_DIR/t1omarchy-bar.json"; }
 screen show
 at=$(bar .shown)
-next=$(screen open --workspace $((at + 1)) foot | ~/agent/the)
+other=$((at % 10 + 1))
+screen claim "$other"
+next=$(screen open --workspace "$other" foot | ~/agent/the)
 screen show "$at"
 [[ $(where) == special:t1omarchy ]]
-screen close "$window"
+hyprctl dispatch 'hl.dsp.window.close({ window = "title:^Form" })'
 sleep 1.5
 bar .
-[[ -z $(where) && $(bar .inside) == true && $(bar .shown) == $((at + 1)) ]]
+[[ -z $(where) && $(bar .inside) == true && $(bar .shown) == "$other" ]]
 [[ $(hyprctl -j monitors | jq -r '.[0].specialWorkspace.name') == special:t1omarchy ]]
 screen close "$next"
 sleep 1

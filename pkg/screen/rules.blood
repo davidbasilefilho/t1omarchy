@@ -979,6 +979,8 @@ local function rests(pid) return doing(pid) == "rests" end
 -- busy disk holds up gets longer, because it reads its keys only after that. Who asks for more than two times waits
 -- for no keys, and for them a program that naps this long rests that way.
 local STEP, MOST, STUCK, NAPS = 10, 400, 3000, 30 -- milliseconds, milliseconds, milliseconds, times
+-- How long one may do what it was asked to that did not go on without rest the last time.
+local DOES, restless = 1500, {} -- milliseconds
 local function once_read(pid, least, code, most, rests)
   local waited, rested, napped = least, 0, 0
   local function look()
@@ -1006,7 +1008,7 @@ local turn
 -- When a program was given its time after the last thing that an agent did there, in seconds since the computer started.
 local given = {}
 local others -- the binding that holds back every keyboard but the person's
-local unread = {} -- how often keys went to a window that has not read them yet
+local unread = {} -- the last keys that went to a window that has not read them yet
 
 local function person_types() return inside and mode == "use" and os.time() - touched < PERSON_USES end
 
@@ -1116,14 +1118,17 @@ end
 
 -- Keys are on their way to a window, and its turn ends when it has read them.
 local function sent_keys(id, pid)
-  local mine, count = turn and turn.id == id and turn, (unread[id] or 0) + 1
+  -- A number would come again, and then an older wait that ends late would count for these keys.
+  local mine, keys = turn and turn.id == id and turn, {}
   given[pid] = nil
-  unread[id] = count
-  once_read(pid, HOLDS, function()
-    if unread[id] ~= count then return end -- more came meanwhile
+  unread[id] = keys
+  -- LibreOffice takes a second for a sheet of text, and what comes before it is done may count as one key.
+  once_read(pid, HOLDS, function(rests_now)
+    if unread[id] ~= keys then return end -- more came meanwhile
+    restless[pid] = not rests_now or nil
     unread[id] = nil
     if mine and turn == mine then end_turn() end
-  end)
+  end, restless[pid] and MOST or STUCK)
 end
 
 -- Answers "wait" until the keys for a window can go to it.
@@ -1190,8 +1195,8 @@ end
 -- It also rests for a moment between two steps, for 25 milliseconds in LibreOffice before a dialog.
 -- What comes from another program, as the dialog that saves a file, takes 150. That is long after each press, so only
 -- who looks waits for it.
-local DOES, RESTS, LOOKS = 1500, 5, 15 -- milliseconds, times, times
-local restless, settling, acted = {}, {}, {}
+local RESTS, LOOKS = 5, 15 -- times
+local settling, acted = {}, {}
 
 -- The record that `t1omarchy screen usage` reads, while the person wants it.
 local USAGE = (os.getenv("XDG_STATE_HOME") or os.getenv("HOME") .. "/.local/state") .. "/t1omarchy/usage"

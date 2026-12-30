@@ -640,8 +640,8 @@ priv fn Screen.show_press(screen: Screen, window: str, target: Target, options: 
     screen.show_act(window, "press", if shown is .Some((name, _)) { name.clone() } else { control.clone() }, if shown is .Some((_, place)) { .Some(place.clone()) } else { .None })
 }
 
-/// Waits until the program of a window has read its keys and done what they ask, for less than half a second,
-/// or three seconds when the disk holds it up.
+/// Waits until the program of a window has read its keys and done what they ask, for up to three
+/// seconds, or less than half of one when it never rests.
 pub fn Screen.wait_until_read(screen: Screen, window: str) needs { Desktop } fails { Error } {
     while screen.is_reading(window)? { std.time.sleep(std.time.millis(2)) }
 }
@@ -738,10 +738,10 @@ priv fn Screen.write_text(screen: Screen, window: str, text: str) -> Arrival nee
     // A long text is hardly there already, and to look for it first takes a big window as long as to write it.
     let is_long = without_spaces(text).len() > LONG_TEXT
     let before: Option<str> = if lines.is_empty() { .None } else if is_long && !target.is_silent { .Some("") } else { screen.text_of(window, target)? }
-    screen.settle(window)?
     for piece in pieces(text) {
-        // It only has to have read the piece before, and to be done with it takes much longer.
+        // To have read the piece before is not enough: LibreOffice then still took what is the same again for one key.
         screen.wait_until_read(window)?
+        screen.settle(window)?
         // The person's keyboard may be of any country, and the one of the screen is a US keyboard.
         if !target.is_on_desktop && strokes(piece) is .Some(keys) { screen.press_keys(window, keys)? } else { screen.write_letters(target, piece)? }
     }
