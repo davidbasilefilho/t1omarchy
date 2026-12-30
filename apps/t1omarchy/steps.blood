@@ -121,9 +121,9 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
     match verb {
         "end" | "stopped" => return say_place(running, place, verb == "stopped")?,
         "new" => {
-            let seconds: u64 = 10
+            let seconds: Option<u64> = .None
             let title = ""
-            for option in options { if (try { std.num.parse_u64(option)? }.ok()) is .Some(most) { seconds = most } else { title = option.clone() } }
+            for option in options { if (try { std.num.parse_u64(option)? }.ok()) is .Some(most) { seconds = .Some(most) } else { title = option.clone() } }
             let window = running.wait_for_new(place.known, place.windows, title, seconds)?
             let _ = running.first_look(window.id, .None)?
             // A step may open two windows, and a person has the last one in front and the other one after it.
@@ -239,6 +239,13 @@ priv fn moves_soon(running: screen.Screen, place: Place) -> bool needs { screen.
     false
 }
 
+/// What an agent that closed a window needs to know when it is still there.
+priv fn why_open(running: screen.Screen, window: str) -> str needs { screen.Machine } fails { screen.Error } {
+    let asks = running.dialogs_after(window)?
+    if (running.windows()?.find { other => asks.contains(other.id) }) is .Some(dialog) { return "${screen.called(window)} is still open. \"${dialog.title}\", ${name_of(dialog)}, has to be answered first." }
+    "The window is still open, and no other window asks anything. Most often only a view in it closed, as a print preview, and closing it again closes the rest. A picture shows it."
+}
+
 /// The dialog that came after `window` and into which no step went yet.
 priv fn in_front(running: screen.Screen, window: str, used: Vec<str>) -> Option<str> needs { screen.Machine } fails { screen.Error } {
     let later = running.dialogs_after(window)?.filter { id => !used.contains(id) }
@@ -254,7 +261,7 @@ priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>, 
             }
         },
         "key" => running.press_all_keys(window, options)?,
-        "close" => if !running.close(window)? { fail .Failed("The window is still open. It may ask something, as about unsaved work, or only a view in it closed, as a print preview.") },
+        "close" => if !running.close(window)? { fail .Failed(why_open(running, window)?) },
         "press" | "click" | "drag" | "scroll" => {
             let words = options.clone()
             if verb == "press" { words.push("--no-changes") }
@@ -305,7 +312,8 @@ priv fn say_place(running: screen.Screen, place: Place, is_stopped: bool) needs 
         // Behind a question it takes no step, and the question tells what goes on.
         if window.id != main && !running.dialogs_after(window.id)?.is_empty() { continue }
         let seen = running.look_into(window.id)?
-        if is_news && !main.is_empty() { running.learn(window.id, main, place.way)? }
+        // One that a step went into already is known by what opened it, and not by that step.
+        if is_news && !main.is_empty() && !place.windows.contains(window.id) { running.learn(window.id, main, place.way)? }
         if is_news || seen.lines().len() < LONG { std.sys.Stdio.write_out(seen)? }
     }
 }

@@ -175,9 +175,12 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   screen use "$sheet" read | grep 'A1: one | D1: two'
   # Also after a text that keeps it busy, and with letters that the keyboard does not have.
   screen key "$sheet" ctrl+Home
-  screen type "$sheet" "$(for n in {1..20}; do printf 'Diária %s\t2\t780\t=B%s*C%s\n' "$n" "$n" "$n"; done; printf 'Total\t\t\t=SUM(D1:D20)')"$'\n'
+  screen type "$sheet" "$(for n in {1..20}; do printf 'Diária %s\t2\t780\t=B%s*C%s\n' "$n" "$n" "$n"; done; printf 'Total\t\t\t=SUM(D1:D20)')"$'\n' || { screen use "$sheet" read; false; }
   screen use "$sheet" read | grep 'A21: Total | D21: 31200'
   screen key "$sheet" ctrl+a Delete ctrl+Home
+  # A key that opens nothing is told as soon as the program rests.
+  ! screen do "$sheet" >~/agent/none 2>&1 <<<$'key ctrl+Home\nnew' || false
+  grep "nothing left to do" ~/agent/none
   screen type "$sheet" $'one\t\t\ttwo\n'
   # It lists each menu twice, and a way through one is a single command.
   screen use "$sheet" press Format Columns "Width..." >~/agent/dialog
@@ -370,7 +373,7 @@ screen claim "$other"
 next=$(screen open --workspace "$other" foot | ~/agent/the)
 screen show "$at"
 [[ $(where) == special:t1omarchy ]]
-hyprctl dispatch 'hl.dsp.window.close({ window = "title:^Form" })'
+hyprctl dispatch "hl.dsp.window.close({ window = 'address:$(hyprctl -j clients | jq -r '.[] | select(.title | startswith("Form")) | .address')' })"
 sleep 1.5
 bar .
 [[ -z $(where) && $(bar .inside) == true && $(bar .shown) == "$other" ]]

@@ -172,6 +172,8 @@ priv fn say_opened(running: screen.Screen, window: screen.Window, seen: str) nee
     // The window that welcomes, as of LibreOffice, comes a moment after the one it is in front of.
     if !window.id.starts_with("p") { running.settle_started(window)? }
     say_news(running, window.id, "", .None, true)?
+    let front = if window.id.starts_with("p") { [] } else { running.dialogs_after(window.id)? }
+    if !front.is_empty() { say(Note { note: "${screen.called(front[front.len() - 1])} is in front of ${name_of(window)}, which does nothing until it is answered or closed." })? }
     say_known(window.program)?
 }
 
@@ -297,7 +299,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             say(Note { note: if is_closed {
                 "Closed."
             } else {
-                "The window is still open. It may ask something, as about unsaved work, or only a view in it closed, as a print preview: `t1omarchy screen use $window screenshot` shows it."
+                why_open(running, id_of(window))?
             } })?
             say_news(running, id_of(window), "", .None, true)?
         },
@@ -309,7 +311,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             let left = running.stop()?
             if !left.is_empty() {
                 say(Left { windows: shown(left) })?
-                fail .Failed("These windows are still open. They may ask something first, as about unsaved work.")
+                fail .Failed(why_open(running, left[0].id)?)
             }
         },
         .Quiet => {},

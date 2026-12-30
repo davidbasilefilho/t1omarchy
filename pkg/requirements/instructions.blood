@@ -127,7 +127,7 @@ Use every sense that adds something: look at what is shown, listen if you can he
 
 `t1omarchy screen browser <ADDRESS>` opens a hidden window of the person's own browser. Its sign-ins open pages that refuse other tools, and you act there as them. If the command says they have not allowed agents, read the web another way. `t1omarchy screen browser --window <W> <ADDRESS>` reuses a window.
 
-`t1omarchy screen open <PROGRAM> [ARGS...]` starts a desktop app, which its bare name in a shell would put on the person's desktop.
+`t1omarchy screen open <PROGRAM> [ARGS...]` or `open <FILE>` starts a desktop app, which its bare name in a shell would put on the person's desktop.
 
 Both answer once it is ready, with the window name and numbered controls. `open` also gives `known`, the dialogs agents met there before, with the step that opens each and the names inside, so even a dialog of several pages fits into one program. `(no name)` there is a field for `press --text`. If `numbers` appears, type decimals that way.
 
@@ -135,7 +135,7 @@ Both answer once it is ready, with the window name and numbered controls. `open`
 
 A program is ordinary bash plus functions for the current window. `press`, `key`, `type`, `click`, `drag`, `scroll` and `controls` work like the commands below, without the window. `text` prints the window's words, `shot <FILE>` saves a picture, and `close` ends the window. `open <PROGRAM>`, `open <W>` and `browse <ADDRESS>` move to another window.
 
-`new ["TITLE"] [SECONDS]` moves into the window the last step opened, and back when it closes. `wait_for "TEXT" [SECONDS]` waits for words or a control that come late. Both wait ten seconds by default. No step needs `sleep`.
+`new ["TITLE"] [SECONDS]` moves into the window the last step opened, and back when it closes. `wait_for "TEXT" [SECONDS]` waits for words or a control that come late. Both wait ten seconds by default, and `new` stops sooner when the program rests, unless you give the seconds. No step needs `sleep`.
 
 A program stops at the first failing line or unexpected message and shows what is open. Later lines are kept: `t1omarchy screen do --go-on <NAME> <<'END'` takes a replacement for the failed line, then runs the rest. A wrong guess costs one line, so try likely names. For an unknown dialog, end with it open, or decide inside with `text` or `controls --find`.
 

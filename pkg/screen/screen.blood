@@ -302,9 +302,13 @@ pub fn Screen.settle(screen: Screen, window: str) needs { Desktop } fails { Erro
 /// Waits for a window that is not one of `known`, as the dialog that a shortcut asks for, and gives the last one that
 /// came. LibreOffice took more than two seconds for its first one that saves. A dialog that was there already is only
 /// the answer when nothing came, and then it is one in front of the last of `used`, the windows that the agent worked in.
-pub fn Screen.wait_for_new(screen: Screen, known: Vec<str>, used: Vec<str>, title: str, seconds: u64) -> Window needs { Machine } fails { Error } {
+pub fn Screen.wait_for_new(screen: Screen, known: Vec<str>, used: Vec<str>, title: str, seconds: Option<u64>) -> Window needs { Machine } fails { Error } {
     let timer = std.time.Timer.start()
-    while timer.elapsed_ms() < seconds * 1000 {
+    let process: Option<str> = if used.is_empty() || seconds.is_some() { .None } else { try { screen.target(used[used.len() - 1], false)?.process }.ok() }
+    let worked: Option<u64> = if process is .Some(id) { work_of(id) } else { .None }
+    let rests = std.time.Timer.start()
+    let most = seconds ?? 10
+    while timer.elapsed_ms() < most * 1000 {
         let now = screen.windows()?
         let new = now.filter { window => if title.is_empty() { !known.contains(window.id) } else { !used.contains(window.id) && !fitting([window.title.clone()], title).is_empty() } }
         if !new.is_empty() { return new[new.len() - 1].clone() }
@@ -312,10 +316,32 @@ pub fn Screen.wait_for_new(screen: Screen, known: Vec<str>, used: Vec<str>, titl
             let later = screen.dialogs_after(used[used.len() - 1])?.filter { id => !used.contains(id) }
             if (now.find { window => later.contains(window.id) }) is .Some(window) { return window.clone() }
         }
+        if process is .Some(id) {
+            let now_worked = work_of(id)
+            // One that waits for something else, as the network, rests too, and an agent that expects that says for how long.
+            if now_worked != worked { worked = now_worked; rests = std.time.Timer.start() }
+            if rests.elapsed_ms() > RESTS {
+                fail .Failed("${if title.is_empty() { "No new window" } else { "No window with '$title' in its title" }} came up, and the program has nothing left to do, so the step before did not open one. A picture shows what it did. `new 30` waits 30 seconds whatever the program does.")
+            }
+        }
         std.time.sleep(std.time.millis(20))
     }
-    if !title.is_empty() { fail .Failed("No window with '$title' in its title came up in $seconds seconds.") }
-    fail .Failed("No new window came up in $seconds seconds.")
+    if !title.is_empty() { fail .Failed("No window with '$title' in its title came up in $most seconds.") }
+    fail .Failed("No new window came up in $most seconds.")
+}
+
+/// How long a program does nothing before no window is on its way any more, in milliseconds.
+priv const RESTS: u64 = 3000
+
+/// The time that a process worked until now, in tenths of a second, so that a cursor that blinks counts for nothing most
+/// of the time.
+priv fn work_of(process: str) -> Option<u64> needs { std.sys.Fs } {
+    let text = (try { std.sys.Fs.read_text("/proc/$process/stat")? }.ok())?
+    let words = text.split(") ")[text.split(") ").len() - 1].split(" ")
+    if words.len() < 13 { return .None }
+    let own = (try { std.num.parse_u64(words[11])? }.ok())?
+    let kernel = (try { std.num.parse_u64(words[12])? }.ok())?
+    .Some((own + kernel) / 10)
 }
 
 /// The dialogs that a program opened after one of its windows, the last one at the end.
@@ -448,11 +474,14 @@ pub fn Screen.open(screen: Screen, command: Vec<str>, workspace: Option<str>) ->
     let find = r#"command -v -- "$1" >/dev/null || exit 1
 busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true 2>/dev/null
 mktemp "$2/open-XXXXXX""#
-    let found = run(["bash", "-c", find, "open", command[0].clone(), folder()?], screen.environment)?
-    if found.status != .Code(0) { fail .Refused("There is no program '${command[0]}'.") }
+    let started = command.clone()
+    // A file alone opens in the program that the person has for it.
+    if command.len() == 1 && command[0].contains("/") && run(["bash", "-c", r#"[[ -f $1 && ! -x $1 ]]"#, "open", command[0].clone()], [])?.status == .Code(0) { started = ["xdg-open", command[0].clone()] }
+    let found = run(["bash", "-c", find, "open", started[0].clone(), folder()?], screen.environment)?
+    if found.status != .Code(0) { fail .Refused("There is no program '${command[0]}'. The path of a file alone opens it in the program that this computer has for it.") }
     // The file is there while the agent waits, and a program that ends meanwhile leaves its last words beside it.
     let waits = found.stdout.trim().clone()
-    let opened = try { screen.open_and_wait(command, workspace, waits)? }
+    let opened = try { screen.open_and_wait(started, workspace, waits)? }
     let _ = run(["rm", "-f", waits.clone(), "$waits.end"], [])?
     opened?
 }
@@ -752,8 +781,9 @@ priv fn Screen.write_text(screen: Screen, window: str, text: str) -> Arrival nee
     // To read a big window while its program still writes takes both of them longer.
     if !target.is_on_desktop { screen.settle(window)? }
     let still = std.time.Timer.start()
-    // A program that has read the keys and shows nothing new, as a calculator, will not show the text.
-    while still.elapsed_ms() < still_ms(target) && timer.elapsed_ms() < 3000 {
+    // A program that has read the keys and shows nothing new, as a calculator, will not show the text. A slow one is behind
+    // for longer after more of it.
+    while still.elapsed_ms() < still_ms(target) && timer.elapsed_ms() < 3000 + text.len() * 5 {
         if screen.text_of(window, target)? is .Some(shown) {
             let now = without_spaces(shown)
             // The same text may have been there before.
@@ -993,6 +1023,7 @@ priv fn Screen.in_menu(screen: Screen, window: str, menu: str, step: Vec<str>, i
 priv fn Screen.without_state(screen: Screen, window: str, step: Vec<str>) -> Option<Vec<str>> needs { Machine } fails { Error } {
     let wants_on = step.contains("--on")
     if !wants_on && !step.contains("--off") { return .Some(step.clone()) }
+    if wants_on && step.contains("--off") { fail .Refused("One box cannot get both --on and --off. Each goes before the name of its box, or each after it.") }
     let left = step.filter { word => word != "--on" && word != "--off" }
     let .Some(name) = control_of(left) else { fail .Refused("--on and --off need the name of a box.") }
     let target = screen.target(window, false)?
@@ -1063,13 +1094,16 @@ priv fn Error.after(cause: Error, done: u64) -> Error {
     }
 }
 
-/// The words of a press, apart for each control: `City --text Rio Go` presses two.
+/// The words of a press, apart for each control: `City --text Rio Go` presses two. The state of a box is written before all
+/// of the names or after them, as `--off Number --on Percentage` or `Number --off Percentage --on`, and the first word tells.
 priv fn steps_of(options: Vec<str>) -> Vec<Vec<str>> {
     let steps: Vec<Vec<str>> = []
     let has_control = false
     let takes_value = false
+    let leads = !options.is_empty() && (options[0] == "--on" || options[0] == "--off")
     for word in options {
         let is_control = !takes_value && !word.starts_with("--")
+        if leads && (word == "--on" || word == "--off") && has_control && !takes_value { steps.push([]); has_control = false }
         if steps.is_empty() || (is_control && has_control) { steps.push([]) }
         let step = steps.len() - 1
         // The name goes first, also when its options were written before it.
