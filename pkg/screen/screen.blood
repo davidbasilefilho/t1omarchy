@@ -403,7 +403,7 @@ pub fn Screen.text(screen: Screen, window: str) -> str needs { Machine } fails {
 
 /// Waits until the window has `wanted` in its title, in the name of a control or in what it says, as the results of a page.
 pub fn Screen.wait_for_text(screen: Screen, window: str, wanted: str, seconds: u64) needs { Machine } fails { Error } {
-    screen.show_act(window, "look", "wait $wanted", .None)
+    screen.show_act(window, "look", "wait ${as_read(wanted)}", .None)
     let timer = std.time.Timer.start()
     while timer.elapsed_ms() < seconds * 1000 {
         let shown: Vec<str> = [screen.title_of_window(window)?]
@@ -681,7 +681,7 @@ priv fn Screen.show_press(screen: Screen, window: str, target: Target, options: 
     if !is_watched() || target.is_on_desktop { return }
     let .Some(control) = control_of(options) else { return }
     let shown = where_shown(screen, target, control)
-    screen.show_act(window, "press", if shown is .Some((name, _)) { name.clone() } else { control.clone() }, if shown is .Some((_, place)) { .Some(place.clone()) } else { .None })
+    screen.show_act(window, "press", if shown is .Some((name, _)) { name.clone() } else { as_read(control) }, if shown is .Some((_, place)) { .Some(place.clone()) } else { .None })
 }
 
 /// Waits until the program of a window has read its keys and done what they ask, for up to three
@@ -1122,7 +1122,7 @@ priv fn Screen.press_menu(screen: Screen, window: str, steps: Vec<Vec<str>>) -> 
     if target.is_on_desktop { return .None }
     screen.refuse_behind_dialog(window)?
     if names.len() < 2 || !press_way(screen, target, names) { return .None }
-    screen.show_act(window, "press", std.text.join(names, " › "), .None)
+    screen.show_act(window, "press", std.text.join([as_read(name) for name in names], " › "), .None)
     .Some("pressed menu item '${names[names.len() - 1]}'\n")
 }
 
@@ -1539,7 +1539,7 @@ priv fn Screen.use_pointer(screen: Screen, window: str, verb: Verb, options: Vec
     }
     screen.give_turn()?
     let _ = finished(answer?, screen.target(window, false)?)?
-    let named = std.text.join([option.clone() for option in options if !option.is_empty() && !option.starts_with("-") && (try { std.num.parse_f64(option)? }.ok()).is_none()], " › ")
+    let named = std.text.join([as_read(option) for option in options if !option.is_empty() && !option.starts_with("-") && (try { std.num.parse_f64(option)? }.ok()).is_none()], " › ")
     screen.show_act(window, verb.name(), "${verb.name()} $named".trim(), if verb == .Drag { .Some("${words[0]} ${words[1]} 0 0") } else { .None })
     screen.settle(window)?
     "Done, and the program has finished with it. `t1omarchy screen use ${called(window)} screenshot` shows what it did.\n"

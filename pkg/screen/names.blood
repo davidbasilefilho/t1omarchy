@@ -18,6 +18,25 @@ priv fn fitting(names: Vec<str>, wanted: str) -> Vec<u64> {
     found
 }
 
+/// An expression as a person reads it in a caption, and a name as it is.
+priv fn as_read(wanted: str) -> str {
+    let text = wanted.replace("(?i)", "")
+    for sign in [".*?", ".*", ".+", r"\d+", r"\d*", r"\w+", r"\w*", r"\d", r"\w"] { text = text.replace(sign, "…") }
+    for sign in [r"\s+", r"\s*", r"\s", r"\b"] { text = text.replace(sign, if sign == r"\b" { "" } else { " " }) }
+    if text.contains("|") { text = text.replace("(", "").replace(")", "").replace("|", " / ") }
+    if text.starts_with("^") { text = text[1..text.len()].clone() }
+    if text.ends_with("$$") { text = text[0..text.len() - 1].clone() }
+    text.replace("\\", "").trim().clone()
+}
+
+test "a caption shows an expression as plain text" {
+    assert as_read("^export.*pdf$$") == "export…pdf"
+    assert as_read("(Save|Salvar)") == "Save / Salvar"
+    assert as_read(r"Total \(R\$\)") == "Total (R$$)"
+    assert as_read("Open...") == "Open..."
+    assert as_read("C++") == "C++"
+}
+
 /// Whether a name can mean more than its letters.
 priv fn has_signs(name: str) -> bool { characters(name).any { character => r"\.*+?[](){}|^$$".contains(character) } }
 

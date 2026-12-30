@@ -60,19 +60,48 @@ priv fn press_once(screen: Screen, target: Target, words: Vec<str>, must_show: b
     let role = take_option(mut left, "--role") ?? ""
     if left.len() != 1 { return .Unsent }
     let fits = meant_by(listed_before(target), left[0], role)
-    if fits.len() != 1 || !(BUTTONS.any { name => fits[0].role == name }) { return .Unsent }
+    let is_listed = fits.len() == 1 && (BUTTONS.any { name => fits[0].role == name })
+    if !is_listed && (must_show || !fits.is_empty()) { return .Unsent }
     let .Some(bus) = bus_for(screen, target) else { return .Unsent }
+    // The list leaves out what does not show, so of a page that nobody sees it may have nothing.
+    let found: Option<(Node, str, str)> = if is_listed { if find_node(mut bus, target, fits[0]) is .Some((_, node)) { .Some((node, fits[0].role.clone(), fits[0].name.clone())) } else { .None } } else { button_on_page(mut bus, target, left[0], role) }
     let done: Option<bool> = .None
-    if find_node(mut bus, target, fits[0]) is .Some((_, node)) {
+    if found is .Some((node, _, _)) {
         if have_state(mut bus, [node.clone()], ENABLED)[0] && (!must_show || have_state(mut bus, [node.clone()], SHOWING)[0]) { done = .Some(press_node(mut bus, node)) }
     }
     close_bus(move bus)
+    let .Some((_, kind, name)) = found else { return .Unsent }
     match done {
         .None => .Unsent,
-        .Some(true) => .Done("pressed ${fits[0].role} '${fits[0].name}'\n"),
+        .Some(true) => .Done("pressed $kind '$name'\n"),
         .Some(false) => .Refused,
     }
 }
+
+/// The only button on the page that a name can mean, with its role and its name, also when the page does not show.
+priv fn button_on_page(mut bus: Bus, target: Target, wanted: str, role: str) -> Option<(Node, str, str)> needs { Machine } {
+    let buttons: Vec<(Node, str, str)> = []
+    let level: Vec<Node> = [page_of(mut bus, target)?]
+    let seen: u64 = 0
+    while !level.is_empty() {
+        seen += level.len()
+        // A page with more is not searched whole, and then nobody knows whether another button has the name.
+        if seen > MOST_NODES { return .None }
+        let kinds = ask_bus_all(mut bus, [question(node, ACCESSIBLE, "GetRoleName", []) for node in level])
+        let names = names_of(mut bus, level)
+        for at in 0..level.len() {
+            let kind = if kinds[at].is_empty() { "" } else { kinds[at][0].clone() }
+            if (BUTTONS.any { name => kind == name }) && (role.is_empty() || kind == role) { buttons.push((level[at].clone(), kind, names[at].trim().clone())) }
+        }
+        let below = ask_bus_all(mut bus, [question(node, ACCESSIBLE, "GetChildren", []) for node in level])
+        level = []
+        for values in below { level.append_move(nodes_of(values)) }
+    }
+    let fits = fitting([name.clone() for (_, _, name) in buttons], wanted)
+    if fits.len() == 1 { .Some(buttons[fits[0]].clone()) } else { .None }
+}
+
+priv const MOST_NODES: u64 = 10_000
 
 /// Whether a box is on, and `.None` when it is not sure which one is meant.
 priv fn is_on(screen: Screen, target: Target, wanted: str) -> Option<bool> needs { Machine } {
