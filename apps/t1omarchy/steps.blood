@@ -131,7 +131,8 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
     work(running, window, verb, options) catch {
         // A program may open two dialogs for one step, and an agent may forget `new`: then the step is for the later one.
         cause => {
-            if in_front(running, window, place.windows)? is .Some(later) {
+            let is_there = running.windows()?.any { other => other.id == window }
+            if is_there && in_front(running, window, place.windows)? is .Some(later) {
                 place.windows.push(later.clone())
                 save_place(file, Place { known: open, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
                 return work(running, later, verb, options)?

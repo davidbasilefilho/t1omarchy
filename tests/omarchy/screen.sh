@@ -428,6 +428,14 @@ screen hide
 [[ $(bar .inside) == false && $(under) == "$home" && $(dark) == special:t1omarchy-rest ]]
 screen show "$n"
 [[ $(bar .shown) == "$n" ]]
+# What the person opens there comes up on their own workspace, and they are there too.
+hyprctl dispatch 'hl.dsp.exec_cmd([[foot --app-id opened]])'
+sleep 2
+hyprctl -j clients | jq -c '.[] | {class, workspace: .workspace.name}'
+[[ $(hyprctl -j activewindow | jq -r '"\(.class) \(.workspace.name)"') == "opened $home" ]]
+[[ $(bar .inside) == false && $(under) == "$home" ]]
+pkill -f 'app-id opened'
+screen show "$n"
 # What the button does.
 hyprctl --instance "$(bar .screen)" eval 'screen.hide()'
 [[ $(bar .inside) == false && $(under) == "$home" ]]

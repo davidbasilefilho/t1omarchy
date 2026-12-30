@@ -319,6 +319,14 @@ local FOLLOW = [[
     monitor = hl.get_active_monitor()
     t1omarchy.home = monitor.active_workspace.id
   end
+  -- A window of the person that is still there from before goes back to them. Those of agents have a tag.
+  if not is_up(monitor) then
+    for _, window in ipairs(hl.get_workspace_windows("special:t1omarchy") or {}) do
+      if window.pid ~= process and not table.concat(window.tags or {}, " "):find("t1omarchy-", 1, true) then
+        hl.dispatch(hl.dsp.window.move({ workspace = tostring(t1omarchy.home), follow = false, window = "stableid:" .. window.stable_id }))
+      end
+    end
+  end
   -- Omarchy puts a special workspace away when the one under it changes.
   if t1omarchy.hides == nil then t1omarchy.hides = hl.get_config("binds.hide_special_on_workspace_change") end
   hl.config({ binds = { hide_special_on_workspace_change = false } })
@@ -346,6 +354,15 @@ local FOLLOW = [[
         -- One step that also changed the workspace led to a window of the person, and they stay with it.
         if not t1omarchy.moves then focus(t1omarchy.home) end
         tell("screen.look()")
+      end),
+      -- What the person opens here is theirs. Agents cannot reach it, and it would take half of their screen. So it goes
+      -- to where the person came from, and they with it.
+      hl.on("window.open", function(window)
+        if not window or window.pid == process or not window.workspace or window.workspace.name ~= "special:t1omarchy" then return end
+        local id = "stableid:" .. window.stable_id
+        hl.dispatch(hl.dsp.window.move({ workspace = tostring(t1omarchy.home), follow = false, window = id }))
+        if is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
+        hl.timer(function() hl.dispatch(hl.dsp.focus({ window = id })) end, { type = "oneshot", timeout = 1 })
       end),
       -- A shortcut that moves the window in front would take the screen itself along.
       hl.on("window.move_to_workspace", function(window, workspace)
