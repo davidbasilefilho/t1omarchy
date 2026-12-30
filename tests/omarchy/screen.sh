@@ -179,7 +179,9 @@ STEPS
   unzip -p ~/agent/trip.ods content.xml | grep -qE 'column-width="(4cm|1\.57[0-9]*in)"'
   screen do "$sheet" <<<'if press; do' 2>&1 | grep "nothing was done"
   # What the program refuses stops the steps with its words, and the next program answers it.
-  ! screen do "$sheet" >~/agent/refused 2>&1 <<'STEPS' || false
+  for _ in {1..50}; do screen windows | grep -q ",soffice," || break; sleep 0.2; done
+  screen windows
+  ! screen do "$sheet" >~/agent/refused 2>&1 <<'STEPS' || { cat ~/agent/refused; false; }
 press "$(controls | awk -F, '$2 == "text" && $3 == "\"\"" { print $1 + 0; exit }')" --text "no such place!" --enter
 sleep 1 # Calc may take longer to say no than to read the keys.
 press Bold
