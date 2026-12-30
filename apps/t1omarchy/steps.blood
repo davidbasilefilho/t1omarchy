@@ -1,0 +1,188 @@
+namespace t1omarchy
+
+/// Runs a program in bash that an agent wrote for a whole task. Agents know bash already, so there is nothing to learn
+/// but a few functions, and what the screen shows can decide the next step without a turn of the agent.
+///
+/// `$1` is the path of t1omarchy, `$2` the window where the steps start, and `$3` the program. Each function is one `screen step`, which
+/// finds the window of the moment in the file `$T1OMARCHY_DO`.
+priv const STEPS: str = r#"T1OMARCHY=$1 window=$2
+folder=$(mktemp -d "$XDG_RUNTIME_DIR/t1omarchy/do-XXXXXX") || exit
+export T1OMARCHY T1OMARCHY_DO=$folder/state
+printf '%s\n' "$3" >"$folder/steps"
+said=$(bash -n "$folder/steps" 2>&1) || { echo "This is not valid bash, so nothing was done: ${said//"$folder/steps: "/}" >&2; rm -rf "${folder:?}"; exit 1; }
+step() { "$T1OMARCHY" screen step "$@" </dev/null; }
+for name in type key press text controls shot click drag scroll new open browse close; do eval "$name() { step $name \"\$@\" || return; }"; done
+step begin $window || { rm -rf "${folder:?}"; exit 1; }
+ending=end
+# In a subshell it is the line with the subshell that failed.
+stopped() {
+  (( BASHPID == $$ )) || exit 1
+  ending=stopped
+  echo "It stopped at line $1: $(sed -n "$1p" "$folder/steps"). What came before it is done."
+  exit 1
+}
+# Also when the program ends itself with `exit`.
+trap 'step $ending; rm -rf "${folder:?}"' EXIT
+set -eE
+trap 'stopped "$LINENO"' ERR
+source "$folder/steps"
+trap - ERR"#
+
+priv fn do_steps(window: Option<str>) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { screen.Error } {
+    if std.sys.Stdio.is_tty(0) { fail .Refused("The program comes on the standard input, as in: t1omarchy screen do <<'END'") }
+    let steps = try { std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()? } catch { std.sys.IoError { .. } | std.Malformed { .. } => fail .Failed("The program could not be read.") }
+    if steps.trim().is_empty() { fail .Refused("The program comes on the standard input, as in: t1omarchy screen do <<'END'") }
+    let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
+    let cmd = std.sys.command("bash")
+    cmd.args = ["-c", STEPS, "do", program, (window ?? "").clone(), steps]
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    let done = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("bash did not start.") }
+    if done.status == .Code(0) { 0 } else { 1 }
+}
+
+/// Where the steps are between two of them.
+priv struct Place {
+    /// The windows that were there before the last step that did something. A picture in between changes nothing.
+    known: Vec<str>,
+    /// The windows that the steps went into, one from the other. They go to the last one that is still there.
+    windows: Vec<str>,
+}
+
+/// One step of [[t1omarchy.do_steps]].
+priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    let .Some(file) = std.sys.Env.var_non_empty("T1OMARCHY_DO") else { fail .Refused("Steps run only inside `t1omarchy screen do`.") }
+    let options = words.clone()
+    let verb = options.remove(0) ?? ""
+    let open = [window.id.clone() for window in running.windows()?]
+    if verb == "begin" {
+        let _ = running.news()?
+        let start = [id_of(word) for word in options]
+        for window in start { if !open.contains(window) { fail .Refused("There is no window ${screen.called(window)} of yours.") } }
+        return save_place(file, Place { known: open, windows: start })?
+    }
+    let place = read_place(file)?
+    place.windows.retain { window => open.contains(window) }
+    match verb {
+        "end" | "stopped" => return say_place(running, place, verb == "stopped")?,
+        "new" => {
+            let seconds = if options.is_empty() { 10 } else { std.num.parse_u64(options[0]) catch { std.Malformed { .. } | std.Overflow { .. } => fail .Refused("`new` takes only how many seconds it waits at most.") } }
+            let window = running.wait_for_new(place.known, place.windows, seconds)?
+            let _ = running.first_look(window.id, .None)?
+            place.windows.push(window.id.clone())
+            // The next `new` is for what comes from now on.
+            place.known = [other.id.clone() for other in running.windows()?]
+            return save_place(file, place)?
+        },
+        "open" => {
+            let (window, _) = running.open(options, .None)?
+            running.settle_to_look(.Some(window.id.clone()))?
+            say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
+            place.windows.push(window.id.clone())
+            return save_place(file, Place { known: open, windows: place.windows.clone() })?
+        },
+        "browse" => {
+            if !may_use_browser() { fail .Refused(NO_BROWSER) }
+            let address = if options.is_empty() { "" } else { options[0].clone() }
+            let window = running.open_browser(address, .None)?
+            let _ = running.first_look(window.id, .None)?
+            say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
+            place.windows.push(window.id.clone())
+            return save_place(file, Place { known: open, windows: place.windows.clone() })?
+        },
+        _ => {},
+    }
+    let window = window_of(place)?
+    let only_looks = verb == "shot" || verb == "text" || verb == "controls"
+    save_place(file, Place { known: if only_looks { place.known.clone() } else { open.clone() }, windows: place.windows.clone() })?
+    work(running, window, verb, options) catch {
+        // A dialog that was answered may stay for a moment, and then the step is for the window behind it.
+        cause => {
+            if !closes_soon(running, open)? { fail cause }
+            let left = [other.id.clone() for other in running.windows()?]
+            place.windows.retain { other => left.contains(other) }
+            save_place(file, Place { known: left, windows: place.windows.clone() })?
+            work(running, window_of(place)?, verb, options)?
+        },
+    }
+}
+
+priv fn window_of(place: Place) -> str fails { screen.Error } {
+    if place.windows.is_empty() { fail .Refused("No window is open for this step. `open` starts a program, and `new` waits for a window.") }
+    place.windows[place.windows.len() - 1].clone()
+}
+
+/// Whether one of these windows closes within two seconds. With one window there is nothing to wait for.
+priv fn closes_soon(running: screen.Screen, open: Vec<str>) -> bool needs { screen.Machine } fails { screen.Error } {
+    if open.len() < 2 { return false }
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < 2000 {
+        let now = running.windows()?
+        if (open.any { id => !(now.any { window => window.id == id }) }) { return true }
+        std.time.sleep(std.time.millis(20))
+    }
+    false
+}
+
+/// Does a step in the window that it is for.
+priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    match verb {
+        "type" => {
+            if running.type_text(window, std.text.join(options, " "))? == .Lacking {
+                std.sys.Stdio.eprintln("The window does not show all of the text that was typed, as a sheet with narrow cells. A picture tells whether it is there.")
+            }
+        },
+        "key" => running.press_all_keys(window, [screen.named_shortcut(shortcut)? for shortcut in options])?,
+        "close" => if !running.close(window)? { fail .Failed("The window is still open. It may ask something, as about unsaved work.") },
+        "press" | "click" | "drag" | "scroll" => {
+            let words = options.clone()
+            if verb == "press" { words.push("--no-changes") }
+            let said = running.use_window(window, screen.Verb.from_name(verb) ?? .Press, words)?
+            if said.contains("a screenshot shows which") { std.sys.Stdio.eprintln(said.trim()) }
+        },
+        "shot" => {
+            let picture: Vec<str> = if options.is_empty() || options[0].starts_with("-") { [] } else { ["--out"] }
+            picture.append_cloned(options)
+            let said = running.use_window(window, .Screenshot, picture)?
+            if !picture.contains("--out") { std.sys.Stdio.write_out(said)? }
+        },
+        "text" => std.sys.Stdio.write_out("${running.text(window)?.trim()}\n")?,
+        "controls" => std.sys.Stdio.write_out(running.use_window(window, .Controls, options)?)?,
+        _ => fail .Refused("'$verb' is not a step."),
+    }
+    if verb == "press" || verb == "key" || verb == "type" { running.settle(window)? }
+}
+
+@derive(std.Json)
+priv struct Left { windows: Vec<Shown> }
+
+/// The answer about the whole task: the windows that are open, with what is in a dialog that the steps left. When they
+/// stopped, it is also what is in the window where that happened, unless it is a long list.
+priv fn say_place(running: screen.Screen, place: Place, is_stopped: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    let news = running.news()?
+    if !news.links.is_empty() { say(Linking { links: news.links.clone(), note: LINKS })? }
+    let now = running.windows()?
+    say(Left { windows: shown(now) })?
+    let main = if place.windows.is_empty() { "" } else { place.windows[0].clone() }
+    let front = if is_stopped && !place.windows.is_empty() { window_of(place)? } else { "" }
+    for window in now {
+        let is_news = window.id != main && news.opened.any { other => other.id == window.id }
+        if !is_news && window.id != front { continue }
+        let seen = running.look_into(window.id)?
+        if is_news || seen.lines().len() < LONG { std.sys.Stdio.write_out(seen)? }
+    }
+}
+
+/// A main window has as many controls, and the agent has seen them.
+priv const LONG: u64 = 60
+
+priv fn save_place(file: str, place: Place) needs { std.sys.Fs } fails { screen.Error } {
+    std.sys.write_text(file, "${std.text.join(place.known, " ")}\n${std.text.join(place.windows, " ")}") catch { std.sys.IoError { .. } => fail .Failed("$file could not be written.") }
+}
+
+priv fn read_place(file: str) -> Place needs { std.sys.Fs } fails { screen.Error } {
+    let text = std.sys.Fs.read_text(file) catch { std.sys.IoError { .. } | std.Malformed { .. } => fail .Failed("$file could not be read.") }
+    let lines = text.split("\n")
+    let known = [word.clone() for word in lines[0].split(" ") if !word.is_empty()]
+    Place { known, windows: if lines.len() < 2 { [] } else { [word.clone() for word in lines[1].split(" ") if !word.is_empty()] } }
+}

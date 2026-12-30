@@ -117,9 +117,9 @@ pub fn start() -> Screen needs { Machine } fails { Error } {
     // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
     // keeps the memory of all apps from filling the machine, which has other work too, and at the end takes
     // along what they left. An app that is ended for its memory does not take the others with it.
-    // When the unit is stopped from outside, the shell outlives the Hyprland, which writes for the bar until it ends.
-    let inside = "trap : TERM; T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; while pgrep -xf \"Hyprland --config $home/screen.lua\" >/dev/null; do sleep 0.1; done; rm -f $home-bar.json; pactl list short modules | grep sink_name=t1omarchy | cut -f1 | xargs -r pactl unload-module; systemctl --user stop t1omarchy-screen.scope"
-    let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=35% --property=MemorySwapMax=0 --property=OOMPolicy=continue env --unset=NOTIFY_SOCKET sh -c '$inside'"
+    // `systemctl stop` is refused, because it would end the work of every agent there. When the unit is killed from outside, the shell outlives the Hyprland, which writes for the bar until it ends.
+    let inside = "trap : TERM; T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; while pgrep -xf \"Hyprland --config $home/screen.lua\" >/dev/null; do sleep 0.1; done; rm -f $home-bar.json; pactl list short modules | grep sink_name=t1omarchy | cut -f1 | xargs -r pactl unload-module; systemctl --user kill t1omarchy-screen.scope; sleep 2; systemctl --user kill -s KILL t1omarchy-screen.scope"
+    let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=35% --property=MemorySwapMax=0 --property=OOMPolicy=continue --property=RefuseManualStop=yes env --unset=NOTIFY_SOCKET sh -c '$inside'"
     let rule = r#"{ workspace = "special:t1omarchy-rest silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000, border_size = 0 }"#
     // More than once, because the unit of a screen that just ended may still be there.
     for _ in 0..5 {
@@ -239,7 +239,10 @@ pub fn Screen.workspaces(screen: Screen) -> Vec<str> needs { Desktop } fails { E
     ask(screen, "workspaces", [])?.lines()
 }
 
-/// The windows on the workspaces of the agent.
+/// How many other agents use the screen now.
+pub fn Screen.others(screen: Screen) -> u64 needs { Desktop } fails { Error } { std.num.parse_u64(ask(screen, "others", [])?) ?? 0 }
+
+/// The windows on the workspaces of the agent, the one that opened last at the end.
 pub fn Screen.windows(screen: Screen) -> Vec<Window> needs { Desktop } fails { Error } {
     let lines = ask(screen, "windows", [])?.lines()
     let rows = [line.split("\t") for line in lines]
@@ -266,6 +269,32 @@ pub fn Screen.news(screen: Screen) -> News needs { Desktop } fails { Error } {
 /// how long that takes. A window that closed has nothing left to do.
 pub fn Screen.settle(screen: Screen, window: str) needs { Desktop } fails { Error } { screen.wait_until_done([.Some(window.clone())])? }
 
+/// Waits for a window that is not one of `known`, as the dialog that a shortcut asks for, and gives the last one that
+/// came. LibreOffice took more than two seconds for its first one that saves. A dialog that was there already is only
+/// the answer when nothing came, and then it is one in front of the last of `used`, the windows that the agent worked in.
+pub fn Screen.wait_for_new(screen: Screen, known: Vec<str>, used: Vec<str>, seconds: u64) -> Window needs { Machine } fails { Error } {
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < seconds * 1000 {
+        let now = screen.windows()?
+        let new = now.filter { window => !known.contains(window.id) }
+        if !new.is_empty() { return new[new.len() - 1].clone() }
+        if timer.elapsed_ms() > 3000 && !used.is_empty() {
+            let later = [line.split("\t")[0].clone() for line in ask(screen, "siblings", [.Some(used[used.len() - 1].clone())])?.lines() if line.contains("\tlater\t")]
+            for window in now {
+                if later.contains(window.id) && !used.contains(window.id) && ask(screen, "floats", [.Some(window.id.clone())])? == "true" { return window.clone() }
+            }
+        }
+        std.time.sleep(std.time.millis(20))
+    }
+    fail .Failed("No new window came up in $seconds seconds.")
+}
+
+/// What a window says, as it stands there.
+pub fn Screen.text(screen: Screen, window: str) -> str needs { Machine } fails { Error } {
+    screen.settle_to_look(.Some(window.clone()))?
+    screen.work(window, .Read, [])?
+}
+
 /// Waits longer, for whoever looks at a window now, and without one for the window where the agent did something last.
 pub fn Screen.settle_to_look(screen: Screen, window: Option<str>) needs { Desktop } fails { Error } { screen.wait_until_done([window.clone(), .Some("looks")])? }
 
@@ -290,7 +319,11 @@ priv fn shell_word(text: str) -> str { "'${text.replace("'", r"'\''")}'" }
 /// Starts a program and gives the window that it opens, with its [[screen.Screen.first_look]]. Without `workspace` it opens on the first one of
 /// the agent, which gets one when it has none.
 pub fn Screen.open(screen: Screen, command: Vec<str>, workspace: Option<str>) -> (Window, str) needs { Machine } fails { Error } {
-    let find = r#"command -v -- "$1" >/dev/null && mktemp "$2/open-XXXXXX""#
+    // A browser looks at this switch only once, when it starts, and names nothing for its whole life when it is off.
+    // Something turns it off again at times, so it is set for each program.
+    let find = r#"command -v -- "$1" >/dev/null || exit 1
+busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true 2>/dev/null
+mktemp "$2/open-XXXXXX""#
     let found = run(["bash", "-c", find, "open", command[0].clone(), folder()?], screen.environment)?
     if found.status != .Code(0) { fail .Refused("There is no program '${command[0]}'.") }
     // The file is there while the agent waits, and a program that ends meanwhile leaves its last words beside it.
@@ -303,14 +336,18 @@ pub fn Screen.open(screen: Screen, command: Vec<str>, workspace: Option<str>) ->
 priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Option<str>, waits: str) -> (Window, str) needs { Machine } fails { Error } {
     let before = [window.id.clone() for window in screen.windows()?]
     // The program stays the process that the screen started, by which it knows where the window belongs.
-    let script = r#"waits=$1; shift; exec "$@" > >(said=$(tail -n 5); [[ ! -e $waits ]] || echo "$said" >"$waits.end") 2>&1"#
+    let script = r#"export T1OMARCHY_OPEN=$1; waits=$1; shift; exec "$@" > >(said=$(tail -n 5); [[ ! -e $waits ]] || echo "$said" >"$waits.end") 2>&1"#
     let words: Vec<str> = ["bash", "-c", script, "open", waits.clone()]
     words.append_cloned(command)
     let opened_on = ask(screen, "open", [workspace.clone(), .Some(std.text.join([shell_word(word) for word in words], " "))])?
     let ended: u64 = 0
     let nameless: u64 = 0
     for _ in 0..1000 {
-        let new = screen.windows()?.filter { window => !before.contains(window.id) }
+        let new: Vec<Window> = []
+        for window in screen.windows()? {
+            // An agent may open several programs at once, and each command waits for its own.
+            if !before.contains(window.id) && !screen.is_awaited(window.id, waits)? { new.push(window.clone()) }
+        }
         // A window without the name of its program is most often the picture that a large app shows while it starts,
         // and it goes when the real one comes.
         let named = new.filter { window => !window.program.is_empty() || nameless > 500 }
@@ -332,6 +369,12 @@ priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Optio
     if ended == 0 { fail .Failed("No window of '$name' came up on workspace $opened_on in 20 seconds. It still runs.") }
     let said = try { std.sys.Fs.read_text("$waits.end")? }.ok() ?? ""
     fail .Failed("'$name' ended without a window here. ${if said.trim().is_empty() { "It said nothing. If it was already open on the person's desktop, its window may have come up there." } else { "It said:\n${said.trim()}" }}")
+}
+
+/// Whether a window came from another `open` that still waits for it.
+priv fn Screen.is_awaited(screen: Screen, window: str, waits: str) -> bool needs { Desktop, std.sys.Fs } fails { Error } {
+    let owner = ask(screen, "opened_by", [.Some(window.clone())]) catch { Error.Refused(_) => return false, _ => ? }
+    !owner.is_empty() && owner != waits && (std.sys.Fs.exists(owner) catch { std.sys.IoError { .. } => false })
 }
 
 /// The one of the windows that a program just opened that is not above another.
@@ -665,13 +708,24 @@ priv fn Verb.name(verb: Verb) -> str {
 pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
     // What the command before asked for may still be on its way, and a picture or a list would show it half done.
     if verb == .Screenshot || verb == .Controls || verb == .Read { screen.settle_to_look(.Some(window.clone()))? }
+    let before = if verb == .Press { screen.windows()? } else { [] }
     let said = if verb == .Press { screen.press_all(window, options)? } else { screen.work(window, verb, options)? }
+    if verb == .Press { said = without_known(said, before) }
     // A button may close its own window, and then the list is of another one.
     let is_there = screen.windows()?.any { other => other.id == window }
     if is_there && (verb == .Controls || verb == .Press) && !options.contains("--find") {
         said = screen.without_bars(screen.target(window, false)?, said) catch { Error.Refused(_) => said.clone(), _ => ? }
     }
     if verb == .Read { toon_of(std.json.encode(Shown { text: said.trim().clone() })) } else { in_toon(said) }
+}
+
+/// What a press changed, without the controls of a window that was there before. Omarchy's command lists the window that
+/// has the focus afterwards, and when a dialog closed that is the one it belongs to, which the agent knows.
+priv fn without_known(said: str, before: Vec<Window>) -> str {
+    let lines = said.lines()
+    let is_known = lines.any { line => line.ends_with("(another window):") && before.any { window => !window.title.is_empty() && line.contains("\"${window.title}\"") } }
+    if !is_known { return said.clone() }
+    std.text.join(lines.filter { line => read_control(line).is_none() && !line.ends_with("(another window):") && !line.contains(" more: ") }, "\n")
 }
 
 @derive(std.Json)
@@ -725,17 +779,92 @@ priv fn Screen.ask_page(screen: Screen, target: Target, script: str, word: str) 
 
 /// Presses one control after the other, each with its own options, and gives what all of them changed.
 priv fn Screen.press_all(screen: Screen, window: str, options: Vec<str>) -> str needs { Machine } fails { Error } {
-    let steps = steps_of(options)
+    let steps = [screen.at_cursor(window, step)? for step in steps_of(options)]
+    if steps.len() > 1 && (screen.press_menu(window, steps)?) is .Some(said) { return said.clone() }
     let last = steps.pop() ?? []
     let done: u64 = 0
+    let menus: Vec<str> = []
     for step in steps {
         let quiet = step.clone()
         if !quiet.contains("--no-changes") { quiet.push("--no-changes") }
-        let _ = screen.work(window, .Press, quiet) catch { cause => fail cause.after(done) }
+        let said = screen.work(window, .Press, quiet) catch { cause => fail screen.leave_menus(window, menus, cause.after(done))? }
+        if said.contains("pressed menu") { menus.push(shortcut("Escape")?) } else { menus.clear() }
         done += 1
     }
-    screen.work(window, .Press, last) catch { cause => fail cause.after(done) }
+    screen.work(window, .Press, last) catch { cause => fail screen.leave_menus(window, menus, cause.after(done))? }
 }
+
+/// Closes the menus that a way with a wrong name opened, because an open one takes the next keys.
+priv fn Screen.leave_menus(screen: Screen, window: str, menus: Vec<str>, cause: Error) -> Error needs { Machine } fails { Error } {
+    if !menus.is_empty() { screen.press_keys(window, std.text.join(menus, ""))? }
+    cause.clone()
+}
+
+/// The control that a step names. The value of an option is not one.
+priv fn control_of(step: Vec<str>) -> Option<str> {
+    let words = step.clone()
+    for option in ["--text", "--role", "--limit"] { let _ = take_option(mut words, option) }
+    words.find { word => !word.starts_with("--") }
+}
+
+/// A step that names no control is for the one where the cursor is, as the name in a dialog that saves a file, which
+/// many programs leave without a label.
+priv fn Screen.at_cursor(screen: Screen, window: str, step: Vec<str>) -> Vec<str> needs { Machine } fails { Error } {
+    if control_of(step).is_some() || !step.contains("--text") { return step.clone() }
+    let target = screen.target(window, false)?
+    let rows = [control for line in finished(screen.look(target, .Controls, [])?, target)?.lines() if read_control(line) is .Some(control)]
+    let .Some(field) = rows.find { row => row.states.split(" ").contains("focused") && row.states.contains("editable") } else {
+        fail .Refused("No field of this window has the cursor, so say which one the text is for.")
+    }
+    let named: Vec<str> = [field.number.clone()]
+    named.append_cloned(step)
+    named
+}
+
+/// Presses the last item of a way through the menus without opening those before it, which takes a program that draws
+/// its menus seconds. `.None` when the names are no such way, or when the program tells its items only in an open menu.
+priv fn Screen.press_menu(screen: Screen, window: str, steps: Vec<Vec<str>>) -> Option<str> needs { Machine } fails { Error } {
+    let names = [name for step in steps if control_of(step) is .Some(name)]
+    if (steps.any { step => step.any { word => word.starts_with("--") && word != "--no-changes" } }) { return .None }
+    let target = screen.target(window, true)?
+    if target.is_on_desktop { return .None }
+    screen.refuse_behind_dialog(window)?
+    let command: Vec<str> = ["bash", "-c", PRESS_MENU, "menu", target.address.clone(), target.process.clone()]
+    command.append_cloned(names)
+    let answer = run(command, screen.environment_of(target)?)?
+    if answer.status == .Code(0) { .Some("pressed menu item '${names[names.len() - 1]}'\n") } else { .None }
+}
+
+/// The list that Omarchy's command keeps says where the first menu is, and the names lead from there to the item. State
+/// 8 is "enabled". A menu of Qt has all its items in one child without a name.
+priv const PRESS_MENU: str = r#"list=$XDG_RUNTIME_DIR/omarchy-computer/controls.$1.json process=$2; shift 2
+way=$(jq -r --arg name "$1" '[.elements[] | select(.role | startswith("menu")) | select(.name | ascii_downcase == ($name | ascii_downcase))][0].path as $path
+  | if $path then ([.frame] + $path)[] else empty end' "$list" 2>/dev/null); shift
+[[ -n $way ]] || exit 1
+bus=$(busctl --user --json=short call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress | jq -r '.data[0]')
+ask() { busctl --address="$bus" --timeout=2 "$@" 2>/dev/null; }
+at=org.a11y.atspi.Accessible
+children() { ask --json=short call "$1" "$2" $at GetChildren | jq -r '.data[0][] | join(" ")'; }
+while read -r app path; do
+  [[ $(ask call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s "$app") == "u $process" ]] || continue
+  for index in $way; do read -r _ app path < <(ask call "$app" "$path" $at GetChildAtIndex i "$index" | tr -d '"'); done
+  for name; do
+    mapfile -t items < <(children "$app" "$path")
+    [[ ${#items[@]} != 1 ]] || mapfile -t items < <(children ${items[0]})
+    found=
+    for item in "${items[@]}"; do
+      said=$(ask --json=short get-property $item $at Name | jq -r .data)
+      [[ ${said,,} == "${name,,}" ]] && { found=$item; break; }
+    done
+    [[ -n $found ]] || exit 1
+    read -r app path <<<"$found"
+  done
+  read -r _ _ states _ < <(ask call "$app" "$path" $at GetState)
+  (( states >> 8 & 1 )) || exit 1
+  [[ $(ask call "$app" "$path" org.a11y.atspi.Action DoAction i 0) == "b true" ]]
+  exit
+done < <(children org.a11y.atspi.Registry /org/a11y/atspi/accessible/root)
+exit 1"#
 
 /// Says how many controls were pressed before the one that failed.
 priv fn Error.after(cause: Error, done: u64) -> Error {
@@ -833,6 +962,8 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
 }
 
 priv const NO_FOCUS: str = "did not take focus"
+/// A window has too much to search whole. The one control found with the whole name is still the one that was meant.
+priv const UNSURE: str = "is too large to be sure"
 priv const AMBIGUOUS: str = "is ambiguous"
 
 /// Whether all that a name could mean is one menu that the program lists more than once, as LibreOffice does with
@@ -1069,6 +1200,16 @@ priv const SAME_TITLE: str = "and none is clearly"
 
 priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Machine } fails { Error } {
     let answer = screen.look_once(target, verb, options)?
+    if verb == .Press && answer.stderr.contains(UNSURE) && !options.is_empty() {
+        let found = screen.look_once(target, .Controls, ["--find", options[0].clone()])?.stdout.lines()
+        let rows = [control for line in found if read_control(line) is .Some(control)].filter { row => row.name == options[0] }
+        if rows.len() == 1 {
+            let listed = options.clone()
+            listed[0] = rows[0].number.clone()
+            listed.push("--listed")
+            answer = screen.look_once(target, verb, listed)?
+        }
+    }
     if verb == .Press && answer.stderr.contains(AMBIGUOUS) && !options.is_empty() {
         let listed = options.clone()
         // A number that is also a part of a name, as 8 of "8-bit", is the one of the list.
