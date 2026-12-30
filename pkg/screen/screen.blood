@@ -393,7 +393,7 @@ pub fn Screen.settle_started(screen: Screen, window: Window) needs { Machine } f
     let alone = std.path.join(std.path.join(programs(), window.program), ".alone")
     let was_alone = can_remember && (try { std.sys.Fs.exists(alone)? }.ok()) == .Some(true)
     let known = known_dialogs(window.program)?
-    let most: u64 = if (known.any { dialog => dialog.opens.is_empty() }) { 500 } else if was_alone { 100 } else if known.is_empty() { 1200 } else { 350 }
+    let most: u64 = if can_remember && has_welcomed(window.program)? { 500 } else if was_alone { 100 } else if known.is_empty() { 1200 } else { 350 }
     let has_guest = screen.settle_before_guests(window.id, most)?
     if !can_remember || has_guest != was_alone { return }
     // Without this it is only slower the next time.

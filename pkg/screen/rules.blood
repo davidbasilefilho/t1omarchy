@@ -727,7 +727,7 @@ function screen.news(agent)
   local _, said = pcall(screen.windows, agent)
   for line in said:sub(2):gmatch("[^\n]+") do now[line:match("^[^\t]+")] = line end
   for id, line in pairs(now) do
-    if known[agent] and not known[agent][id] then news[#news + 1] = "opened\t" .. line end
+    if not (known[agent] or {})[id] then news[#news + 1] = "opened\t" .. line end
   end
   for id, line in pairs(known[agent] or {}) do
     if not now[id] then news[#news + 1] = "closed\t" .. line end

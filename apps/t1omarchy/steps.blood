@@ -31,8 +31,12 @@ do_ending=end
 do_stopped() {
   (( BASHPID == $$ )) || exit 1
   do_ending=stopped
-  echo "It stopped at line $1: $(sed -n "$1p" "$do_folder/steps"). What came before it is done."
-  do_keep "$1"
+  # In a function of the program it is the line that called it, which is the one to do again.
+  local do_line=$1 do_in= do_level=0
+  while [[ ${FUNCNAME[do_level]} != source ]]; do (( ++do_level < ${#FUNCNAME[@]} )) || break; done
+  if (( do_level > 1 && do_level < ${#FUNCNAME[@]} )); then do_line=${BASH_LINENO[do_level - 1]} do_in=" (in ${FUNCNAME[1]}: $(sed -n "$1{s/^ *//;p}" "$do_folder/steps"))"; fi
+  echo "It stopped at line $do_line: $(sed -n "${do_line}p" "$do_folder/steps")$do_in. What came before it is done."
+  do_keep "$do_line"
   exit 1
 }
 # The steps after the one that failed wait with the variables and functions that they use. Those of a loop or a function
@@ -48,7 +52,7 @@ do_keep() {
     while read -r do_name; do [[ $do_there == *" $do_name "* || $do_name == do_* || $do_name == BASH* || $do_name == PIPESTATUS ]] || declare -p "$do_name"; done < <(compgen -v)
     while read -r do_name; do [[ $do_there == *" $do_name "* ]] || declare -f "$do_name"; done < <(compgen -A function)
   } >"$do_folder/values" 2>/dev/null
-  echo "The $(grep -c '[^[:space:]]' "$do_folder/rest") lines after it wait: \`t1omarchy screen do --go-on ${do_folder##*/do-} <<'END'\` takes what to do in place of it, and then does them."
+  echo "The $(grep -c '[^[:space:]]' "$do_folder/rest") lines after it wait: \`t1omarchy screen do --go-on ${do_folder##*/do-} <<'END'\` takes what to do in place of it, or the same line again, and then does them."
 }
 # Also when the program ends itself with `exit`.
 trap 'do_step $do_ending; [[ -e $do_folder/rest ]] || rm -rf "${do_folder:?}"' EXIT
