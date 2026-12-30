@@ -798,8 +798,8 @@ priv struct Target {
 
 priv fn Screen.target(screen: Screen, window: str, acts: bool) -> Target needs { Desktop } fails { Error } {
     let parts = ask(screen, "target", [.Some(window.clone()), if acts { .Some("acts") } else { .None }])?.split("\t")
-    if parts.len() != 5 { fail .Failed("The screen did not describe window $window.") }
-    Target { window: window.clone(), address: parts[0].clone(), process: parts[1].clone(), is_silent: parts[2] == "silent", is_on_desktop: parts[3] == "desktop", is_nameless: parts[4] == "nameless" }
+    if parts.len() < 4 { fail .Failed("The screen did not describe window $window.") }
+    Target { window: window.clone(), address: parts[0].clone(), process: parts[1].clone(), is_silent: parts[2] == "silent", is_on_desktop: parts[3] == "desktop", is_nameless: parts.len() > 4 && parts[4] == "nameless" }
 }
 
 /// Moves a window to another workspace of the same agent.
@@ -1109,11 +1109,12 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
     let words = [option.clone() for option in options if option != "--confirm"]
     if verb == .Read && screen.terminal_text(window, target)? is .Some(text) { return text.clone() }
     if verb == .Press && target.is_on_desktop { return screen.press_guest(window, target, words)? }
-    if target.is_nameless && verb != .Screenshot { return screen.use_words(window, target, verb, words)? }
+    if target.is_nameless && verb != .Screenshot && !words.contains("--text") { return screen.use_words(window, target, verb, words)? }
     if verb == .Press { screen.show_press(window, target, words) }
     let answer = screen.look(target, verb, words)?
     if !target.is_on_desktop && answer.status != .Code(0) && answer.stderr.contains(NO_CONTROLS) {
-        let _ = ask(screen, "nameless", [.Some(window.clone())])?
+        // A screen from before an update knows no such thing, and it is only faster with it.
+        let _ = try { ask(screen, "nameless", [.Some(window.clone())])? }.ok()
         return screen.use_words(window, target, verb, words)?
     }
     if verb == .Press && answer.stderr.contains(ASKS_FIRST) {

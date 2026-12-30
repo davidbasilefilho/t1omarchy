@@ -1304,12 +1304,14 @@ function screen.silence(agent, id)
   silent[id] = true
 end
 
--- When a window told that it names no controls. It takes a third of a second each time to say so.
-local nameless, NAMELESS = {}, 10 -- seconds
+-- When a window told that it names no controls, first and last. It takes a third of a second each time to say so. One
+-- that still starts, as a browser, may name them later, so it is asked each time until it said so for a while.
+local nameless, NAMELESS, STILL_STARTS = {}, 10, 15 -- seconds
 
 function screen.nameless(agent, id)
   own(agent, id)
-  nameless[id] = uptime()
+  local first = nameless[id] and nameless[id].first or uptime()
+  nameless[id] = { first = first, last = uptime() }
 end
 
 function screen.target(agent, id, acts)
@@ -1317,7 +1319,8 @@ function screen.target(agent, id, acts)
   if acts then act(window.workspace.name, id) end
   local place = window.guest and "desktop" or "screen"
   window = window.guest or window
-  local names = nameless[id] and uptime() - nameless[id] < NAMELESS and "nameless" or "names"
+  local told = nameless[id]
+  local names = told and told.last - told.first > STILL_STARTS and uptime() - told.last < NAMELESS and "nameless" or "names"
   answer(table.concat({ window.address, window.pid, silent[id] and "silent" or "open", place, names }, "\t"))
 end
 
