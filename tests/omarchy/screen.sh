@@ -176,7 +176,7 @@ STEPS
   grep "stopped at line 2: press Nowhere" ~/agent/stopped
   screen do --go-on "$(grep -oP '(?<=--go-on )\w+' ~/agent/stopped)" <<<'text >/dev/null'
   for _ in {1..50}; do [[ -s ~/agent/trip.ods ]] && break; sleep 0.2; done
-  unzip -p ~/agent/trip.ods content.xml | grep -q 'column-width="4cm"'
+  unzip -p ~/agent/trip.ods content.xml | grep -qE 'column-width="(4cm|1\.57[0-9]*in)"'
   screen do "$sheet" <<<'if press; do' 2>&1 | grep "nothing was done"
   pkill soffice
   for _ in {1..50}; do screen windows | grep -q "^  $sheet" || break; sleep 0.2; done

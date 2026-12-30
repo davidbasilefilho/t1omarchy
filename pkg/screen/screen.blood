@@ -1340,7 +1340,16 @@ priv fn Screen.look_once(screen: Screen, target: Target, verb: Verb, options: Ve
     command.append_move(["--foreground", "--window", target.address.clone()])
     let environment = screen.environment_of(target)?
     environment.push("OMARCHY_PATH=/usr/share/omarchy")
-    if verb != .Press || target.is_on_desktop { return run(command, environment)? }
+    // A window beside what its workspace shows is not drawn, so a picture of it needs it in view.
+    let is_drawn = verb != .Screenshot || target.is_on_desktop || ask(screen, "is_in_view", [.Some(target.window.clone())])? == "true"
+    if (verb != .Press && is_drawn) || target.is_on_desktop { return run(command, environment)? }
+    if verb == .Screenshot {
+        let _ = screen.take_turn(target.window, false)?
+        screen.settle(target.window)?
+        let picture = try { run(command, environment)? }
+        screen.give_turn()?
+        return picture?
+    }
     // It fills a field of a browser with a keyboard that follows the focus.
     let _ = screen.take_turn(target.window, options.contains("--text"))?
     let answer = try { run(command, environment)? }

@@ -1009,6 +1009,19 @@ function screen.focus(agent, id)
   answer((window.guest or has_focus(id, window.pid)) and "ready" or "wait")
 end
 
+-- With the scrolling layout a window may be beside what its workspace shows. Hyprland does not draw it there, and a
+-- click would land on the output of another workspace. The focus brings the whole window back.
+local function is_in_view(window)
+  local monitor = window.monitor
+  return not monitor or (window.at.x >= monitor.x and window.at.x + window.size.x <= monitor.x + monitor.width
+    and window.at.y >= monitor.y and window.at.y + window.size.y <= monitor.y + monitor.height)
+end
+
+function screen.is_in_view(agent, id)
+  local window = own(agent, id)
+  answer(tostring(window.guest ~= nil or is_in_view(window)))
+end
+
 -- Gives a command, which `owner` names, the focus and the pointer until it is done, and says where the window is.
 -- Answers "wait" while another one has them. What types or points goes to the window in front, so it waits for a
 -- person who is there.
@@ -1021,6 +1034,10 @@ function screen.take(agent, id, owner, follows_focus)
   act(window.workspace.name, id)
   if not is_free() then answer("wait") end
   take_turn(id, owner, follows_focus)
+  if not is_in_view(window) then
+    hl.dispatch(hl.dsp.focus({ window = "stableid:" .. id }))
+    window = hl.get_window("stableid:" .. id) or window
+  end
   answer(table.concat({ window.at.x, window.at.y, window.size.x, window.size.y }, "\t"))
 end
 
