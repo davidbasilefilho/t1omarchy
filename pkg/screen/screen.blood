@@ -788,6 +788,8 @@ priv fn Screen.write_text(screen: Screen, window: str, text: str) -> Arrival nee
             let now = without_spaces(shown)
             // The same text may have been there before.
             if (lines.all { line => times(now, line) > times(earlier, line) }) { return .Whole }
+            // A window that scrolled to the end of a long text shows no more of its start.
+            if is_long && has_end(now, lines) { return .Whole }
             if now != last || screen.is_reading(window)? {
                 last = now
                 still = std.time.Timer.start()
@@ -796,6 +798,13 @@ priv fn Screen.write_text(screen: Screen, window: str, text: str) -> Arrival nee
         std.time.sleep(std.time.millis(5))
     }
     .Lacking
+}
+
+/// Whether a window shows the last lines of a text, and of those before them none out of its turn.
+priv fn has_end(shown: str, lines: Vec<str>) -> bool {
+    let first = lines.find_index { line => shown.contains(line) } ?? lines.len()
+    let end = lines[first..]
+    end.len() >= 3 && end.all { line => shown.contains(line) }
 }
 
 priv fn times(text: str, part: str) -> u64 { text.split(part).len() - 1 }

@@ -378,8 +378,11 @@ sleep 1.5
 bar .
 [[ -z $(where) && $(bar .inside) == true && $(bar .shown) == "$other" ]]
 [[ $(hyprctl -j monitors | jq -r '.[0].specialWorkspace.name') == special:t1omarchy ]]
+# After the last one it goes back to one before it, where agents of the tests above left windows.
 screen close "$next"
 sleep 1
+[[ $(bar .inside) == true && $(bar .shown) != "$other" ]]
+screen hide
 [[ $(bar .inside) == false ]]
 # What a page plays does not reach the person, and the agent hears it.
 window=$(screen browser "file://$HOME/agent/plays.html" | ~/agent/the)

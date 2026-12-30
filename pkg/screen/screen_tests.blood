@@ -1,5 +1,13 @@
 namespace screen
 
+test "a long text that scrolled is there when its end is" {
+    let lines: Vec<str> = ["Day1", "Day2", "Day3", "Day4", "Total"]
+    assert has_end("A3Day3A4Day4A5Total", lines)
+    assert !has_end("A3Day3A5Total", lines)
+    assert !has_end("A2Day2A3Day3A4Day4", lines)
+    assert !has_end("A5Total", lines)
+}
+
 test "text becomes the keys of a US keyboard, unless a letter is not on it" {
     assert strokes("aZ 1!\n") == .Some(":a;SHIFT:z;:space;:1;SHIFT:1;:Return;")
     assert strokes("ação") == .None
