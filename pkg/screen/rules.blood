@@ -1428,10 +1428,18 @@ end
 -- After the answer, which a screen that is gone cannot give.
 local function soon() hl.timer(finish, { type = "oneshot", timeout = 1 }) end
 
+-- Whether a program that an agent started still runs, also one without a window, as a build before a game.
+local function has_programs(agent)
+  local found = io.popen("grep -lsxzF T1OMARCHY_AGENT=" .. agent .. " /proc/[0-9]*/environ")
+  local first = found:read("l")
+  found:close()
+  return first ~= nil
+end
+
 function screen.stop(agent)
   -- One that keeps a workspace with nothing on it loses nothing, and its next command starts the screen again.
   for workspace, other in pairs(holders) do
-    local is_idle = is_empty(workspace) and os.time() - (taken[workspace] or 0) > 60
+    local is_idle = is_empty(workspace) and os.time() - (taken[workspace] or 0) > 60 and not (alive(other) and has_programs(other))
     if other ~= agent and alive(other) and not is_idle then answer("used") end
   end
   soon()
