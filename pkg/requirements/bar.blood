@@ -243,21 +243,31 @@ PanelWindow {
     recent.restart()
     for (const other of [press, dragging, nod, beat]) other.stop()
     if (act.at) {
-      pointer.place = act.at
-      pointer.known = true
-    }
-    if (still) {
-      if (act.to) pointer.place = act.to
-    } else if (act.kind === "drag") dragging.start()
-    else if (act.kind === "scroll") nod.start()
-    else if (act.kind === "type" || !act.at) beat.start()
-    else press.start()
+      pointer.come(act.at)
+      if (still) {
+        if (act.to) pointer.place = act.to
+      } else if (act.kind === "drag") dragging.start()
+      else if (act.kind === "scroll") nod.start()
+      else press.start()
+    } else if (pointer.isThere && !still) beat.start()
     if (act.text) note.show(act.text, act.kind === "key")
-    else if (note.visible && !leaves.running) note.leave()
+    else note.leave()
   }
-  onVisibleChanged: if (!visible) pointer.known = false
+  onWorksChanged: if (!works) {
+    pointer.leave()
+    note.leave()
+  }
+  // Nothing of the last visit is there when the person comes back.
+  onVisibleChanged: if (!visible) {
+    recent.stop()
+    pointer.reset()
+    note.reset()
+  }
 
-  Timer { id: recent; interval: 2500; onTriggered: if (note.visible) note.leave() }
+  Timer { id: recent; interval: 2500 }
+  // The pointer goes when the agent has not used it for a while, also while it writes, and the keys go by themselves too.
+  Timer { id: rests; interval: 3000; onTriggered: pointer.leave() }
+  Timer { id: quiets; interval: 2500; onTriggered: note.leave() }
 
   // The glow while the agent works: a line at the edge of the monitor in two colors of the theme, blurred, so that the
   // corners are as soft as the sides. It fills the gap around the window of the screen, and only its soft end lies on the
@@ -354,9 +364,50 @@ PanelWindow {
     function turn() { if (Math.hypot(behindX, behindY) > 2) way = Math.atan2(behindY, behindX) * 180 / Math.PI }
 
     anchors.fill: parent
-    visible: known
-    opacity: recent.running ? 1 : 0.45
-    Behavior on opacity { NumberAnimation { duration: 400 } }
+    visible: opacity > 0
+    opacity: 0
+    property bool isThere: false
+
+    function come(to) {
+      goes.stop()
+      // It comes where it works, and not from where it was last.
+      if (!isThere) {
+        known = false
+        size = root.still ? 1 : 0.4
+      }
+      place = to
+      known = isThere = true
+      if (root.still) opacity = 1
+      else appears.start()
+      rests.restart()
+    }
+
+    function leave() {
+      if (!isThere) return
+      isThere = false
+      rests.stop()
+      for (const other of [appears, press, dragging, nod, beat]) other.stop()
+      if (root.still) opacity = 0
+      else goes.start()
+    }
+
+    function reset() {
+      for (const other of [appears, press, dragging, nod, beat, goes]) other.stop()
+      rests.stop()
+      known = isThere = false
+      opacity = dip = 0
+    }
+
+    NumberAnimation { id: appears; target: pointer; property: "opacity"; to: 1; duration: 150 }
+    // A small breath first, and then it shrinks away.
+    SequentialAnimation {
+      id: goes
+      NumberAnimation { target: pointer; property: "size"; to: 1.15; duration: 160; easing.type: Easing.OutQuad }
+      ParallelAnimation {
+        NumberAnimation { target: pointer; property: "size"; to: 0.3; duration: 260; easing.type: Easing.InQuad }
+        NumberAnimation { target: pointer; property: "opacity"; to: 0; duration: 260; easing.type: Easing.InQuad }
+      }
+    }
 
     component Round: Rectangle {
       property real stretch: 1
@@ -391,8 +442,7 @@ PanelWindow {
       Round {
         stretch: 1 + (pointer.stretch - 1) / 4
         height: 32 * root.unit
-        // Dark inside, so that the dot shows on a white page too.
-        color: Qt.alpha(Qt.tint(Commons.Color.background, Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)), 0.85)
+        color: Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)
         border { width: 3 * root.unit; color: root.quiet }
       }
     }
@@ -414,6 +464,8 @@ PanelWindow {
         anchors.verticalCenterOffset: -pointer.behindY * held
         height: 10 * root.unit
         color: Commons.Color.foreground
+        // So that it shows on a white page too.
+        border { width: 1.5 * root.unit; color: root.quiet }
       }
     }
 
@@ -466,6 +518,7 @@ PanelWindow {
     function show(text, isKey) {
       said = isKey ? text.replace(/(^|[+ ])([a-z])/g, (all, before, letter) => before + letter.toUpperCase()) : text
       for (const other of [leaves, comes, pressed]) other.stop()
+      quiets.restart()
       if (root.still) opacity = 1
       else if (opacity < 0.5) comes.start()
       else if (isKey) pressed.start()
@@ -473,9 +526,18 @@ PanelWindow {
     }
 
     function leave() {
+      quiets.stop()
+      if (opacity === 0 || leaves.running) return
       for (const other of [comes, pressed]) other.stop()
       if (root.still) opacity = 0
       else leaves.start()
+    }
+
+    function reset() {
+      for (const other of [leaves, comes, pressed]) other.stop()
+      quiets.stop()
+      opacity = drop = 0
+      squash = 1
     }
 
     // It hangs below the pointer on its right, and goes to the other side where the monitor ends. It follows more slowly
