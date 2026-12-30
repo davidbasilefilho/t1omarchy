@@ -90,7 +90,7 @@ vm 'cd ~/agent && ./claude links' || fail "a link of an app did not reach the ag
 
 echo "== an agent points at what has no name, and saves with a shortcut, while the person's pointer stays"
 vm "cat >~/agent/spot.html" <<'END'
-<!doctype html><title>Spot</title><input aria-label=Field oninput="document.title = 'Typed ' + value.length"><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script><button onclick="document.title = 'Bought'">Buy now</button>
+<!doctype html><title>Spot</title><input aria-label=Field oninput="document.title = 'Typed ' + value.length"><script>onmousedown = e => document.title = e.button ? 'Right' : 'Left'</script><button onclick="document.title = 'Bought'">Buy now</button><input type=number aria-label=Size onchange="document.title = 'Size ' + value"><select aria-label=Place onchange="document.title = value"><option>Inside<option>Outside</select><button onclick="document.title = 'Counted'">1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30</button>
 END
 vm "cat >~/agent/points" <<'END'
 export HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:-$(hyprctl instances -j | jq -r '.[0].instance')}
@@ -133,6 +133,14 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   # Omarchy's command would ask on the desktop before this one.
   screen use "$browser" press "Buy now"
   becomes Bought
+  # The right button left the menu of the browser open, which takes the keys.
+  screen key "$browser" Escape
+  # The page takes a number only when the cursor leaves the field, and a name may have the number of a control in it.
+  size=$(screen use "$browser" controls | grep -oP '^  \K\d+(?=,spin button,Size)')
+  screen use "$browser" press "$size" --text 42 --no-changes
+  becomes "Size 42"
+  screen use "$browser" press Place --text Outside --no-changes
+  becomes Outside
   ! screen use "$browser" click 200 30000 || false
   ! screen key "$other" Retrun || false
   [[ $(hyprctl cursorpos) == "$pointer" ]]
@@ -145,6 +153,10 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   fi
   screen type "$sheet" $'one\t\t\ttwo\n'
   screen use "$sheet" read | grep 'A1: one | D1: two'
+  # It lists each menu twice, and a way through one is a single command.
+  screen use "$sheet" press Format Columns "Width..." >~/agent/dialog
+  for _ in {1..20}; do screen windows | grep -q 'soffice,Column Width' && break; sleep 0.3; done
+  screen use "$(screen windows | grep -oP '^  \K\w+(?=.*soffice,Column Width)')" press Cancel --no-changes
   # A slow machine needs seconds for the first dialog, and then a later command names it.
   screen key "$sheet" ctrl+1 >~/agent/dialog
   for _ in {1..20}; do grep -q 'soffice,Format Cells' ~/agent/dialog && break; sleep 0.3; screen use "$sheet" screenshot >>~/agent/dialog; done
@@ -223,7 +235,9 @@ END
 vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or could not help it"
 
 echo "== an agent works in the person's own browser, which stays where it is"
+vm 'mkdir -p ~/.t3/userdata && echo "{\"kept\": 1}" >~/.t3/userdata/settings.json'
 vm './t1omarchy setup interactive --add own-browser --no-snapshot >/dev/null'
+[[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1,"enableAgentBrowserAccess":false}' ]] || fail "T3 Code still gives agents its own browser"
 vm "cat >~/agent/plays.html" <<'END'
 <!doctype html><title>Plays</title><script>onkeydown = () => { const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination); o.start() }</script>
 END
@@ -394,6 +408,7 @@ END
 vm 'cd ~/agent && ./claude walks' || fail "the shortcuts of the person did not move them in the screen"
 vm ./t1omarchy undo
 [[ $(on_bar) == *'"omarchy.workspaces"'* && $(on_bar) != *t1omarchy* ]] || fail "undo left the bar changed: $(on_bar)"
+[[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1}' ]] || fail "undo left the setting of T3 Code changed"
 
 echo "== the workspace of an agent is free when the agent ends"
 vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"

@@ -313,12 +313,14 @@ priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Optio
         let new = screen.windows()?.filter { window => !before.contains(window.id) }
         // A window without the name of its program is most often the picture that a large app shows while it starts,
         // and it goes when the real one comes.
-        let found = new.find { window => !window.program.is_empty() || nameless > 500 }
-        if found is .Some(window) {
+        let named = new.filter { window => !window.program.is_empty() || nameless > 500 }
+        if screen.main_of(named)? is .Some(window) {
             let seen = try { screen.first_look(window.id, .None)? }
             // A large app may show one that it closes again when the real one comes.
             if !(screen.windows()?.any { other => other.id == window.id }) { continue }
-            return (window.clone(), seen?)
+            let shown = seen?
+            if screen.is_picture(window.id, shown)? { before.push(window.id.clone()); continue }
+            return (window.clone(), shown)
         }
         if !new.is_empty() { nameless += 1 }
         // One that only starts another program ends before the window is there.
@@ -330,6 +332,28 @@ priv fn Screen.open_and_wait(screen: Screen, command: Vec<str>, workspace: Optio
     if ended == 0 { fail .Failed("No window of '$name' came up on workspace $opened_on in 20 seconds. It still runs.") }
     let said = try { std.sys.Fs.read_text("$waits.end")? }.ok() ?? ""
     fail .Failed("'$name' ended without a window here. ${if said.trim().is_empty() { "It said nothing. If it was already open on the person's desktop, its window may have come up there." } else { "It said:\n${said.trim()}" }}")
+}
+
+/// The one of the windows that a program just opened that is not above another.
+priv fn Screen.main_of(screen: Screen, windows: Vec<Window>) -> Option<Window> needs { Desktop } fails { Error } {
+    if windows.len() > 1 {
+        for window in windows { if ask(screen, "floats", [.Some(window.id.clone())])? == "false" { return .Some(window.clone()) } }
+    }
+    if windows.is_empty() { .None } else { .Some(windows[0].clone()) }
+}
+
+/// Whether a window is only the picture that a large app shows while it starts: it lies above the others without a
+/// control, and another window comes, or it goes, before the program rests.
+priv fn Screen.is_picture(screen: Screen, window: str, seen: str) -> bool needs { Desktop } fails { Error } {
+    if seen.contains("controls[") || ask(screen, "floats", [.Some(window.clone())])? != "true" { return false }
+    let known = [other.id.clone() for other in screen.windows()?]
+    let _ = ask(screen, "start", [.Some(window.clone())])?
+    while ask(screen, "is_settling", [.Some(window.clone())])? == "true" {
+        std.time.sleep(std.time.millis(20))
+        let now = screen.windows()?
+        if (now.any { other => !known.contains(other.id) }) || !(now.any { other => other.id == window }) { return true }
+    }
+    false
 }
 
 /// Waits until the keys for a window can go to it.
@@ -661,20 +685,33 @@ pub fn Screen.first_look(screen: Screen, window: str, before: Option<str>) -> st
     let text = std.path.join(folder()?, "text-${target.process}")
     if std.sys.Fs.exists(text) catch { std.sys.IoError { .. } => false } { return "" }
     let last = ""
+    let is_there = false
     let timer = std.time.Timer.start()
     // A page from the network may take a while to come.
     while timer.elapsed_ms() < (if target.is_on_desktop { 10_000 } else { 3000 }) {
         let answer = screen.look_once(target, .Controls, [])?
         // A hidden window tells its title late, and for one that keeps the title of another nobody should wait here.
         if answer.stderr.contains(SAME_TITLE) && timer.elapsed_ms() < 2000 { continue }
-        if answer.status != .Code(0) { break }
+        if answer.status != .Code(0) {
+            if !answer.stderr.contains(NO_CONTROLS) { break }
+            let title = if screen.windows()?.find({ other => other.id == window }) is .Some(shown) { shown.title.clone() } else { "" }
+            return toon_of(std.json.encode(Bare { title, note: "This app names no controls. Work from `screenshot`." }))
+        }
         // A page that still loads has the controls of the browser alone at first, and these stay the same.
-        if answer.stdout == last && (!target.is_on_desktop || screen.has_loaded(target, before ?? "")?) { break }
+        // Asked before the list that counts, because a list may be of the page that this one took the place of.
+        if answer.stdout == last && is_there { break }
         last = answer.stdout.clone()
+        is_there = !target.is_on_desktop || screen.has_loaded(target, before ?? "")?
         std.time.sleep(std.time.millis(150))
     }
     if last.is_empty() { "" } else { in_toon(screen.without_bars(target, as_here(last, target))?) }
 }
+
+/// What Omarchy's command says of a window that tells it nothing, as one of a game or an app that draws its buttons.
+priv const NO_CONTROLS: str = "work from a screenshot"
+
+@derive(std.Json)
+priv struct Bare { title: str, note: str }
 
 /// Whether the page that the window of a browser shows is there, as its last list of controls found the window.
 priv fn Screen.has_loaded(screen: Screen, target: Target, before: str) -> bool needs { Machine } fails { Error } {
@@ -783,7 +820,72 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
         screen.press_keys(window, shortcut("Return")?)?
         return "$printed\nPressed Return.\n"
     }
-    finished(answer, target)?
+    if verb == .Press && answer.stderr.contains(CLOSED_LIST) { return screen.choose_in_list(window, target, words)? }
+    if verb == .Press && answer.stderr.contains(NOT_FILLED) { return screen.leave_field(window, target, words, answer)? }
+    if verb == .Press && !target.is_on_desktop && answer.stderr.contains(NO_FOCUS) { let _ = ask(screen, "behind", [.Some(window.clone())])? }
+    let said = finished(answer, target)?
+    // A field for a number shows the text at once, and many programs take it only when the cursor leaves the field.
+    if verb == .Press && said.contains("filled spin button") && !words.contains("--enter") {
+        screen.press_keys(window, shortcut("Tab")?)?
+        screen.settle(window)?
+    }
+    said
+}
+
+priv const NO_FOCUS: str = "did not take focus"
+priv const AMBIGUOUS: str = "is ambiguous"
+
+/// Whether all that a name could mean is one menu that the program lists more than once, as LibreOffice does with
+/// each. Two buttons with one name may do different things, so these stay a question.
+priv fn is_same_menu(said: str) -> bool {
+    let matches = [line.trim().clone() for line in said.lines() if line.starts_with("  ")]
+    !matches.is_empty() && matches[0].starts_with("menu") && matches.all { line => line == matches[0] }
+}
+
+/// Omarchy's command looks at once whether a field has its text, and some programs, as Chrome for a number, tell it
+/// only when the cursor has left the field.
+priv const NOT_FILLED: str = "after filling it, not the text given"
+
+/// Leaves the field that was filled, after which the program tells its text, and says what it is. `answer` stands when
+/// the field still has another one.
+priv fn Screen.leave_field(screen: Screen, window: str, target: Target, options: Vec<str>, answer: std.sys.Output) -> str needs { Machine } fails { Error } {
+    let words = options.clone()
+    let text = take_option(mut words, "--text") ?? ""
+    screen.press_keys(window, shortcut("Tab")?)?
+    screen.settle_to_look(.Some(window.clone()))?
+    // Chrome tells the new number a moment after its page has it.
+    let filled = false
+    let timer = std.time.Timer.start()
+    while !filled && timer.elapsed_ms() < 1000 {
+        let listed = finished(screen.look(target, .Controls, [])?, target)?
+        let rows = [control for line in listed.lines() if read_control(line) is .Some(control)]
+        filled = rows.any { row => (row.number == words[0] || row.name == words[0]) && row.value == text }
+        if !filled { std.time.sleep(std.time.millis(50)) }
+    }
+    if !filled { return finished(answer, target)? }
+    if words.contains("--enter") { screen.press_keys(window, shortcut("Return")?)? }
+    "filled '${words[0]}' = '$text'\n"
+}
+
+/// Omarchy's command chooses only an option that it can read, and many programs tell none before their list is open.
+priv const CLOSED_LIST: str = "first to see the options this app provides"
+
+/// Opens a list and chooses an option of it. Some programs, as LibreOffice, never tell their options, but an open list
+/// goes to the one that is typed.
+priv fn Screen.choose_in_list(screen: Screen, window: str, target: Target, options: Vec<str>) -> str needs { Machine } fails { Error } {
+    let list = options.clone()
+    let option = take_option(mut list, "--text") ?? ""
+    list.retain { word => word != "--enter" && word != "--no-changes" }
+    list.push("--no-changes")
+    let _ = finished(screen.look(target, .Press, list)?, target)?
+    screen.settle(window)?
+    let answer = screen.look(target, .Press, options)?
+    if answer.status == .Code(0) { return finished(answer, target)? }
+    if strokes(option) is .Some(keys) { screen.press_keys(window, keys)? } else { screen.write_letters(target, option)? }
+    screen.settle(window)?
+    screen.press_keys(window, shortcut("Return")?)?
+    screen.settle(window)?
+    "Typed '$option' in the open list and pressed Return. The program does not tell its options, so a screenshot shows which one it took.\n"
 }
 
 /// Omarchy's command leaves a button that buys, sends or deletes to a question on the desktop.
@@ -967,6 +1069,20 @@ priv const SAME_TITLE: str = "and none is clearly"
 
 priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Machine } fails { Error } {
     let answer = screen.look_once(target, verb, options)?
+    if verb == .Press && answer.stderr.contains(AMBIGUOUS) && !options.is_empty() {
+        let listed = options.clone()
+        // A number that is also a part of a name, as 8 of "8-bit", is the one of the list.
+        let is_number = (try { std.num.parse_u64(options[0])? }.ok()).is_some()
+        if !is_number && is_same_menu(answer.stderr) {
+            let found = screen.look_once(target, .Controls, ["--find", options[0].clone()])?.stdout.lines()
+            let rows = [control for line in found if read_control(line) is .Some(control)]
+            if rows.find({ row => row.role.starts_with("menu") && row.name == options[0] }) is .Some(row) { listed[0] = row.number.clone() }
+        }
+        if is_number || listed[0] != options[0] {
+            listed.push("--listed")
+            answer = screen.look_once(target, verb, listed)?
+        }
+    }
     for _ in 0..40 {
         if !answer.stderr.contains(SAME_TITLE) && !answer.stdout.contains(SAME_TITLE) { break }
         // Waiting helps only when the title is late.
