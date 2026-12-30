@@ -303,8 +303,8 @@ PanelWindow {
     Behavior on opacity { NumberAnimation { duration: 300 } }
   }
 
-  // The pointer of the agent: a dot that goes ahead in its ring, and the ring, which swings after it in an arc. Both stretch on their way,
-  // rise before they are pressed down, and stay down while they drag. While the agent writes, they beat.
+  // The pointer of the agent: a dot that goes ahead in its ring, and the ring, which swings after it in an arc. The dot stretches on
+  // its way. Both rise before they are pressed down, and stay down while they drag. While the agent writes, they beat.
   Item {
     id: pointer
     property bool known: false
@@ -317,7 +317,7 @@ PanelWindow {
     // How far the ring is behind says how fast they go.
     readonly property real behindX: dot.x - ring.x
     readonly property real behindY: dot.y - ring.y
-    readonly property real stretch: 1 + Math.min(Math.hypot(behindX, behindY) / 400, 0.4)
+    readonly property real stretch: 1 + Math.min(Math.hypot(behindX, behindY) / 250, 0.5)
     property real way: 0
     onBehindXChanged: turn()
     onBehindYChanged: turn()
@@ -328,13 +328,14 @@ PanelWindow {
     opacity: recent.running ? 1 : 0.45
     Behavior on opacity { NumberAnimation { duration: 400 } }
 
-    component Stretched: Rectangle {
+    component Round: Rectangle {
+      property real stretch: 1
       anchors.centerIn: parent
       width: height
       radius: height / 2
       transform: [
         Rotation { origin.x: width / 2; origin.y: height / 2; angle: -pointer.way },
-        Scale { origin.x: width / 2; origin.y: height / 2; xScale: pointer.size * pointer.stretch; yScale: pointer.size / pointer.stretch },
+        Scale { origin.x: width / 2; origin.y: height / 2; xScale: pointer.size * stretch; yScale: pointer.size / stretch },
         Rotation { origin.x: width / 2; origin.y: height / 2; angle: pointer.way }
       ]
     }
@@ -357,7 +358,7 @@ PanelWindow {
         opacity: 0
       }
 
-      Stretched {
+      Round {
         height: 32
         color: Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)
         border { width: 3; color: root.quiet }
@@ -372,9 +373,10 @@ PanelWindow {
       Behavior on y { enabled: pointer.known; NumberAnimation { duration: pointer.drags ? 360 : 200; easing.type: Easing.InOutSine } }
 
       // It leans on the side of the ring where they go, and never leaves it.
-      Stretched {
+      Round {
+        stretch: pointer.stretch
         readonly property real far: Math.hypot(pointer.behindX, pointer.behindY)
-        readonly property real held: far > 9 ? 1 - 9 / far : 0
+        readonly property real held: far > 7 ? 1 - 7 / far : 0
         anchors.horizontalCenterOffset: -pointer.behindX * held
         anchors.verticalCenterOffset: -pointer.behindY * held
         height: 10
