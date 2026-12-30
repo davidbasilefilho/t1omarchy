@@ -42,7 +42,7 @@ pub enum ScreenAction {
         @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. press takes several controls in a row, each with its own options. A name is a regular expression, and one written as it stands in the list wins. With the pointer: click <place> [--button right] [--double], drag <place> <place> and scroll <notches> [place], with --hold ctrl or shift to add to what is selected. A place is the name of a control or <x> <y> as in the screenshot, and +<x> +<y> after a drag says how far")
         command: Vec<str>,
     },
-    @cli.Command(help: "Run a bash program for a whole task, which comes on the standard input, and print one short answer. Its functions work in the window: press, type, key, click, drag, scroll, controls, close, text for what it says, shot <file> for a picture. new waits for the window that the step before opens and goes on in it until it closes. open and browse start one. It stops at the first line that fails")
+    @cli.Command(help: "Run a bash program for a whole task, which comes on the standard input, and print one short answer. Its functions work in the window: press, type, key, click, drag, scroll, controls, close, text for what it says, shot <file> for a picture. new waits for the window that the step before opens and goes on in it until it closes. wait_for <text> [seconds] waits until the window shows it, as a page that still loads. open and browse start one. It stops at the first line that fails")
     Do {
         @cli.Command(positional: true, help: "The window where it starts. Without it, the first step opens one")
         window: Option<str>,

@@ -12,6 +12,9 @@ priv fn fitting(names: Vec<str>, wanted: str) -> Vec<u64> {
         let matcher: Option<regex.Matcher> = try { regex.Matcher.compile("(?i)$wanted", regex.CompileOptions { budget: .Runtime })? }.ok()
         if matcher is .Some(expression) { found = places.filter { index => regex.is_match(expression, names[index]) } }
     }
+    // Words that were read from a picture may have lost the space between them.
+    let tight = without_spaces(wanted.lower())
+    if found.is_empty() && !tight.is_empty() { found = places.filter { index => without_spaces(names[index].lower()).contains(tight) } }
     found
 }
 
@@ -29,4 +32,5 @@ test "a name is an expression, and one that is there as it was written wins" {
     assert fitting(names, "Price ($$)") == [6]
     assert fitting(names, "($$)") == [6]
     assert fitting(names, "Import").is_empty()
+    assert fitting(["EditMode"], "Edit Mode") == [0]
 }

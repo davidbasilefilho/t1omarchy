@@ -114,11 +114,13 @@ pub fn start() -> Screen needs { Machine } fails { Error } {
     write(home, "bin/omarchy-launch-browser", LINK)?
     write(home, "bin/omarchy-launch-webapp", LINK)?
     write(home, "browser", BROWSER)?
+    write(home, "bus.conf", BUS.replace("HOME", home))?
+    write(home, "services/org.freedesktop.secrets.service", NO_SECRETS)?
     // systemd refuses a second unit with this name, so agents that start it at once get one screen. The unit
     // keeps the memory of all apps from filling the machine, which has other work too, and at the end takes
     // along what they left. An app that is ended for its memory does not take the others with it.
     // `systemctl stop` is refused, because it would end the work of every agent there. When the unit is killed from outside, the shell outlives the Hyprland, which writes for the bar until it ends.
-    let inside = "trap : TERM; T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session -- Hyprland --config $home/screen.lua; while pgrep -xf \"Hyprland --config $home/screen.lua\" >/dev/null; do sleep 0.1; done; rm -f $home-bar.json; pactl list short modules | grep sink_name=t1omarchy | cut -f1 | xargs -r pactl unload-module; systemctl --user kill t1omarchy-screen.scope; sleep 2; systemctl --user kill -s KILL t1omarchy-screen.scope"
+    let inside = "trap : TERM; T1OMARCHY_DESKTOP=$$HYPRLAND_INSTANCE_SIGNATURE dbus-run-session --config-file=$home/bus.conf -- Hyprland --config $home/screen.lua; while pgrep -xf \"Hyprland --config $home/screen.lua\" >/dev/null; do sleep 0.1; done; rm -f $home-bar.json; pactl list short modules | grep sink_name=t1omarchy | cut -f1 | xargs -r pactl unload-module; systemctl --user kill t1omarchy-screen.scope; sleep 2; systemctl --user kill -s KILL t1omarchy-screen.scope"
     let screen = "systemd-run --user --scope --collect --quiet --unit=t1omarchy-screen --property=MemoryMax=35% --property=MemorySwapMax=0 --property=OOMPolicy=continue --property=RefuseManualStop=yes env --unset=NOTIFY_SOCKET sh -c '$inside'"
     let rule = r#"{ workspace = "special:t1omarchy-rest silent", focus_on_activate = false, no_initial_focus = true, render_unfocused = true, no_close_for = 2000000000, border_size = 0 }"#
     // More than once, because the unit of a screen that just ended may still be there.
@@ -131,6 +133,22 @@ pub fn start() -> Screen needs { Machine } fails { Error } {
     }
     fail .Failed("The screen did not start in 15 seconds.")
 }
+
+/// The bus of the screen. The first folder with a service wins.
+priv const BUS: str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <servicedir>HOME/services</servicedir>
+  <include>/usr/share/dbus-1/session.conf</include>
+</busconfig>
+"#
+
+/// The keyring of the person is not for agents, and a second one cannot start here. Without this a program that asks for it,
+/// as every browser before its first page, waits 25 seconds for the answer.
+priv const NO_SECRETS: str = """
+[D-BUS Service]
+Name=org.freedesktop.secrets
+Exec=/usr/bin/false
+"""
 
 /// Starts a program on the desktop of the person, which holds the window of the screen.
 priv fn launch(command: str, rule: str) needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { Error } {
@@ -342,6 +360,23 @@ pub fn Screen.message(screen: Screen, window: str) -> Option<Message> needs { Ma
 pub fn Screen.text(screen: Screen, window: str) -> str needs { Machine } fails { Error } {
     screen.settle_to_look(.Some(window.clone()))?
     screen.work(window, .Read, [])?
+}
+
+/// Waits until the window has `wanted` in its title, in the name of a control or in what it says, as the results of a page.
+pub fn Screen.wait_for_text(screen: Screen, window: str, wanted: str, seconds: u64) needs { Machine } fails { Error } {
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < seconds * 1000 {
+        let shown: Vec<str> = [screen.title_of_window(window)?]
+        shown.append_move([control.name.clone() for line in screen.work(window, .Controls, [])?.lines() if read_control(line) is .Some(control)])
+        if fitting(shown, wanted).is_empty() {
+            // A page may say what no control has the name of.
+            let said: Option<str> = try { screen.work(window, .Read, [])? }.ok()
+            shown = [line.clone() for line in (said ?? "").lines()]
+        }
+        if !fitting(shown, wanted).is_empty() { return }
+        std.time.sleep(std.time.millis(100))
+    }
+    fail .Failed("The window did not show '$wanted' in $seconds seconds.")
 }
 
 /// Waits for the window that a program shows in front of the one that it just opened, as LibreOffice to welcome, which
@@ -900,7 +935,7 @@ pub fn Screen.first_look(screen: Screen, window: str, before: Option<str>) -> st
     let is_there = false
     let timer = std.time.Timer.start()
     // A page from the network may take a while to come.
-    while timer.elapsed_ms() < (if target.is_on_desktop { 10_000 } else { 3000 }) {
+    while timer.elapsed_ms() < (if target.is_on_desktop || (!is_there && !last.is_empty()) { 10_000 } else { 3000 }) {
         let answer = screen.look_once(target, .Controls, [])?
         // A hidden window tells its title late, and for one that keeps the title of another nobody should wait here.
         if answer.stderr.contains(SAME_TITLE) && timer.elapsed_ms() < 2000 { continue }
@@ -913,7 +948,9 @@ pub fn Screen.first_look(screen: Screen, window: str, before: Option<str>) -> st
         // Asked before the list that counts, because a list may be of the page that this one took the place of.
         if answer.stdout == last && is_there { break }
         last = answer.stdout.clone()
-        is_there = !target.is_on_desktop || screen.has_loaded(target, before ?? "")?
+        // Another program than a browser has no page to wait for.
+        let page = screen.ask_page(target, HAS_LOADED, before ?? "")?.status
+        is_there = if target.is_on_desktop { page == .Code(0) } else { page != .Code(2) && !last.contains(SAYS_NO_PAGE) }
         std.time.sleep(std.time.millis(150))
     }
     if last.is_empty() { "" } else { in_toon(screen.without_bars(target, as_here(last, target))?, false) }
@@ -925,13 +962,11 @@ priv const HIDES_PAGES: str = "The person's browser was started without showing 
 /// What Omarchy's command says of a window that tells it nothing, as one of a game or an app that draws its buttons.
 priv const NO_CONTROLS: str = "work from a screenshot"
 
+/// What it says of a browser whose page is not there, and also of one that has not shown it yet.
+priv const SAYS_NO_PAGE: str = "publish their page only"
+
 @derive(std.Json)
 priv struct Bare { title: str, note: str }
-
-/// Whether the page that the window of a browser shows is there, as its last list of controls found the window.
-priv fn Screen.has_loaded(screen: Screen, target: Target, before: str) -> bool needs { Machine } fails { Error } {
-    screen.ask_page(target, HAS_LOADED, before)?.status == .Code(0)
-}
 
 /// Runs a script that goes on after `FIND_PAGE`, with a word of its own as `$3`.
 priv fn Screen.ask_page(screen: Screen, target: Target, script: str, word: str) -> std.sys.Output needs { Machine } fails { Error } {
@@ -979,7 +1014,9 @@ priv fn Screen.in_menu(screen: Screen, window: str, menu: str, step: Vec<str>, i
     let fits = fitting([item[2].clone() for item in able], name)
     if fits.is_empty() { fail .Failed("The menu '$menu' has no ${if is_last { "item" } else { "menu" }} '$name', so nothing was chosen. It has: ${std.text.join([item[2].clone() for item in items], " | ")}.") }
     if fits.len() > 1 { fail .Failed("'$name' fits more than one of the menu '$menu', so nothing was chosen: ${std.text.join([able[place][2].clone() for place in fits], " | ")}.") }
-    [if word == name { able[fits[0]][0].clone() } else { word.clone() } for word in step]
+    let left = step.clone()
+    let _ = take_option(mut left, "--role")
+    [if word == name { able[fits[0]][0].clone() } else { word.clone() } for word in left]
 }
 
 /// The items of the open menu `$2`, each as its number, its role and its name, from the list that Omarchy's command keeps.
@@ -1143,10 +1180,10 @@ done
 
 /// The page is empty until it comes, and then busy while it loads, which is state 3. Before it, the window may show the
 /// page that it takes the place of and one of the browser for a new tab. `$3` has those that are known.
-priv const HAS_LOADED: str = r#"[[ " $3 " != *" $node "* && $(ask get-property "$app" "$node" $at ChildCount) != "i 0" ]] || exit 1
-[[ $(ask call "$app" "$node" org.a11y.atspi.Document GetAttributeValue s URI) != 's "chrome://new'* ]] || exit 1
+priv const HAS_LOADED: str = r#"[[ " $3 " != *" $node "* && $(ask get-property "$app" "$node" $at ChildCount) != "i 0" ]] || exit 2
+[[ $(ask call "$app" "$node" org.a11y.atspi.Document GetAttributeValue s URI) != 's "chrome://new'* ]] || exit 2
 read -r _ _ states _ < <(ask call "$app" "$node" $at GetState)
-(( !(states >> 3 & 1) ))"#
+(( !(states >> 3 & 1) )) || exit 2"#
 
 /// The numbers of the controls on the page. The page counts its way up to the window, which is how the list says
 /// where each control is.
@@ -1169,14 +1206,20 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
     if verb == .Press && target.is_on_desktop { return screen.press_guest(window, target, words)? }
     if target.is_nameless && verb != .Screenshot && !words.contains("--text") { return screen.use_words(window, target, verb, words)? }
     if verb == .Press { screen.show_press(window, target, words) }
-    if verb == .Controls && words.find_index({ word => word == "--find" }) is .Some(place) && place + 1 < words.len() && has_signs(words[place + 1]) {
-        let all = finished(screen.look(target, verb, [])?, target)?.lines()
+    if verb == .Controls && words.find_index({ word => word == "--find" }) is .Some(place) && place + 1 < words.len() && has_signs(words[place + 1]) && screen.listed(target)? is .Some(listed) {
+        let all = finished(listed, target)?.lines()
         let rows = [read_control(line) for line in all]
         let fits = fitting([if row is .Some(control) { control.name.clone() } else { "" } for row in rows], words[place + 1])
         let kept = [all[index].clone() for index in 0..all.len() if index == 0 || fits.contains(index)]
         return "${std.text.join(kept, "\n")}\n${if fits.is_empty() { "No control matches '${words[place + 1]}'\n" } else { "" }}"
     }
     let answer = screen.look(target, verb, words)?
+    // A page that is drawn again names nothing for a moment, and one that named something is no window without names.
+    for _ in 0..5 {
+        if answer.status == .Code(0) || !answer.stderr.contains(NO_CONTROLS) || !named_before(target) { break }
+        screen.settle_to_look(.Some(window.clone()))?
+        answer = screen.look(target, verb, words)?
+    }
     if !target.is_on_desktop && answer.status != .Code(0) && answer.stderr.contains(NO_CONTROLS) {
         // A screen from before an update knows no such thing, and it is only faster with it.
         let _ = try { ask(screen, "nameless", [.Some(window.clone())])? }.ok()
@@ -1201,6 +1244,18 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
         screen.settle(window)?
     }
     said
+}
+
+/// The controls of a window, and `.None` when it names none.
+priv fn Screen.listed(screen: Screen, target: Target) -> Option<std.sys.Output> needs { Machine } fails { Error } {
+    let answer = screen.look(target, .Controls, [])?
+    if answer.status != .Code(0) && answer.stderr.contains(NO_CONTROLS) { .None } else { .Some(answer) }
+}
+
+/// Whether the last list of Omarchy's command for this window had a control.
+priv fn named_before(target: Target) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? ""
+    (try { std.sys.Fs.read_text(std.path.join(home, "omarchy-computer/controls.${target.address}.json"))? }.ok() ?? "").contains("\"n\":")
 }
 
 /// The names in a window that has few of them, as a dialog, so that who used a wrong one need not ask for the list.
@@ -1662,15 +1717,28 @@ pub fn Screen.learn(screen: Screen, window: str, from: str, way: str) needs { Ma
 /// windows may have the same one.
 priv const SAME_TITLE: str = "and none is clearly"
 
+/// The words of a press with the number of its control in the last list, which takes no role.
+priv fn as_listed(options: Vec<str>, number: str) -> Vec<str> {
+    let listed = options.clone()
+    let _ = take_option(mut listed, "--role")
+    listed[0] = number.clone()
+    listed.push("--listed")
+    listed
+}
+
+/// The controls with the role that a press names, or all of them.
+priv fn of_role(rows: Vec<Control>, options: Vec<str>) -> Vec<Control> {
+    let words = options.clone()
+    let role = take_option(mut words, "--role") ?? ""
+    rows.filter { row => role.is_empty() || row.role == role }
+}
+
 priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Machine } fails { Error } {
     let answer = screen.look_once(target, verb, options)?
     if verb == .Press && !options.is_empty() && answer.stderr.contains(NOT_THERE) && has_signs(options[0]) {
-        let rows = [control for line in screen.look_once(target, .Controls, [])?.stdout.lines() if read_control(line) is .Some(control)]
+        let rows = of_role([control for line in screen.look_once(target, .Controls, [])?.stdout.lines() if read_control(line) is .Some(control)], options)
         if !fitting([row.name.clone() for row in rows], options[0]).is_empty() {
-            let listed = options.clone()
-            listed[0] = the_control(rows, options[0])?.number.clone()
-            listed.push("--listed")
-            answer = screen.look_once(target, verb, listed)?
+            answer = screen.look_once(target, verb, as_listed(options, the_control(rows, options[0])?.number))?
         }
     }
     // What the step before asked for may still be on its way to the names, as a page that is drawn again.
@@ -1681,11 +1749,8 @@ priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str
     }
     if verb == .Press && !options.is_empty() && (answer.stderr.contains(UNSURE) || answer.stderr.contains(AMBIGUOUS)) {
         let found = screen.look_once(target, .Controls, ["--find", options[0].clone()])?.stdout.lines()
-        if meant([control for line in found if read_control(line) is .Some(control)], options) is .Some(control) {
-            let listed = options.clone()
-            listed[0] = control.number.clone()
-            listed.push("--listed")
-            answer = screen.look_once(target, verb, listed)?
+        if meant(of_role([control for line in found if read_control(line) is .Some(control)], options), options) is .Some(control) {
+            answer = screen.look_once(target, verb, as_listed(options, control.number))?
         }
     }
     if verb == .Press && answer.stderr.contains(AMBIGUOUS) && !options.is_empty() {

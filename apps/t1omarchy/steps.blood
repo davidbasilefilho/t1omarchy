@@ -15,7 +15,7 @@ printf '%s\n' "$3" >"$do_folder/steps"
 if [[ $4 ]]; then cat "$do_waiting/rest" >>"$do_folder/steps"; cp "$do_waiting/state" "$do_folder/state"; cp "$do_waiting/values" "$do_folder/before"; fi
 do_said=$(bash -n "$do_folder/steps" 2>&1) || { echo "This is not valid bash, so nothing was done: ${do_said//"$do_folder/steps: "/}" >&2; rm -rf "${do_folder:?}"; exit 1; }
 do_step() { "$T1OMARCHY" screen step "$@" </dev/null; }
-for do_name in type key press text controls shot click drag scroll new open browse close; do eval "$do_name() { do_step $do_name \"\$@\" || return; }"; done
+for do_name in type key press text controls shot click drag scroll new open browse close wait_for; do eval "$do_name() { do_step $do_name \"\$@\" || return; }"; done
 if [[ $4 && -z $do_window ]]; then do_step again; else do_step begin $do_window; fi || {
   # It says where the steps are when a window came in front of the one that they are for, and then all of them wait.
   [[ -s $do_folder/state ]] || { rm -rf "${do_folder:?}"; exit 1; }
@@ -168,7 +168,7 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
         place.windows.push(came[came.len() - 1].clone())
     }
     let window = window_of(place)?
-    let only_looks = verb == "shot" || verb == "text" || verb == "controls"
+    let only_looks = verb == "shot" || verb == "text" || verb == "controls" || verb == "wait_for"
     if !only_looks { place.way = way_of(words) }
     let is_listed = verb == "controls" && options.is_empty()
     save_place(file, Place { known: if only_looks { place.known.clone() } else { open.clone() }, windows: place.windows.clone(), way: place.way.clone(), listed: if is_listed { window.clone() } else if verb == "shot" { place.listed.clone() } else { "" } })?
@@ -250,6 +250,10 @@ priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) 
             if !picture.contains("--out") || !said.contains("(scale 1)") { std.sys.Stdio.write_out(said)? }
         },
         "text" => std.sys.Stdio.write_out("${running.text(window)?.trim()}\n")?,
+        "wait_for" => {
+            if options.is_empty() { fail .Refused("wait_for needs the text to wait for.") }
+            running.wait_for_text(window, options[0], if options.len() > 1 { std.num.parse_u64(options[1]) ?? 10 } else { 10 })?
+        },
         "controls" => std.sys.Stdio.write_out(running.use_window(window, .Controls, options)?)?,
         _ => fail .Refused("'$verb' is not a step."),
     }
