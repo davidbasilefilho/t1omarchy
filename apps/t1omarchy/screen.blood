@@ -257,7 +257,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             }
         },
         .Key { window, shortcuts } => {
-            running.press_all_keys(id_of(window), shortcuts.clone())?
+            running.press_all_keys(id_of(window), shortcuts)?
             running.settle(id_of(window))?
             say_news(running, "", "", .Some(Step { window: id_of(window), way: way_of(after("key", shortcuts)) }), true)?
         },

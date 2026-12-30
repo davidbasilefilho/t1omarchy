@@ -1,7 +1,7 @@
 [tools]
 # Exact, because before 1.0 any release of Blood can break the code. An upgrade is a change of its
 # own: follow `blood guide upgrading`, then run `mise run skill`.
-blood = "0.0.25"
+blood = "0.0.28"
 hk = "2"
 # Checks the GitHub Actions workflows; the `lint:workflows` task runs it.
 arbitre = "3"
