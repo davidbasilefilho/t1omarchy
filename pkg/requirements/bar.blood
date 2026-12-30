@@ -265,7 +265,7 @@ PanelWindow {
       blurEnabled: true
       blurMax: 64
       blur: 1
-      blurMultiplier: 0.6
+      blurMultiplier: 0.15
     }
 
     Repeater {
@@ -274,7 +274,7 @@ PanelWindow {
       Rectangle {
         required property int index
         readonly property bool lies: index < 2
-        readonly property int depth: Style.space(10)
+        readonly property int depth: Style.space(8)
         x: index === 3 ? glow.width - depth : 0
         y: index === 1 ? glow.height - depth : 0
         width: lies ? glow.width : depth
