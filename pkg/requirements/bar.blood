@@ -195,7 +195,7 @@ BarWidget {
         anchors.centerIn: parent
         width: parent.width - Style.space(2)
         height: Math.min(parent.height, Style.space(20))
-        radius: Math.max(Style.cornerRadius, Style.space(4))
+        radius: Style.cornerRadius
         // An older Omarchy has no color for warnings.
         color: root.inside ? Commons.Color.urgent : root.waits ? Commons.Color.warning || Commons.Color.urgent : Commons.Color.accent
         visible: root.used || root.inside
@@ -476,12 +476,25 @@ PanelWindow {
       else leaves.start()
     }
 
-    anchors.horizontalCenter: parent.horizontalCenter
-    // Above the short notices of Omarchy.
-    y: root.height - height - Style.space(150) + drop
+    // It hangs below the pointer on its left, and goes to the other side where the monitor ends. It follows more slowly
+    // than the ring. Before the first place of the pointer it stands above the short notices of Omarchy.
+    readonly property real away: 20 * root.unit
+    readonly property bool isRight: pointer.toX - away - width < root.gap
+    readonly property bool isAbove: pointer.toY + away + height > root.height - root.gap
+    property real side: !pointer.known ? 0.5 : isRight ? 0 : 1
+    property real rise: pointer.known && !isAbove ? 0 : 1
+    property real alongX: !pointer.known ? root.width / 2 : pointer.toX + (isRight ? away : -away)
+    property real alongY: !pointer.known ? root.height - Style.space(150) : pointer.toY + (isAbove ? -away : away)
+    x: alongX - width * side
+    y: alongY - height * rise + drop
+    component Follow: SpringAnimation { spring: 3; damping: 0.3; epsilon: 0.5 }
+    Behavior on alongX { enabled: note.visible && !root.still; Follow {} }
+    Behavior on alongY { enabled: note.visible && !root.still; Follow {} }
+    Behavior on side { enabled: note.visible && !root.still; NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
+    Behavior on rise { enabled: note.visible && !root.still; NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
     width: caption.width + Style.space(24)
     height: caption.implicitHeight + Style.space(14)
-    radius: Math.max(Style.cornerRadius, Style.space(6))
+    radius: Style.cornerRadius
     color: Commons.Color.background
     border { width: root.line; color: root.accent }
     // The box grows to a longer text, which waits inside it.
