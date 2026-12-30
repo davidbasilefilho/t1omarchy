@@ -25,7 +25,10 @@ priv fn read_process(id: str) -> Option<Process> needs { std.sys.Fs } {
 /// The commands of one agent come from the same process, and its workspaces are free when that ends. An
 /// agent may start a copy of itself for one command, so of several in a row the first one counts. The bar, a
 /// notification and a shortcut leave the program that they start on its own, and then it speaks for itself.
-priv fn caller() -> str needs { std.sys.Fs } fails { Error } {
+///
+/// One process may also serve several conversations at once, as the server of Codex does for each one in T3 Code. Each is
+/// an agent of its own, which would see and use the windows of the others otherwise.
+priv fn caller() -> str needs { std.sys.Env, std.sys.Fs } fails { Error } {
     let agents = requirements.agents()
     let id = "self"
     let session = ""
@@ -33,14 +36,30 @@ priv fn caller() -> str needs { std.sys.Fs } fails { Error } {
     while id != "0" {
         let .Some(process) = read_process(id) else { break }
         if id == "self" { session = process.session.clone() }
-        if agent is .Some((name, found)) && name != process.name { return found.clone() }
+        if agent is .Some((name, found)) && name != process.name { return "$found${conversation()}" }
         if agents.contains(process.name) { agent = .Some((process.name.clone(), "$id:${process.started}")) }
         id = process.parent.clone()
     }
-    if agent is .Some((_, found)) { return found.clone() }
+    if agent is .Some((_, found)) { return "$found${conversation()}" }
     let leader = read_process(session)
     let .Some(asks) = if leader.is_some() { leader } else { read_process("self") } else { fail .Failed("The program that asks could not be found in /proc.") }
     "${asks.id}:${asks.started}"
+}
+
+/// The conversation that a command is for, as its program tells it.
+priv fn conversation() -> str needs { std.sys.Env } {
+    let told = std.sys.Env.var_non_empty("CODEX_THREAD_ID") ?? std.sys.Env.var_non_empty("T3CODE_THREAD_ID") ?? ""
+    if told.is_empty() { "" } else { ":${plain_name(told)}" }
+}
+
+/// The end of a name with only signs that need no quotes anywhere.
+priv fn plain_name(told: str) -> str {
+    let name = ""
+    for at in 0..told.len() {
+        let sign = told.byte(at)
+        if (sign >= '0' && sign <= '9') || (sign >= 'a' && sign <= 'z') || (sign >= 'A' && sign <= 'Z') { name.push(told[at..at + 1]) }
+    }
+    name[std.num.max(name.len(), 40) - 40..name.len()].clone()
 }
 
 /// This command itself, in the same form.

@@ -1,0 +1,262 @@
+namespace t1omarchy
+
+/// Runs a program in bash that an agent wrote for a whole task. Agents know bash already, so there is nothing to learn
+/// but a few functions, and what the screen shows can decide the next step without a turn of the agent.
+///
+/// `$1` is the path of t1omarchy, `$2` the window where the steps start, `$3` the program, and `$4` the name under which
+/// the steps wait that come after one that failed, so that nobody writes them twice. Each function is one `screen step`, which
+/// finds the window of the moment in the file `$T1OMARCHY_DO`.
+priv const STEPS: str = r#"T1OMARCHY=$1 do_window=$2 do_waiting=$XDG_RUNTIME_DIR/t1omarchy/do-$4
+[[ -z $4 || -e $do_waiting/rest ]] || { echo "No steps wait as '$4'." >&2; exit 1; }
+find "$XDG_RUNTIME_DIR/t1omarchy" -maxdepth 1 -name 'do-*' -mmin +120 -exec rm -rf {} + 2>/dev/null
+do_folder=$(mktemp -d "$XDG_RUNTIME_DIR/t1omarchy/do-XXXXXX") || exit
+export T1OMARCHY T1OMARCHY_DO=$do_folder/state
+printf '%s\n' "$3" >"$do_folder/steps"
+if [[ $4 ]]; then cat "$do_waiting/rest" >>"$do_folder/steps"; cp "$do_waiting/state" "$do_folder/state"; cp "$do_waiting/values" "$do_folder/before"; fi
+do_said=$(bash -n "$do_folder/steps" 2>&1) || { echo "This is not valid bash, so nothing was done: ${do_said//"$do_folder/steps: "/}" >&2; rm -rf "${do_folder:?}"; exit 1; }
+do_step() { "$T1OMARCHY" screen step "$@" </dev/null; }
+for do_name in type key press text controls shot click drag scroll new open browse close; do eval "$do_name() { do_step $do_name \"\$@\" || return; }"; done
+if [[ $4 && -z $do_window ]]; then do_step again; else do_step begin $do_window; fi || { rm -rf "${do_folder:?}"; exit 1; }
+[[ -z $4 ]] || rm -rf "${do_waiting:?}"
+do_ending=end
+# In a subshell it is the line with the subshell that failed.
+do_stopped() {
+  (( BASHPID == $$ )) || exit 1
+  do_ending=stopped
+  echo "It stopped at line $1: $(sed -n "$1p" "$do_folder/steps"). What came before it is done."
+  do_keep "$1"
+  exit 1
+}
+# The steps after the one that failed wait with the variables and functions that they use. Those of a loop or a function
+# that is half done cannot, and then either part is no program by itself.
+do_keep() {
+  local do_last=$1 do_end do_name
+  do_end=$(wc -l <"$do_folder/steps")
+  until sed -n "$1,${do_last}p" "$do_folder/steps" | bash -n 2>/dev/null && sed -n "$((do_last + 1)),\$p" "$do_folder/steps" | bash -n 2>/dev/null; do (( ++do_last < do_end )) || return 0; done
+  sed -n "$((do_last + 1)),\$p" "$do_folder/steps" >"$do_folder/rest"
+  grep -q '[^[:space:]]' "$do_folder/rest" || { rm "$do_folder/rest"; return 0; }
+  {
+    printf 'cd %q\n' "$PWD"
+    while read -r do_name; do [[ $do_there == *" $do_name "* || $do_name == do_* || $do_name == BASH* || $do_name == PIPESTATUS ]] || declare -p "$do_name"; done < <(compgen -v)
+    while read -r do_name; do [[ $do_there == *" $do_name "* ]] || declare -f "$do_name"; done < <(compgen -A function)
+  } >"$do_folder/values" 2>/dev/null
+  echo "The $(grep -c '[^[:space:]]' "$do_folder/rest") lines after it wait: \`t1omarchy screen do --go-on ${do_folder##*/do-} <<'END'\` takes what to do in place of it, and then does them."
+}
+# Also when the program ends itself with `exit`.
+trap 'do_step $do_ending; [[ -e $do_folder/rest ]] || rm -rf "${do_folder:?}"' EXIT
+do_there=" $(compgen -v | tr '\n' ' ') $(compgen -A function | tr '\n' ' ') "
+[[ ! -e $do_folder/before ]] || source "$do_folder/before"
+set -eE
+trap 'do_stopped "$LINENO"' ERR
+source "$do_folder/steps"
+trap - ERR"#
+
+priv fn do_steps(window: Option<str>, waiting: Option<str>) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { screen.Error } {
+    if std.sys.Stdio.is_tty(0) { fail .Refused("The program comes on the standard input, as in: t1omarchy screen do <<'END'") }
+    let steps = try { std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()? } catch { std.sys.IoError { .. } | std.Malformed { .. } => fail .Failed("The program could not be read.") }
+    if steps.trim().is_empty() && waiting.is_none() { fail .Refused("The program comes on the standard input, as in: t1omarchy screen do <<'END'") }
+    let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail .Failed("The path of t1omarchy could not be found.") }
+    let cmd = std.sys.command("bash")
+    cmd.args = ["-c", STEPS, "do", program, (window ?? "").clone(), steps, (waiting ?? "").clone()]
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    let done = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail .Failed("bash did not start.") }
+    if done.status == .Code(0) { 0 } else { 1 }
+}
+
+/// Where the steps are between two of them.
+priv struct Place {
+    /// The windows that were there before the last step that did something. A picture in between changes nothing.
+    known: Vec<str>,
+    /// The windows that the steps went into, one from the other. They go to the last one that is still there.
+    windows: Vec<str>,
+    /// The last step that did something, which is what opens a dialog that comes now.
+    way: str,
+    /// The window whose controls the last step printed, which the end need not print again.
+    listed: str,
+}
+
+/// One step of [[t1omarchy.do_steps]].
+priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    let .Some(file) = std.sys.Env.var_non_empty("T1OMARCHY_DO") else { fail .Refused("Steps run only inside `t1omarchy screen do`.") }
+    let options = words.clone()
+    let verb = options.remove(0) ?? ""
+    let open = [window.id.clone() for window in running.windows()?]
+    if verb == "begin" {
+        let _ = running.news()?
+        let start = [id_of(word) for word in options]
+        for window in start { if !open.contains(window) { fail .Refused("There is no window ${screen.called(window)} of yours.") } }
+        return save_place(file, Place { known: open, windows: start, way: "", listed: "" })?
+    }
+    let place = read_place(file)?
+    place.windows.retain { window => open.contains(window) }
+    if verb == "again" { return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })? }
+    match verb {
+        "end" | "stopped" => return say_place(running, place, verb == "stopped")?,
+        "new" => {
+            let seconds: u64 = 10
+            let title = ""
+            for option in options { if (try { std.num.parse_u64(option)? }.ok()) is .Some(most) { seconds = most } else { title = option.clone() } }
+            let window = running.wait_for_new(place.known, place.windows, title, seconds)?
+            let _ = running.first_look(window.id, .None)?
+            if !place.windows.is_empty() { running.learn(window.id, place.windows[0], place.way)? }
+            place.windows.push(window.id.clone())
+            // The next `new` is for what comes from now on.
+            place.known = [other.id.clone() for other in running.windows()?]
+            return save_place(file, place)?
+        },
+        "open" if options.len() == 1 && open.contains(id_of(options[0])) => {
+            place.windows.push(id_of(options[0]))
+            return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })?
+        },
+        "open" => {
+            let (window, _) = running.open(options, .None)?
+            running.settle_started(window)?
+            say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
+            place.windows.push(window.id.clone())
+            return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })?
+        },
+        "browse" => {
+            if !may_use_browser() { fail .Refused(NO_BROWSER) }
+            let address = if options.is_empty() { "" } else { options[0].clone() }
+            let window = running.open_browser(address, .None)?
+            let _ = running.first_look(window.id, .None)?
+            say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
+            place.windows.push(window.id.clone())
+            return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })?
+        },
+        _ => {},
+    }
+    let came = open.filter { window => !place.known.contains(window) && !place.windows.contains(window) }
+    if !place.way.is_empty() && !came.is_empty() && running.message(came[came.len() - 1])? is .Some(message) {
+        // A question that the agent expects is answered by the name of its button, also without `new`.
+        if verb != "press" || options.is_empty() || !(message.buttons.any { button => button == options[0] }) {
+            fail .Failed("The step before it, ${place.way}, brought up a message: \"${message.text}\"")
+        }
+        place.windows.push(came[came.len() - 1].clone())
+    }
+    let window = window_of(place)?
+    let only_looks = verb == "shot" || verb == "text" || verb == "controls"
+    if !only_looks { place.way = way_of(words) }
+    let is_listed = verb == "controls" && options.is_empty()
+    save_place(file, Place { known: if only_looks { place.known.clone() } else { open.clone() }, windows: place.windows.clone(), way: place.way.clone(), listed: if is_listed { window.clone() } else if verb == "shot" { place.listed.clone() } else { "" } })?
+    work(running, window, verb, options) catch {
+        // A program may open two dialogs for one step, and an agent may forget `new`: then the step is for the later one.
+        cause => {
+            let is_there = running.windows()?.any { other => other.id == window }
+            if is_there && in_front(running, window, place.windows)? is .Some(later) {
+                place.windows.push(later.clone())
+                save_place(file, Place { known: open, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
+                return work(running, later, verb, options)?
+            }
+            // A dialog that was answered may stay for a moment, and then the step is for the window behind it.
+            if !closes_soon(running, open)? { fail cause }
+            let left = [other.id.clone() for other in running.windows()?]
+            place.windows.retain { other => left.contains(other) }
+            save_place(file, Place { known: left, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
+            work(running, window_of(place)?, verb, options)?
+        },
+    }
+}
+
+priv fn window_of(place: Place) -> str fails { screen.Error } {
+    if place.windows.is_empty() { fail .Refused("No window is open for this step. `open` starts a program, and `new` waits for a window.") }
+    place.windows[place.windows.len() - 1].clone()
+}
+
+/// The step as an agent writes it again, without what it filled in, which is of one task or of the person.
+priv fn way_of(words: Vec<str>) -> str {
+    let kept: Vec<str> = []
+    let is_text = false
+    for word in words {
+        if is_text { kept = ["press"] } else if word != "--text" { kept.push(word.clone()) }
+        is_text = word == "--text"
+    }
+    if kept.is_empty() || (kept[0] != "press" && kept[0] != "key") || kept.len() < 2 { return "" }
+    std.text.join([if word.contains(" ") || word.contains(".") { "\"$word\"" } else { word.clone() } for word in kept], " ").replace("\n", " ")
+}
+
+/// Whether one of these windows closes within two seconds. With one window there is nothing to wait for.
+priv fn closes_soon(running: screen.Screen, open: Vec<str>) -> bool needs { screen.Machine } fails { screen.Error } {
+    if open.len() < 2 { return false }
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < 2000 {
+        let now = running.windows()?
+        if (open.any { id => !(now.any { window => window.id == id }) }) { return true }
+        std.time.sleep(std.time.millis(20))
+    }
+    false
+}
+
+/// The dialog that came after `window` and into which no step went yet.
+priv fn in_front(running: screen.Screen, window: str, used: Vec<str>) -> Option<str> needs { screen.Machine } fails { screen.Error } {
+    let later = running.dialogs_after(window)?.filter { id => !used.contains(id) }
+    if later.is_empty() { .None } else { .Some(later[later.len() - 1].clone()) }
+}
+
+/// Does a step in the window that it is for.
+priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    match verb {
+        "type" => {
+            if running.type_text(window, std.text.join(options, " "))? == .Lacking {
+                std.sys.Stdio.eprintln("The window does not show all of the text that was typed, as a sheet with narrow cells. A picture tells whether it is there.")
+            }
+        },
+        "key" => running.press_all_keys(window, [screen.named_shortcut(shortcut)? for shortcut in options])?,
+        "close" => if !running.close(window)? { fail .Failed("The window is still open. It may ask something, as about unsaved work.") },
+        "press" | "click" | "drag" | "scroll" => {
+            let words = options.clone()
+            if verb == "press" { words.push("--no-changes") }
+            let said = running.use_window(window, screen.Verb.from_name(verb) ?? .Press, words)?
+            if said.contains("a screenshot shows which") { std.sys.Stdio.eprintln(said.trim()) }
+        },
+        "shot" => {
+            let picture: Vec<str> = if options.is_empty() || options[0].starts_with("-") { [] } else { ["--out"] }
+            picture.append_cloned(options)
+            let said = running.use_window(window, .Screenshot, picture)?
+            // A picture where one asked for it needs no word, unless its places are not those of the window.
+            if !picture.contains("--out") || !said.contains("(scale 1)") { std.sys.Stdio.write_out(said)? }
+        },
+        "text" => std.sys.Stdio.write_out("${running.text(window)?.trim()}\n")?,
+        "controls" => std.sys.Stdio.write_out(running.use_window(window, .Controls, options)?)?,
+        _ => fail .Refused("'$verb' is not a step."),
+    }
+    if verb == "press" || verb == "key" || verb == "type" { running.settle(window)? }
+}
+
+@derive(std.Json)
+priv struct Left { windows: Vec<Shown> }
+
+/// The answer about the whole task: the windows that are open, with what is in a dialog that the steps left. When they
+/// stopped, it is also what is in the window where that happened, unless it is a long list.
+priv fn say_place(running: screen.Screen, place: Place, is_stopped: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    let news = running.news()?
+    if !news.links.is_empty() { say(Linking { links: news.links.clone(), note: LINKS })? }
+    let now = running.windows()?
+    say(Left { windows: shown(now) })?
+    let main = if place.windows.is_empty() { "" } else { place.windows[0].clone() }
+    let front = if is_stopped && !place.windows.is_empty() { window_of(place)? } else { "" }
+    for window in now {
+        let is_news = window.id != main && news.opened.any { other => other.id == window.id }
+        if !is_news && window.id != front { continue }
+        if window.id == place.listed { continue }
+        let seen = running.look_into(window.id)?
+        if is_news && !main.is_empty() { running.learn(window.id, main, place.way)? }
+        if is_news || seen.lines().len() < LONG { std.sys.Stdio.write_out(seen)? }
+    }
+}
+
+/// A main window has as many controls, and the agent has seen them.
+priv const LONG: u64 = 60
+
+priv fn save_place(file: str, place: Place) needs { std.sys.Fs } fails { screen.Error } {
+    std.sys.write_text(file, "${std.text.join(place.known, " ")}\n${std.text.join(place.windows, " ")}\n${place.way}\n${place.listed}") catch { std.sys.IoError { .. } => fail .Failed("$file could not be written.") }
+}
+
+priv fn read_place(file: str) -> Place needs { std.sys.Fs } fails { screen.Error } {
+    let text = std.sys.Fs.read_text(file) catch { std.sys.IoError { .. } | std.Malformed { .. } => fail .Failed("$file could not be read.") }
+    let lines = text.split("\n")
+    let known = [word.clone() for word in lines[0].split(" ") if !word.is_empty()]
+    if lines.len() < 4 { fail .Failed("$file is not whole.") }
+    Place { known, windows: [word.clone() for word in lines[1].split(" ") if !word.is_empty()], way: lines[2].clone(), listed: lines[3].clone() }
+}

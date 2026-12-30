@@ -41,13 +41,14 @@ test "no text ends its own quotes" {
 }
 
 test "the agent is the nearest one, also when it runs a copy of itself for a command" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
         // The name of a program may hold a bracket and a space.
         for (id, name, parent) in [("self", "t1omarchy", "50"), ("50", "a) b", "40"), ("40", "codex", "30"), ("30", "codex", "20"), ("20", "bash", "10"), ("10", "claude", "1")] {
             std.sys.Fs.make_dir_all("/proc/$id")?
             std.sys.write_text("/proc/$id/stat", "$id ($name) S $parent 1 20 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 7$id 0")?
         }
         assert caller()? == "30:730"
+        assert plain_name("01a2-c4;71%3A") == "01a2c4713A"
     }
 }
 
@@ -68,17 +69,48 @@ now chromium "Form \"2\"": 2 new or changed, 1 gone
 16 toggle button "Brush\nShortcut: B\n\nPaints."
 gone: button "Old"
 "#
-    assert in_toon(said) == r#"title: "Form \"2\""
+    assert in_toon(said, false) == r#"title: "Form \"2\""
 controls[3]{n,role,name,value,states}:
   14,entry,"City, state",Rio,focused editable
   15,check box,Tick,"",""
   16,toggle button,Brush,"",""
 notes[3]: "pressed button 'Go' [focused] via action:press","2 new or changed, 1 gone","gone: button 'Old'"
 "#
-    assert in_toon("/run/shot.png 10x20 (scale 1)\n") == "image: /run/shot.png\nnotes[1]: 10x20 (scale 1)\n"
+    assert in_toon("/run/shot.png 10x20 (scale 1)\n", false) == "image: /run/shot.png\nnotes[1]: 10x20 (scale 1)\n"
 }
 
 test "each control of a press has its own options" {
     assert steps_of(["City", "--text", "--role", "Go", "--role", "button", "--enter"]) == [["City", "--text", "--role"], ["Go", "--role", "button", "--enter"]]
     assert steps_of(["--no-changes", "Go"]) == [["--no-changes", "Go"]]
+}
+
+test "a press takes the one control that it can mean, and asks when there are two" {
+    let found = [control for line in ["1 button \"Format code\" [disabled]", "2 text \"The format code\" = \"x\" [editable]", "3 button \"Format code help\""] if read_control(line) is .Some(control)]
+    assert (meant(found, ["Format code", "--text", "y"]) ?? found[0].clone()).number == "2"
+    assert meant(found, ["Format code"]) == .None
+}
+
+test "a dialog is kept by the names in it, without its lists and the folders of the person" {
+    let said = r#"1 file chooser "Files"
+2 text "" = "/home/ana/a.ods" [focused editable]
+3 toggle button "ana"
+4 list item "/home/ana/Documents"
+5 button "Save"
+6 check box "Encrypt"
+"#
+    let controls = [control for line in said.lines() if read_control(line) is .Some(control)]
+    assert described("Save", "key ctrl+s", controls) == Dialog { title: "Save", opens: "key ctrl+s", fields: "(no name)", choices: "", tabs: "", buttons: "Save" }
+}
+
+test "an answer leaves out the rest of a long list, but not what comes after it" {
+    let said = ""
+    for n in 1..60 { said = "$said$n table cell \"Font $n\"\n" }
+    let shown = in_toon("${said}60 button \"Undo\" [disabled]\n61 button \"OK\"\n", false)
+    assert shown.contains("Font 8") && !shown.contains("Font 9") && !shown.contains("Undo") && shown.contains("61,button,OK")
+    assert in_toon(said, true).contains("Font 59")
+}
+
+test "a long name is cut after a word, so that a part of it still finds the control" {
+    assert brief_name("Enter the column width that you want", 20) == "Enter the column"
+    assert brief_name("Brush\nShortcut: B", 60) == "Brush"
 }

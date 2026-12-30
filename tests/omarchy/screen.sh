@@ -161,6 +161,38 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   screen key "$sheet" ctrl+1 >~/agent/dialog
   for _ in {1..20}; do grep -q 'soffice,Format Cells' ~/agent/dialog && break; sleep 0.3; screen use "$sheet" screenshot >>~/agent/dialog; done
   grep -A1 '^opened' ~/agent/dialog | grep 'soffice,Format Cells'
+  screen close "$(screen windows | grep -oP '^  \K\w+(?=.*soffice,Format Cells)')"
+  # A whole task is one program in bash, and what waits after a step that failed is not written again.
+  ! screen do "$sheet" >~/agent/stopped <<'STEPS' || false
+name=trip
+press Nowhere
+press Format Columns "Width..."
+new
+press "column width" --text "4 cm" OK
+key ctrl+s
+new
+press --text "$HOME/agent/$name.ods" Save
+STEPS
+  grep "stopped at line 2: press Nowhere" ~/agent/stopped
+  screen do --go-on "$(grep -oP '(?<=--go-on )\w+' ~/agent/stopped)" <<<'text >/dev/null'
+  for _ in {1..50}; do [[ -s ~/agent/trip.ods ]] && break; sleep 0.2; done
+  unzip -p ~/agent/trip.ods content.xml | grep -qE 'column-width="(4cm|1\.57[0-9]*in)"'
+  screen do "$sheet" <<<'if press; do' 2>&1 | grep "nothing was done"
+  # What the program asks stops the steps with its words, and the next program answers it.
+  for _ in {1..50}; do screen windows | grep -q ",soffice," || break; sleep 0.2; done
+  ! screen do "$sheet" >~/agent/asked 2>&1 <<'STEPS' || { cat ~/agent/asked; false; }
+type $'x\n'
+key ctrl+w
+press Bold
+STEPS
+  cat ~/agent/asked
+  grep "brought up a message" ~/agent/asked
+  screen do "$sheet" <<<'press Cancel'
+  pkill soffice
+  for _ in {1..50}; do screen windows | grep -q "^  $sheet" || break; sleep 0.2; done
+  # The next agent hears which dialogs the program has.
+  screen open libreoffice --calc --norestore >~/agent/known
+  grep 'Column Width,"press Format Columns' ~/agent/known
   pkill soffice
 fi
 screen close "$editor"
@@ -361,7 +393,7 @@ free=" "
 for n in {1..10}; do screen claim "$n" >/dev/null 2>&1 && free+="$n "; done
 for window in $(screen windows | sed -n 's/^  \([^,]*\),.*/\1/p'); do screen close "$window"; done
 for n in {1..8}; do [[ $free == *" $n $((n + 1)) $((n + 2)) "* ]] && break; done
-hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
+hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true }, general = { layout = "scrolling" } })
   hl.bind("ALT + 3", hl.dsp.focus({ workspace = "'$n'" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
 set -ex
 home=$(under)
@@ -376,6 +408,40 @@ wtype -M alt -k 3 -m alt
 [[ $(bar .shown) == "$n" ]]
 wtype -M alt -k n -m alt
 [[ $(bar .shown) == $((n + 1)) ]]
+# Windows are laid out as on the desktop of the person.
+[[ $(hyprctl --instance "$(bar .screen)" -j getoption general:layout | jq -r .str) == scrolling ]]
+# A picture of the screen leaves the person where they are, also with a window of theirs under it.
+if screen claim "$home" >/dev/null 2>&1; then
+  under_me=$(screen open --workspace "$home" foot | ~/agent/the)
+  screen show "$home"
+  timeout 20 omarchy-capture-screenshot smart >/dev/null 2>&1 &
+  sleep 2
+  wtype -k Return
+  sleep 2
+  hyprctl -j activewindow | jq -c '{class, workspace}'
+  hyprctl -j workspaces | jq -c '.[] | {name, windows}'
+  [[ $(bar .inside) == true && $(bar .shown) == "$home" ]]
+  screen show $((n + 1))
+  screen close "$under_me"
+fi
+for way in fullscreen smart; do
+  timeout 20 omarchy-capture-screenshot "$way" >~/agent/picture.log 2>&1 &
+  sleep 2
+  hyprctl -j layers | jq -r '.[].levels[][].namespace' | xargs
+  [[ $way == fullscreen ]] || wtype -k Return
+  sleep 2
+  hyprctl -j activewindow | jq -c '{class, workspace}'
+  cat ~/agent/picture.log
+  [[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) ]]
+done
+# On some desktops the focus goes to a window beneath when the picture is taken, and Hyprland puts the screen away for it.
+hyprctl eval 'puts_away = hl.on("layer.closed", function() hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end)'
+timeout 20 omarchy-capture-screenshot smart >/dev/null 2>&1 &
+sleep 2
+wtype -k Return
+sleep 2
+hyprctl eval 'puts_away:remove()'
+[[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) && $(dark) == special:t1omarchy ]]
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
 [[ $(bar .inside) == false && $(under) == $((n + 2)) && $(dark) == special:t1omarchy-rest ]]
@@ -384,12 +450,23 @@ screen key "$last" x y z Return
 sleep 0.5
 screen use "$last" read | tee /dev/stderr | grep xyz
 hyprctl dispatch "hl.dsp.focus({ workspace = '$home' })"
-# The last window of a workspace closes in front of the person.
+# The last window of a workspace closes in front of the person, and they go on to another one, or home when it was the last of all.
 screen show $((n + 1))
 screen close "$last"
+sleep 0.5
+[[ $(bar .inside) == true && $(bar .shown) != $((n + 1)) && $(dark) == special:t1omarchy ]]
+screen hide
 [[ $(bar .inside) == false && $(under) == "$home" && $(dark) == special:t1omarchy-rest ]]
 screen show "$n"
 [[ $(bar .shown) == "$n" ]]
+# What the person opens there comes up on their own workspace, and they are there too.
+hyprctl dispatch 'hl.dsp.exec_cmd([[foot --app-id opened]])'
+sleep 2
+hyprctl -j clients | jq -c '.[] | {class, workspace: .workspace.name}'
+[[ $(hyprctl -j activewindow | jq -r '"\(.class) \(.workspace.name)"') == "opened $home" ]]
+[[ $(bar .inside) == false && $(under) == "$home" ]]
+pkill -f 'app-id opened'
+screen show "$n"
 # What the button does.
 hyprctl --instance "$(bar .screen)" eval 'screen.hide()'
 [[ $(bar .inside) == false && $(under) == "$home" ]]
@@ -412,6 +489,7 @@ vm ./t1omarchy undo
 
 echo "== the workspace of an agent is free when the agent ends"
 vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
+vm 'systemctl --user stop t1omarchy-screen.scope' 2>/dev/null && fail "systemd ended the screen of an agent"
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
 [[ $(grep -c "Another agent has" <<<"$held") == 2 ]] || fail "the agent that is still there does not keep its two workspaces: $held"
 vm 'kill $(<~/agent/stays.pid); sleep 0.5'
