@@ -370,7 +370,7 @@ local FOLLOW = [[
       end),
       hl.on("workspace.special_active", function(_, on)
         if not on or on.name ~= name or is_up(on) then return end
-        if t1omarchy.closes and not t1omarchy.leaves and not t1omarchy.moves then return stay() end
+        if (t1omarchy.closes or t1omarchy.emptied) and not t1omarchy.leaves and not t1omarchy.moves then return stay() end
         stop()
         hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
         t1omarchy.hides = nil
@@ -385,6 +385,14 @@ local FOLLOW = [[
         t1omarchy.closes = true
         hl.timer(function() t1omarchy.closes = nil end, { type = "oneshot", timeout = 50 })
       end),
+      -- The last window of an agent in the browser of the person may close here, and Hyprland puts away what is empty.
+      -- The screen looks where the person goes on, once the window is gone.
+      hl.on("window.close", function(window)
+        if not window or window.pid == process or not window.workspace or window.workspace.name ~= "special:t1omarchy" then return end
+        t1omarchy.emptied = true
+        hl.timer(function() t1omarchy.emptied = nil end, { type = "oneshot", timeout = 1000 })
+      end),
+      hl.on("window.destroy", function() if t1omarchy.emptied then hl.timer(function() tell("screen.look()") end, { type = "oneshot", timeout = 20 }) end end),
       -- What the person opens here is theirs. Agents cannot reach it, and it would take half of their screen. So it goes
       -- to where the person came from, and they with it.
       hl.on("window.open", function(window)

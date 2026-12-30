@@ -355,9 +355,21 @@ screen show
 screen hide
 # The window belongs to the workspace, so another agent cannot use it.
 ~/agent/codex -c "~/t1omarchy screen type $window wrong; true" 2>&1 | grep "not on a workspace of yours"
+# When it closes in front of the person, they go on to the next workspace with a window of an agent, as with any window.
+bar() { jq -r "$1" "$XDG_RUNTIME_DIR/t1omarchy-bar.json"; }
+screen show
+at=$(bar .shown)
+next=$(screen open --workspace $((at + 1)) foot | ~/agent/the)
+screen show "$at"
+[[ $(where) == special:t1omarchy ]]
 screen close "$window"
+sleep 1.5
+bar .
+[[ -z $(where) && $(bar .inside) == true && $(bar .shown) == $((at + 1)) ]]
+[[ $(hyprctl -j monitors | jq -r '.[0].specialWorkspace.name') == special:t1omarchy ]]
+screen close "$next"
 sleep 1
-[[ -z $(where) ]]
+[[ $(bar .inside) == false ]]
 # What a page plays does not reach the person, and the agent hears it.
 window=$(screen browser "file://$HOME/agent/plays.html" | ~/agent/the)
 screen key "$window" a
