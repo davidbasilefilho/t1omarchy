@@ -317,6 +317,7 @@ local FOLLOW = [[
   local function stop()
     for _, listener in ipairs(t1omarchy.listeners) do listener:remove() end
     t1omarchy.listeners = {}
+    if t1omarchy.behind then t1omarchy.behind:set_enabled(false) end
   end
   local function is_up(monitor) return monitor.active_special_workspace and monitor.active_special_workspace.name == "special:t1omarchy" end
   local monitor
@@ -339,6 +340,12 @@ local FOLLOW = [[
   hl.config({ binds = { hide_special_on_workspace_change = false } })
   if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
   local name = monitor.name
+  -- The windows of the person on the workspace under the screen are not part of it, so only the background is behind it.
+  if #t1omarchy.listeners == 0 then
+    t1omarchy.behind = hl.window_rule({ name = "t1omarchy-behind", match = { workspace = "r[1-2147483647]m[" .. name .. "]" },
+      opacity = "0 override 0 override 0 override", border_color = "rgba(00000000)", no_shadow = true, no_blur = true })
+    t1omarchy.behind:set_enabled(true)
+  end
   t1omarchy.shown = shown
   local block = math.floor((t1omarchy.home - 1) / 10) * 10
   focus(block + shown)

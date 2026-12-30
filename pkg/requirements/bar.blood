@@ -131,9 +131,21 @@ BarWidget {
     onLoadFailed: root.act = ({})
   }
 
+  // The desktop says at once when the person goes elsewhere, and the screen of the agents only when it is not busy.
+  property bool isUp: true
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (event.name === "activespecial" && root.monitor && event.data.endsWith("," + root.monitor.name))
+        root.isUp = event.data.startsWith("special:t1omarchy,")
+      else if (event.name === "workspace") acts.forget()
+    }
+  }
+
   Acts {
+    id: acts
     screen: root.QsWindow.window ? root.QsWindow.window.screen : null
-    visible: root.insideHere
+    visible: root.insideHere && root.isUp
     act: root.act
     works: root.works
   }
@@ -238,8 +250,17 @@ PanelWindow {
   color: "transparent"
   mask: Region {}
 
+  // What it did last was on a workspace that the person left.
+  property bool forgot: false
+  function forget() {
+    forgot = true
+    pointer.reset()
+    note.reset()
+  }
+
   onActChanged: {
     if (!act.kind) return
+    forgot = false
     recent.restart()
     for (const other of [press, dragging, nod, beat]) other.stop()
     if (act.at) {
@@ -330,7 +351,7 @@ PanelWindow {
 
   // The window where it works.
   Rectangle {
-    visible: root.target !== undefined
+    visible: root.target !== undefined && !root.forgot
     // It lies on the border that Hyprland draws around the window.
     x: visible ? root.target[0] * root.width - root.line : 0
     y: visible ? root.target[1] * root.height - root.line : 0

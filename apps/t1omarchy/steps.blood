@@ -179,10 +179,11 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
     save_place(file, Place { known: if only_looks { place.known.clone() } else { open.clone() }, windows: place.windows.clone(), way: place.way.clone(), listed: if is_listed { window.clone() } else if verb == "shot" { place.listed.clone() } else { "" } })?
     work(running, window, verb, options, way_before) catch {
         // A program may open two dialogs for one step, and an agent may forget `new`: then the step is for the later one.
-        // One that came by itself, as to welcome, would take keys that are not meant for it.
+        // One that came by itself, as to welcome, would take keys that are not meant for it, but the name of its button is.
         cause => {
             let is_there = running.windows()?.any { other => other.id == window }
-            if is_there && !way_before.is_empty() && in_front(running, window, place.windows)? is .Some(later) && !place.known.contains(later) {
+            let is_named = verb == "press" && !options.contains("--text")
+            if is_there && in_front(running, window, place.windows)? is .Some(later) && (is_named || (!way_before.is_empty() && !place.known.contains(later))) {
                 place.windows.push(later.clone())
                 save_place(file, Place { known: open, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
                 return work(running, later, verb, options, way_before)?
@@ -246,7 +247,7 @@ priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>, 
             let words = options.clone()
             if verb == "press" { words.push("--no-changes") }
             let said = running.use_window(window, screen.Verb.from_name(verb) ?? .Press, words)?
-            if said.contains("a screenshot shows which") { std.sys.Stdio.eprintln(said.trim()) }
+            if said.contains("a screenshot shows which") || said.contains("After Enter the field shows") { std.sys.Stdio.eprintln(said.trim()) }
         },
         "shot" => {
             let picture: Vec<str> = if options.is_empty() || options[0].starts_with("-") { [] } else { ["--out"] }

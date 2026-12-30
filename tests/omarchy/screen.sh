@@ -488,6 +488,16 @@ wtype -k Return
 sleep 2
 hyprctl eval 'puts_away:remove()'
 [[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) && $(under) == $((n + 1)) && $(dark) == special:t1omarchy ]]
+# What is drawn over the screen goes with the person at once, also while the screen is too busy to say so.
+busy=$(hyprctl -j clients | jq -r '.[] | select(.class == "aquamarine") | .pid')
+kill -STOP "$busy"
+hyprctl dispatch 'hl.dsp.workspace.toggle_special("t1omarchy")'
+sleep 0.5
+drawn=$(hyprctl -j layers | grep -c t1omarchy-acts || true)
+kill -CONT "$busy"
+[[ $drawn == 0 ]]
+sleep 1
+screen show $((n + 1))
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
 [[ $(bar .inside) == false && $(under) == $((n + 2)) && $(dark) == special:t1omarchy-rest ]]
@@ -511,6 +521,17 @@ sleep 2
 hyprctl -j clients | jq -c '.[] | {class, workspace: .workspace.name}'
 [[ $(hyprctl -j activewindow | jq -r '"\(.class) \(.workspace.name)"') == "opened $home" ]]
 [[ $(bar .inside) == false && $(under) == "$home" ]]
+# Their own windows are not seen behind the screen, and are there again when they leave.
+seen() { hyprctl getprop class:opened opacity; }
+[[ $(seen) == 1 ]]
+screen show "$n"
+hyprctl dispatch "hl.dsp.window.move({ workspace = '$(under)', follow = false, window = 'class:opened' })"
+sleep 0.3
+[[ $(seen) == 0 ]]
+hyprctl dispatch "hl.dsp.window.move({ workspace = '$home', follow = false, window = 'class:opened' })"
+screen hide
+sleep 0.3
+[[ $(seen) == 1 ]]
 pkill -f 'app-id opened'
 screen show "$n"
 # What the button does.
