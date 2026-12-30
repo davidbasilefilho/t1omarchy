@@ -990,7 +990,8 @@ priv fn Screen.press_all(screen: Screen, window: str, options: Vec<str>) -> str 
         let quiet = step.clone()
         if !quiet.contains("--no-changes") { quiet.push("--no-changes") }
         let said = screen.work(window, .Press, quiet) catch { cause => fail screen.leave_menus(window, menus, cause.after(done))? }
-        menu = if said.contains("pressed menu ") && !said.contains("pressed menu item") { control_of(step) ?? "" } else { "" }
+        // Programs of Qt call also a menu an item.
+        menu = if said.contains("pressed menu ") { control_of(step) ?? "" } else { "" }
         if said.contains("pressed menu") { menus.push(shortcut("Escape")?) } else { menus.clear() }
         done += 1
     }
@@ -1010,7 +1011,8 @@ priv fn Screen.in_menu(screen: Screen, window: str, menu: str, step: Vec<str>, i
     let items = [line.split("\t") for line in lines if line.contains("\t")]
     // Some programs list the items of an open menu elsewhere.
     if items.is_empty() { return step.clone() }
-    let able = items.filter { item => is_last || item[1] == "menu" }
+    let says_menus = items.any { item => item[1] == "menu" }
+    let able: Vec<Vec<str>> = [item.clone() for item in items if is_last || !says_menus || item[1] == "menu"]
     let fits = fitting([item[2].clone() for item in able], name)
     if fits.is_empty() { fail .Failed("The menu '$menu' has no ${if is_last { "item" } else { "menu" }} '$name', so nothing was chosen. It has: ${std.text.join([item[2].clone() for item in items], " | ")}.") }
     if fits.len() > 1 { fail .Failed("'$name' fits more than one of the menu '$menu', so nothing was chosen: ${std.text.join([able[place][2].clone() for place in fits], " | ")}.") }
@@ -1021,7 +1023,7 @@ priv fn Screen.in_menu(screen: Screen, window: str, menu: str, step: Vec<str>, i
 
 /// The items of the open menu `$2`, each as its number, its role and its name, from the list that Omarchy's command keeps.
 /// Those of a menu in it come after it, and only an open one has any.
-priv const MENU_ITEMS: str = r#"exec jq -r --arg name "$2" '[.elements[] | select(.role == "menu" and .name == $name)] as $same
+priv const MENU_ITEMS: str = r#"exec jq -r --arg name "$2" '[.elements[] | select((.role | startswith("menu")) and .name == $name)] as $same
   | .elements[] | . as $item | select(.name != "") | select(any($same[].path; . as $path | ($item.path | length) > ($path | length) and $item.path[:($path | length)] == $path))
   | "\(.n)\t\(.role)\t\(.name)"' "$XDG_RUNTIME_DIR/omarchy-computer/controls.$1.json" 2>/dev/null"#
 
