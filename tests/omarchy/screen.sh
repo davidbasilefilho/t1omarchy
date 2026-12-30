@@ -258,9 +258,11 @@ program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-c
 browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | ~/agent/the)
 if screen use "$browser" controls >/dev/null 2>&1; then
   for _ in {1..50}; do screen use "$browser" controls | grep -q ',Field' && break; sleep 0.1; done
-  # Long enough to come in between. Chrome takes 2 GB for four times as much, and the screen has 1.4 GB on this machine.
-  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..1000})" --no-changes >~/agent/stopped 2>&1 &
-  for _ in {1..100}; do screen windows | grep -q Typed && break; sleep 0.05; done
+  # Long enough to come in between. Chrome takes 2 GB for three times as much, and the screen has 1.4 GB on this machine.
+  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..1500})" --no-changes >~/agent/stopped 2>&1 &
+  # The page tells of the text only when nearly all of it is there, so this looks for the command that writes.
+  for _ in {1..500}; do pgrep -f "computer press Field" >/dev/null && break; sleep 0.02; done
+  sleep 0.2
   press y
   wait $! && { echo "the agent went on:"; cat ~/agent/stopped; exit 1; }
   grep "The person began" ~/agent/stopped || { cat ~/agent/stopped; exit 1; }
