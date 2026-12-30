@@ -531,7 +531,8 @@ PanelWindow {
   // small run-up and falls.
   Rectangle {
     id: note
-    // The last things that the agent did, the newest at the end. Several may come before anybody has read one.
+    // The last things that the agent did, in one line with the newest at the end. Several may come before anybody has
+    // read one, and each is short, so that a long text hides none of the others.
     property var said: []
     property var seen: ({})
     property real drop: 0
@@ -601,27 +602,13 @@ PanelWindow {
     Behavior on width { enabled: note.visible && !root.still; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
     Behavior on height { enabled: note.visible && !root.still; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
-    Column {
+    Text {
       id: caption
       anchors.centerIn: parent
-      spacing: Style.space(4)
-
-      Repeater {
-        model: note.said
-
-        Text {
-          required property string modelData
-          required property int index
-          width: Math.min(implicitWidth, root.width * 0.7)
-          elide: Text.ElideRight
-          text: modelData
-          textFormat: Text.PlainText
-          color: Commons.Color.foreground
-          // What came before the last one is dimmed.
-          opacity: index === note.said.length - 1 ? 1 : 0.55
-          font { family: Style.fontFamily; pixelSize: Style.space(15) }
-        }
-      }
+      text: note.said.join(" › ")
+      textFormat: Text.PlainText
+      color: Commons.Color.foreground
+      font { family: Style.fontFamily; pixelSize: Style.space(15) }
     }
 
     SequentialAnimation {

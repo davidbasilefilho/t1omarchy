@@ -666,7 +666,7 @@ pub fn Screen.press_all_keys(screen: Screen, window: str, combos: Vec<str>) need
 /// done all the same.
 priv fn Screen.show_act(screen: Screen, window: str, kind: str, text: str, place: Option<str>) needs { Machine } {
     if !is_watched() { return }
-    let short = std.text.join(text.lines(), " ").replace("\t", " ")
+    let short = as_caption(std.text.join(text.lines(), " ").replace("\t", " "))
     let call = screen.call("did", [.Some(window.clone()), .Some(kind.clone()), .Some(short)])
     if place is .Some(numbers) { call = "${call[0..call.len() - 1]}, ${numbers.replace(" ", ", ")})" }
     let _ = try { evaluate(screen.socket, call)? }.ok()
@@ -787,9 +787,7 @@ priv fn Screen.write_text(screen: Screen, window: str, text: str) -> Arrival nee
         screen.wait_until_read(window)?
         screen.wait_until_done([.Some(window.clone()), .Some("types")])?
         if is_long_text(text) && piece.trim().len() > 3 {
-            let start = characters(piece.trim())
-            start.truncate(60)
-            screen.show_act(window, "type", "${std.text.join(start, "")}…", .None)
+            screen.show_act(window, "type", "${piece.trim()} …", .None)
         }
         // The person's keyboard may be of any country, and the one of the screen is a US keyboard.
         if !target.is_on_desktop && strokes(piece) is .Some(keys) { screen.press_keys(window, keys)? } else { screen.write_letters(target, piece)? }

@@ -29,6 +29,28 @@ priv fn as_read(wanted: str) -> str {
     text.replace("\\", "").trim().clone()
 }
 
+/// What a caption says of one act. The line of a caption has the last few, so each is short by itself, and of a way through
+/// menus only its end shows.
+priv fn as_caption(text: str) -> str {
+    let names = text.trim().split(" › ")
+    ends_whole(names[names.len() - 1], 24)
+}
+
+/// A text of at most so many letters, which ends with a whole word when it has any.
+priv fn ends_whole(text: str, most: u64) -> str {
+    if characters(text).len() <= most { return text.clone() }
+    let start = characters(brief_name(text, most))
+    start.truncate(most)
+    "${std.text.join(start, "").trim()}…"
+}
+
+test "a caption is short, and ends with whole words" {
+    assert as_caption("Revenue") == "Revenue"
+    assert as_caption("The sum of the first quarter is higher") == "The sum of the first…"
+    assert characters(as_caption("https://example.org/a/long/address/without/space")).len() == 25
+    assert as_caption("Format › Columns › Width...") == "Width..."
+}
+
 test "a caption shows an expression as plain text" {
     assert as_read("^export.*pdf$$") == "export…pdf"
     assert as_read("(Save|Salvar)") == "Save / Salvar"
