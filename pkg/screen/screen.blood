@@ -293,9 +293,25 @@ pub fn Screen.dialogs_after(screen: Screen, window: str) -> Vec<str> needs { Des
     let dialogs: Vec<str> = []
     for line in ask(screen, "siblings", [.Some(window.clone())])?.lines() {
         let id = line.split("\t")[0].clone()
-        if line.contains("\tlater\t") && ask(screen, "floats", [.Some(id.clone())])? == "true" { dialogs.push(id) }
+        if line.contains("\tlater") && ask(screen, "floats", [.Some(id.clone())])? == "true" { dialogs.push(id) }
     }
     dialogs
+}
+
+/// A window that only tells something and has buttons to answer, as when a program refuses what a step gave it.
+pub struct Message {
+    pub text: str,
+    pub buttons: Vec<str>,
+}
+
+/// What a dialog tells when it has nothing but text and buttons, and `.None` for any other window.
+pub fn Screen.message(screen: Screen, window: str) -> Option<Message> needs { Machine } fails { Error } {
+    if ask(screen, "floats", [.Some(window.clone())])? != "true" { return .None }
+    let target = screen.target(window, false)?
+    let controls = [control for line in screen.look_once(target, .Controls, [])?.stdout.lines() if read_control(line) is .Some(control)]
+    if controls.is_empty() || controls.len() > 4 || !(controls.all { control => control.role.ends_with("button") }) { return .None }
+    let text = screen.look_once(target, .Read, [])?.stdout.trim().clone()
+    if text.is_empty() { .None } else { .Some(Message { text, buttons: [control.name.clone() for control in controls] }) }
 }
 
 /// What a window says, as it stands there.
@@ -491,9 +507,10 @@ priv fn Screen.refuse_behind_dialog(screen: Screen, window: str) needs { Machine
     let lines = run(["bash", "-c", DIALOGS, "dialogs", target.process.clone()], screen.environment)?.stdout.lines()
     let is_dialog = screen.windows()?.any { other => other.id == window && lines.contains(other.title) }
     for sibling in siblings {
-        // A dialog may open another one, and then the later one is in front.
-        if sibling.len() != 3 || !lines.contains(sibling[2]) || (is_dialog && sibling[1] != "later") { continue }
-        fail .Refused("The dialog '${sibling[2]}', window ${called(sibling[0])}, is in front of this window and keeps it from working, so nothing was done. Answer or close it first.")
+        // A dialog may open another one, and then the later one is in front. One that only tells something has no title.
+        let title = if sibling.len() > 2 { sibling[2].clone() } else { "" }
+        if sibling.len() < 2 || !lines.contains(title) || (is_dialog && sibling[1] != "later") { continue }
+        fail .Refused("The dialog '$title', window ${called(sibling[0])}, is in front of this window and keeps it from working, so nothing was done. Answer or close it first.")
     }
 }
 
@@ -610,8 +627,8 @@ priv fn still_ms(target: Target) -> u64 { if target.is_on_desktop { 500 } else {
 pub fn Screen.type_text(screen: Screen, window: str, text: str) -> Arrival needs { Machine } fails { Error } {
     let target = screen.target(window, true)?
     screen.refuse_behind_dialog(window)?
-    // A sheet shows what stands between two tabs in cells of their own.
-    let lines = [without_spaces(line) for line in text.replace("\t", "\n").lines() if !line.trim().is_empty()]
+    // A sheet shows what stands between two tabs in cells of their own, and of a formula the result.
+    let lines = [without_spaces(line) for line in text.replace("\t", "\n").lines() if !line.trim().is_empty() && !line.starts_with("=")]
     let before: Option<str> = if lines.is_empty() { .None } else { screen.text_of(window, target)? }
     for piece in pieces(text) {
         screen.settle(window)?

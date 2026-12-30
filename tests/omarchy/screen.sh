@@ -178,6 +178,14 @@ STEPS
   for _ in {1..50}; do [[ -s ~/agent/trip.ods ]] && break; sleep 0.2; done
   unzip -p ~/agent/trip.ods content.xml | grep -qE 'column-width="(4cm|1\.57[0-9]*in)"'
   screen do "$sheet" <<<'if press; do' 2>&1 | grep "nothing was done"
+  # What the program refuses stops the steps with its words, and the next program answers it.
+  ! screen do "$sheet" >~/agent/refused 2>&1 <<'STEPS' || false
+press "$(controls | awk -F, '$2 == "text" && $3 == "\"\"" { print $1 + 0; exit }')" --text "no such place!" --enter
+press Bold
+STEPS
+  cat ~/agent/refused
+  grep "brought up a message" ~/agent/refused
+  screen do "$sheet" <<<'press OK'
   pkill soffice
   for _ in {1..50}; do screen windows | grep -q "^  $sheet" || break; sleep 0.2; done
   # The next agent hears which dialogs the program has.
@@ -400,7 +408,20 @@ wtype -M alt -k n -m alt
 [[ $(bar .shown) == $((n + 1)) ]]
 # Windows are laid out as on the desktop of the person.
 [[ $(hyprctl --instance "$(bar .screen)" -j getoption general:layout | jq -r .str) == scrolling ]]
-# A picture of the screen leaves the person where they are.
+# A picture of the screen leaves the person where they are, also with a window of theirs under it.
+if screen claim "$home" >/dev/null 2>&1; then
+  under_me=$(screen open --workspace "$home" foot | ~/agent/the)
+  screen show "$home"
+  timeout 20 omarchy-capture-screenshot smart >/dev/null 2>&1 &
+  sleep 2
+  wtype -k Return
+  sleep 2
+  hyprctl -j activewindow | jq -c '{class, workspace}'
+  hyprctl -j workspaces | jq -c '.[] | {name, windows}'
+  [[ $(bar .inside) == true && $(bar .shown) == "$home" ]]
+  screen show $((n + 1))
+  screen close "$under_me"
+fi
 for way in fullscreen smart; do
   timeout 20 omarchy-capture-screenshot "$way" >~/agent/picture.log 2>&1 &
   sleep 2

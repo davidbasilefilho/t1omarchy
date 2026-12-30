@@ -105,6 +105,10 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
             place.known = [other.id.clone() for other in running.windows()?]
             return save_place(file, place)?
         },
+        "open" if options.len() == 1 && open.contains(id_of(options[0])) => {
+            place.windows.push(id_of(options[0]))
+            return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })?
+        },
         "open" => {
             let (window, _) = running.open(options, .None)?
             running.settle_started(window)?
@@ -122,6 +126,14 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
             return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })?
         },
         _ => {},
+    }
+    let came = open.filter { window => !place.known.contains(window) && !place.windows.contains(window) }
+    if !place.way.is_empty() && !came.is_empty() && running.message(came[came.len() - 1])? is .Some(message) {
+        // A question that the agent expects is answered by the name of its button, also without `new`.
+        if verb != "press" || options.is_empty() || !(message.buttons.any { button => button == options[0] }) {
+            fail .Failed("The step before it, ${place.way}, brought up a message: \"${message.text}\"")
+        }
+        place.windows.push(came[came.len() - 1].clone())
     }
     let window = window_of(place)?
     let only_looks = verb == "shot" || verb == "text" || verb == "controls"
