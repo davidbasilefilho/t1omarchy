@@ -383,7 +383,7 @@ free=" "
 for n in {1..10}; do screen claim "$n" >/dev/null 2>&1 && free+="$n "; done
 for window in $(screen windows | sed -n 's/^  \([^,]*\),.*/\1/p'); do screen close "$window"; done
 for n in {1..8}; do [[ $free == *" $n $((n + 1)) $((n + 2)) "* ]] && break; done
-hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true } })
+hyprctl eval 'hl.config({ input = { resolve_binds_by_sym = true }, general = { layout = "scrolling" } })
   hl.bind("ALT + 3", hl.dsp.focus({ workspace = "'$n'" })) hl.bind("ALT + n", hl.dsp.focus({ workspace = "+1" }))'
 set -ex
 home=$(under)
@@ -398,6 +398,19 @@ wtype -M alt -k 3 -m alt
 [[ $(bar .shown) == "$n" ]]
 wtype -M alt -k n -m alt
 [[ $(bar .shown) == $((n + 1)) ]]
+# Windows are laid out as on the desktop of the person.
+[[ $(hyprctl --instance "$(bar .screen)" -j getoption general:layout | jq -r .str) == scrolling ]]
+# A picture of the screen leaves the person where they are.
+for way in fullscreen smart; do
+  timeout 20 omarchy-capture-screenshot "$way" >~/agent/picture.log 2>&1 &
+  sleep 2
+  hyprctl -j layers | jq -r '.[].levels[][].namespace' | xargs
+  [[ $way == fullscreen ]] || wtype -k Return
+  sleep 2
+  hyprctl -j activewindow | jq -c '{class, workspace}'
+  cat ~/agent/picture.log
+  [[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) ]]
+done
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
 [[ $(bar .inside) == false && $(under) == $((n + 2)) && $(dark) == special:t1omarchy-rest ]]

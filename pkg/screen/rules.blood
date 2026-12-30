@@ -93,9 +93,16 @@ local function dress()
       for key, part in pairs(value) do parts[#parts + 1] = "[" .. code(key) .. "] = " .. code(part) end
       return "{" .. table.concat(parts, ", ") .. "}"
     end
+    -- A layout that comes from a plugin is not there in this screen.
+    local layout = hl.get_config("general.layout")
+    local ways = { scrolling = {}, dwindle = {} }
+    for _, name in ipairs({ "column_width", "fullscreen_on_one_column", "focus_fit_method", "direction" }) do ways.scrolling[name] = hl.get_config("scrolling." .. name) end
+    for _, name in ipairs({ "preserve_split", "force_split", "default_split_ratio" }) do ways.dwindle[name] = hl.get_config("dwindle." .. name) end
     error("=return " .. code({
+      scrolling = ways.scrolling, dwindle = ways.dwindle,
       misc = { background_color = "rgb(]] .. background .. [[)" },
       general = {
+        layout = (layout == "scrolling" or layout == "master" or layout == "monocle") and layout or "dwindle",
         gaps_in = hl.get_config("general.gaps_in"),
         border_size = hl.get_config("general.border_size"),
         col = { active_border = hl.get_config("general.col.active_border"), inactive_border = hl.get_config("general.col.inactive_border") },

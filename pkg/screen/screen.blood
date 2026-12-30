@@ -1331,6 +1331,9 @@ priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str
 priv fn Screen.look_once(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Machine } fails { Error } {
     let command: Vec<str> = ["omarchy", "agent", "computer", verb.name()]
     command.append_cloned(options)
+    // A number is one of the list, and never a part of a name, as 39 of a file with "39,6 kB".
+    let is_number = !options.is_empty() && (try { std.num.parse_u64(options[0])? }.ok()).is_some()
+    if verb == .Press && is_number && !options.contains("--role") && !options.contains("--listed") { command.push("--listed") }
     // What comes after a long list, as the buttons after every font, is what an agent needs, and asking for all takes no longer.
     if verb == .Controls && !options.contains("--limit") && !options.contains("--find") { command.append_move(["--limit", "1000"]) }
     // Its `--foreground` is the screen that the settings lead to: this one, or the desktop of the person.
