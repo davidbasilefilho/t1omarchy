@@ -1,0 +1,114 @@
+namespace screen
+
+/// Words that a window shows, for the apps that draw their own buttons and tell nobody their names. An agent would have to
+/// stop and look at a picture before each step in one, which takes longer than all the steps together.
+@derive(Eq, Show)
+priv struct Words { text: str, x: u64, y: u64 }
+
+/// Omarchy brings both programs, and reads the text on the person's screen in the same way. Small letters are read better
+/// at twice the size and dark on light. What is wider than a letter counts as the ground behind it and becomes white, as
+/// the grid of a drawing, which hid whole rows of buttons. `$1` is the picture.
+priv const READ_WORDS: str = r#"is_dark=$(magick "$1" -colorspace gray -write "pgm:$1.gray" -scale 1x1! -format '%[fx:u<0.5]' info:) || exit
+[[ $is_dark == 1 ]] && turn=-negate || turn=
+magick "pgm:$1.gray" $turn '(' +clone -morphology Close Rectangle:15x15 ')' -compose Divide_Src -composite -level 20%,90% -resize 200% pgm:- |
+  tesseract stdin stdout --oem 1 --psm 11 --dpi 200 -l "${OMARCHY_OCR_LANGS:-eng}" tsv 2>/dev/null"#
+
+priv const NO_FIELDS: str = "This app names no controls, so `press` finds only the words that it shows. Press the field, and then use `type`."
+
+priv fn near(one: u64, other: u64) -> bool { one + 4 > other && other + 4 > one }
+
+/// The words of `tesseract` as they belong together: what has a gap as wide as its letters are high is another button.
+priv fn read_words(table: str) -> Vec<Words> {
+    let found: Vec<Words> = []
+    let line = ""
+    let left: u64 = 0
+    let right: u64 = 0
+    let top: u64 = 0
+    let bottom: u64 = 0
+    let text = ""
+    for row in table.lines() {
+        let parts = row.split("\t")
+        if parts.len() < 12 { continue }
+        let sureness = std.num.parse_f64(parts[10]) ?? 0.0
+        let word = parts[11].trim().clone()
+        if sureness < 40.0 || !is_word(word, sureness) { continue }
+        let sizes = [std.num.parse_u64(part) ?? 0 for part in parts[6..10]]
+        let here = std.text.join([part.clone() for part in parts[2..5]], " ")
+        let height = std.num.max(sizes[3], bottom - top)
+        if here == line && sizes[0] <= right + height {
+            text = "$text $word"
+            right = std.num.max(right, sizes[0] + sizes[2])
+            top = std.num.min(top, sizes[1])
+            bottom = std.num.max(bottom, sizes[1] + sizes[3])
+            continue
+        }
+        if !text.is_empty() { found.push(Words { text: text.clone(), x: (left + right) / 4, y: (top + bottom) / 4 }) }
+        line = here
+        text = word
+        left = sizes[0]
+        right = sizes[0] + sizes[2]
+        top = sizes[1]
+        bottom = sizes[1] + sizes[3]
+    }
+    if !text.is_empty() { found.push(Words { text, x: (left + right) / 4, y: (top + bottom) / 4 }) }
+    found.sort_by { one, other => (one.y / 8, one.x).cmp((other.y / 8, other.x)) }
+    found
+}
+
+/// Whether it is more than a small picture that looks like a sign, as the arrow of a list that looks like a "v".
+priv fn is_word(text: str, sureness: f64) -> bool {
+    let bytes = std.bytes.of_str(text)
+    // Signs such as © start with the first of these two, and dashes and quotes with the second.
+    let is_foreign = bytes.any { byte => byte >= 0xC3 && byte != 0xE2 }
+    let letters = bytes.count { byte => (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') }
+    let has_digit = bytes.any { byte => byte >= '0' && byte <= '9' }
+    if text.len() < 3 && sureness < 70.0 { return false }
+    is_foreign || has_digit || letters > 1 && letters * 2 > text.len() || text.len() == 1 && bytes[0] >= 'A' && bytes[0] <= 'Z'
+}
+
+/// The place that a name means: the one with these words alone, or else the only one that has them in it.
+priv fn the_one(words: Vec<Words>, name: str) -> Words fails { Error } {
+    let wanted = name.lower()
+    let found = words.filter { one => one.text == name }
+    if found.is_empty() { found = words.filter { one => one.text.lower() == wanted } }
+    if found.is_empty() { found = words.filter { one => one.text.lower().contains(wanted) } }
+    // Without the language of the app, its accents are read as other letters. "Import" is still not "Export".
+    if found.is_empty() { found = words.filter { one => changes(plain_letters(one.text), plain_letters(name)) <= characters(name).len() / 5 } }
+    if found.len() == 1 { return found[0].clone() }
+    if found.is_empty() { fail .Failed("The window shows no '$name'. `controls` lists the words that it shows, and a screenshot what has none.") }
+    fail .Failed("'$name' is there ${found.len()} times: ${std.text.join(["'${one.text}' at ${one.x} ${one.y}" for one in found], ", ")}. `click` takes the place.")
+}
+
+/// Small letters without their accents.
+priv fn plain_letters(text: str) -> Vec<str> {
+    let left: Vec<str> = []
+    for letter in characters(text.lower()) {
+        let place = "áàâãäåçéèêëíìîïñóòôõöúùûü".find(letter) catch { NotFound => { left.push(letter.clone()); continue } }
+        left.push("aaaaaaceeeeiiiinooooouuuu"[place / 2..place / 2 + 1].clone())
+    }
+    left
+}
+
+/// How many letters have to be changed, added or left out to make one word the other.
+priv fn changes(one: Vec<str>, other: Vec<str>) -> u64 {
+    let row: Vec<u64> = [index for index in 0..other.len() + 1]
+    for at in 0..one.len() {
+        let corner = row[0]
+        row[0] = at + 1
+        for index in 0..other.len() {
+            let above = row[index + 1]
+            let same: u64 = if one[at] == other[index] { 0 } else { 1 }
+            row[index + 1] = std.num.min(corner + same, std.num.min(above, row[index]) + 1)
+            corner = above
+        }
+    }
+    row[other.len()]
+}
+
+priv fn as_controls(all: Vec<Words>, some: Vec<Words>, title: str) -> str {
+    let lines: Vec<str> = if title.is_empty() { [] } else { ["window ${std.json.encode(title)}"] }
+    for index in 0..all.len() {
+        if some.contains(all[index]) { lines.push("${index + 1} word ${std.json.encode(all[index].text)} [${all[index].x} ${all[index].y}]") }
+    }
+    "${std.text.join(lines, "\n")}\n"
+}

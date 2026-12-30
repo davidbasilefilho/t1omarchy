@@ -328,20 +328,40 @@ pub fn Screen.text(screen: Screen, window: str) -> str needs { Machine } fails {
 
 /// Waits for the window that a program shows in front of the one that it just opened, as LibreOffice to welcome, which
 /// came up to a sixth of a second after everything else was done. It costs less than a turn of the agent that ran into it.
-/// The first time that a program runs is when it has most to say, and then it gets longer.
+/// The first time that a program runs is when it has most to say, and then it gets longer. One that came alone the last
+/// time gets the least, because the next answer names a window that comes later. A terminal has nothing to say.
 pub fn Screen.settle_started(screen: Screen, window: Window) needs { Machine } fails { Error } {
-    let most: u64 = if known_dialogs(window.program)?.is_empty() { 1200 } else { 350 }
-    screen.settle_before_guests(window.id, most)?
+    screen.settle_to_look(.Some(window.id.clone()))?
+    let target = screen.target(window.id, false) catch { Error.Refused(_) => return, _ => ? }
+    let terminal = std.path.join(folder()?, "text-${target.process}")
+    if (try { std.sys.Fs.exists(terminal)? }.ok()) == .Some(true) { return }
+    let can_remember = !window.program.is_empty() && !window.program.contains("/")
+    let alone = std.path.join(std.path.join(programs(), window.program), ".alone")
+    let was_alone = can_remember && (try { std.sys.Fs.exists(alone)? }.ok()) == .Some(true)
+    let most: u64 = if was_alone { 100 } else if known_dialogs(window.program)?.is_empty() { 1200 } else { 350 }
+    let has_guest = screen.settle_before_guests(window.id, most)?
+    if !can_remember || has_guest != was_alone { return }
+    // Without this it is only slower the next time.
+    let _ = try {
+        if has_guest { std.sys.Fs.remove(alone)? } else {
+            std.sys.Fs.make_dir_all(std.path.parent(alone) ?? "")?
+            std.sys.write_text(alone, "")?
+        }
+    }.ok()
 }
 
-priv fn Screen.settle_before_guests(screen: Screen, window: str, most: u64) needs { Desktop } fails { Error } {
-    screen.settle_to_look(.Some(window.clone()))?
+/// Whether another window of the program came within `most` milliseconds.
+priv fn Screen.settle_before_guests(screen: Screen, window: str, most: u64) -> bool needs { Desktop } fails { Error } {
     let timer = std.time.Timer.start()
     while timer.elapsed_ms() < most {
-        let siblings = ask(screen, "siblings", [.Some(window.clone())]) catch { Error.Refused(_) => return, _ => ? }
-        if !siblings.is_empty() { return screen.settle_to_look(.Some(window.clone()))? }
+        let siblings = ask(screen, "siblings", [.Some(window.clone())]) catch { Error.Refused(_) => return true, _ => ? }
+        if !siblings.is_empty() {
+            screen.settle_to_look(.Some(window.clone()))?
+            return siblings.contains("\tlater")
+        }
         std.time.sleep(std.time.millis(10))
     }
+    false
 }
 
 /// Waits longer, for whoever looks at a window now, and without one for the window where the agent did something last.
@@ -770,14 +790,16 @@ priv struct Target {
     address: str,
     process: str,
     is_silent: bool,
+    /// It told a moment ago that it names no controls. It may name them again, as after a dialog.
+    is_nameless: bool,
     /// It is a window of the person's browser, which stays on their desktop.
     is_on_desktop: bool,
 }
 
 priv fn Screen.target(screen: Screen, window: str, acts: bool) -> Target needs { Desktop } fails { Error } {
     let parts = ask(screen, "target", [.Some(window.clone()), if acts { .Some("acts") } else { .None }])?.split("\t")
-    if parts.len() != 4 { fail .Failed("The screen did not describe window $window.") }
-    Target { window: window.clone(), address: parts[0].clone(), process: parts[1].clone(), is_silent: parts[2] == "silent", is_on_desktop: parts[3] == "desktop" }
+    if parts.len() != 5 { fail .Failed("The screen did not describe window $window.") }
+    Target { window: window.clone(), address: parts[0].clone(), process: parts[1].clone(), is_silent: parts[2] == "silent", is_on_desktop: parts[3] == "desktop", is_nameless: parts[4] == "nameless" }
 }
 
 /// Moves a window to another workspace of the same agent.
@@ -863,7 +885,7 @@ pub fn Screen.first_look(screen: Screen, window: str, before: Option<str>) -> st
         if answer.status != .Code(0) {
             if !answer.stderr.contains(NO_CONTROLS) { break }
             let title = if screen.windows()?.find({ other => other.id == window }) is .Some(shown) { shown.title.clone() } else { "" }
-            return toon_of(std.json.encode(Bare { title, note: "This app names no controls. Work from `screenshot`." }))
+            return toon_of(std.json.encode(Bare { title, note: if target.is_on_desktop { HIDES_PAGES } else { "This app names no controls. `press`, `controls` and `text` find the words that it shows, and `screenshot` shows the rest." } }))
         }
         // A page that still loads has the controls of the browser alone at first, and these stay the same.
         // Asked before the list that counts, because a list may be of the page that this one took the place of.
@@ -874,6 +896,9 @@ pub fn Screen.first_look(screen: Screen, window: str, before: Option<str>) -> st
     }
     if last.is_empty() { "" } else { in_toon(screen.without_bars(target, as_here(last, target))?, false) }
 }
+
+/// What an agent can do when the browser of the person was started without telling what its pages show.
+priv const HIDES_PAGES: str = "The person's browser was started without showing its pages to agents, and does so when it is opened again after `t1omarchy setup interactive --add own-browser`. Until then `screenshot`, `type` and `key` work, and what has the cursor may not show in the picture, so press Return only where the picture shows it."
 
 /// What Omarchy's command says of a window that tells it nothing, as one of a game or an app that draws its buttons.
 priv const NO_CONTROLS: str = "work from a screenshot"
@@ -1084,8 +1109,13 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
     let words = [option.clone() for option in options if option != "--confirm"]
     if verb == .Read && screen.terminal_text(window, target)? is .Some(text) { return text.clone() }
     if verb == .Press && target.is_on_desktop { return screen.press_guest(window, target, words)? }
+    if target.is_nameless && verb != .Screenshot { return screen.use_words(window, target, verb, words)? }
     if verb == .Press { screen.show_press(window, target, words) }
     let answer = screen.look(target, verb, words)?
+    if !target.is_on_desktop && answer.status != .Code(0) && answer.stderr.contains(NO_CONTROLS) {
+        let _ = ask(screen, "nameless", [.Some(window.clone())])?
+        return screen.use_words(window, target, verb, words)?
+    }
     if verb == .Press && answer.stderr.contains(ASKS_FIRST) {
         if !words.contains("--text") { return screen.press_plainly(target, words)? }
         // Here it is the Return after the text that Omarchy asks about.
@@ -1104,6 +1134,59 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
         screen.settle(window)?
     }
     said
+}
+
+/// Works a window that names no controls by the words that it shows, and gives lines as Omarchy's command prints them.
+priv fn Screen.use_words(screen: Screen, window: str, target: Target, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
+    if verb == .Read { return std.text.join([line.text.clone() for line in screen.words(target)?], "\n") }
+    if verb == .Controls {
+        let words = screen.words(target)?
+        screen.keep_words(target, words)?
+        let wanted = if options.find_index({ option => option == "--find" }) is .Some(place) && place + 1 < options.len() { options[place + 1].lower() } else { "" }
+        return as_controls(words, words.filter { one => one.text.lower().contains(wanted) }, screen.title_of_window(window)?)
+    }
+    let .Some(name) = control_of(options) else { fail .Refused(NO_FIELDS) }
+    if options.contains("--text") || options.contains("--role") { fail .Refused(NO_FIELDS) }
+    let before = screen.words(target)?
+    let word = if (try { std.num.parse_u64(name)? }.ok()) is .Some(number) && screen.kept_word(target, number) is .Some(kept) { kept } else { the_one(before, name)? }
+    let _ = screen.use_pointer(window, .Click, ["${word.x}", "${word.y}"])?
+    let said = "pressed the word '${word.text}' at ${word.x} ${word.y}\n"
+    if options.contains("--no-changes") { return said }
+    screen.settle_to_look(.Some(window.clone()))?
+    if !(screen.windows()?.any { other => other.id == window }) { return said }
+    let after = screen.words(target)?
+    screen.keep_words(target, after)?
+    let new = after.filter { one => !(before.any { old => old.text == one.text && near(old.x, one.x) && near(old.y, one.y) }) }
+    "$said${if new.is_empty() { "No new words came up. A screenshot shows the rest.\n" } else { as_controls(after, new, "") }}"
+}
+
+priv fn Screen.title_of_window(screen: Screen, window: str) -> str needs { Desktop } fails { Error } {
+    if screen.windows()?.find({ other => other.id == window }) is .Some(shown) { shown.title.clone() } else { "" }
+}
+
+/// The words of a window as they stand there now, from the top.
+priv fn Screen.words(screen: Screen, target: Target) -> Vec<Words> needs { Machine } fails { Error } {
+    screen.settle_to_look(.Some(target.window.clone()))?
+    let picture = std.path.join(folder()?, "words-${target.window}.png")
+    let _ = finished(screen.look_once(target, .Screenshot, ["--out", picture.clone()])?, target)?
+    let answer = run(["bash", "-c", READ_WORDS, "words", picture.clone()], [])?
+    let _ = run(["rm", "-f", picture.clone(), "$picture.gray"], [])?
+    if answer.status != .Code(0) { fail .Failed("This app names no controls, and its words could not be read. Work from `screenshot`.") }
+    read_words(answer.stdout)
+}
+
+/// The numbers of the last list stay those of its words.
+priv fn Screen.keep_words(screen: Screen, target: Target, words: Vec<Words>) needs { std.sys.Env, std.sys.Fs } fails { Error } {
+    let lines = ["${one.x}\t${one.y}\t${one.text}" for one in words]
+    write(folder()?, "words-${target.window}", std.text.join(lines, "\n"))?
+}
+
+priv fn Screen.kept_word(screen: Screen, target: Target, number: u64) -> Option<Words> needs { std.sys.Env, std.sys.Fs } {
+    let lines = (try { std.sys.Fs.read_text(std.path.join(folder()?, "words-${target.window}"))? }.ok() ?? "").lines()
+    if number == 0 || number > lines.len() { return .None }
+    let parts = lines[number - 1].split("\t")
+    if parts.len() != 3 { return .None }
+    .Some(Words { text: parts[2].clone(), x: std.num.parse_u64(parts[0]) ?? 0, y: std.num.parse_u64(parts[1]) ?? 0 })
 }
 
 priv const NO_FOCUS: str = "did not take focus"
@@ -1310,7 +1393,7 @@ priv fn finished(answer: std.sys.Output, target: Target) -> str fails { Error } 
     if answer.status == .Code(0) { return "${as_here(answer.stdout, target)}\n" }
     let said = as_here("${answer.stdout}${answer.stderr.trim()}", target)
     if target.is_on_desktop && said.contains("accessibility tree") {
-        fail .Failed("The person's browser started without the option that shows its pages to you. `screenshot`, `type` and `key` work. For the rest, ask the person to run `t1omarchy setup interactive --add own-browser` and to open the browser again.")
+        fail .Failed(HIDES_PAGES)
     }
     // The stable Omarchy 4.6 calls every word that it does not know an argument for its agent prompt.
     if said.contains("Unexpected argument: computer") {

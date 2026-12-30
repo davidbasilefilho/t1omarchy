@@ -6,6 +6,8 @@ Everything is in Blood, a young language that changes each release. Always work 
 
 A change serves someone: UX is the person who uses the machine, AX the agent that uses it, and DX is HDX and ADX together, the human and the agent who develop the project. Say so when it helps one and costs another.
 
+Solve a problem at its root inside t1omarchy, in a way that serves every user and every program an agent may use, in any language and toolkit. A shortcut for some programs comes only in addition to the root, and only when it is general too.
+
 `pkg/requirements` lists each mode's promises with a read-only check. t1omarchy layers on stock Omarchy: prefer Omarchy's commands (`omarchy commands`), never edit files its packages own, and keep MIT notices on parts from t3os. No disk password or key enters the repository, logs, or command output.
 
 The skill that agents read is written from a brief, as [docs/skill](docs/skill/README.md) explains. A change to what a command does changes the brief, and the text is written again from it.

@@ -951,12 +951,15 @@ local function rests(pid) return doing(pid) == "rests" end
 
 -- Goes on after `least` milliseconds, once the program was seen at rest `rests` times in a row, or twice. How long that takes depends on the
 -- machine and on what the program does. One that never rests, as a video, gets no more than `MOST`, and one that a
--- busy disk holds up gets longer, because it reads its keys only after that.
-local STEP, MOST, STUCK = 10, 400, 3000 -- milliseconds
+-- busy disk holds up gets longer, because it reads its keys only after that. Who asks for more than two times waits
+-- for no keys, and for them a program that naps this long rests that way.
+local STEP, MOST, STUCK, NAPS = 10, 400, 3000, 30 -- milliseconds, milliseconds, milliseconds, times
 local function once_read(pid, least, code, most, rests)
-  local waited, rested = least, 0
+  local waited, rested, napped = least, 0, 0
   local function look()
     local now = doing(pid)
+    napped = rests and now == "stuck" and state_of(pid) == "naps" and napped + 1 or 0
+    if napped == NAPS then naps[pid] = true end
     rested = now == "rests" and rested + 1 or 0
     local done = rested == (rests or 2)
     if done or waited >= (now == "stuck" and STUCK or most or MOST) then return code(done) end
@@ -975,6 +978,8 @@ local LEARNS, HOLDS, FORGETS = 20, 10, 500 -- milliseconds
 --   in whatever window is in front, ready = whether the app knows of the focus, before = the window where the person was,
 --   pointer = where their pointer was, stopped = whether they came in between }
 local turn
+-- When a program was given its time after the last thing that an agent did there, in seconds since the computer started.
+local given = {}
 local others -- the binding that holds back every keyboard but the person's
 local unread = {} -- how often keys went to a window that has not read them yet
 
@@ -1087,6 +1092,7 @@ end
 -- Keys are on their way to a window, and its turn ends when it has read them.
 local function sent_keys(id, pid)
   local mine, count = turn and turn.id == id and turn, (unread[id] or 0) + 1
+  given[pid] = nil
   unread[id] = count
   once_read(pid, HOLDS, function()
     if unread[id] ~= count then return end -- more came meanwhile
@@ -1125,6 +1131,8 @@ function screen.take(agent, id, owner, follows_focus)
   if follows_focus and person_types() then refuse("The person is using the screen. Try again when they stop.") end
   act(window.workspace.name, id)
   if not is_free() then answer("wait") end
+  learn_rest(window.pid)
+  given[window.pid] = nil
   take_turn(id, owner, follows_focus)
   if not is_in_view(window) then
     hl.dispatch(hl.dsp.focus({ window = "stableid:" .. id }))
@@ -1154,6 +1162,18 @@ end
 local DOES, RESTS, LOOKS = 1500, 5, 15 -- milliseconds, times, times
 local restless, settling, acted = {}, {}, {}
 
+-- The record that `t1omarchy screen usage` reads, while the person wants it.
+local USAGE = (os.getenv("XDG_STATE_HOME") or os.getenv("HOME") .. "/.local/state") .. "/t1omarchy/usage"
+local function note_wait(agent, from, till)
+  local file = io.open(USAGE, "r+")
+  if not file then return end
+  file:seek("end")
+  file:write(("%.0f\t%s\twait\t%.0f\tdone\n"):format(from * 1000, agent:match("^%d+") or "", (till - from) * 1000))
+  file:close()
+end
+
+local function uptime() return tonumber(read_process(".", "uptime"):match("^%S+")) or 0 end
+
 -- Waits from now on until the program of a window has done what it was asked to. Without a window it is the one where
 -- the agent did something last. Gives the window.
 function screen.settle(agent, id, looks)
@@ -1163,10 +1183,19 @@ function screen.settle(agent, id, looks)
   local window = own(agent, id)
   local pid, mine = (window.guest or window).pid, {}
   settling[id] = mine
+  local began = uptime()
+  -- Who thought about the last answer before looking has waited already.
+  local since = looks and given[pid] and began - given[pid]
+  local times = not looks and RESTS or since and math.max(since > 1 and 2 or RESTS, LOOKS - math.floor(since * 1000 / STEP)) or LOOKS
+  if since then learn_rest(pid) end
   once_read(pid, HOLDS, function(rests_now)
     restless[pid] = not rests_now or nil
-    if settling[id] == mine then settling[id] = nil end
-  end, not restless[pid] and not window.guest and DOES or nil, looks and LOOKS or RESTS)
+    if settling[id] ~= mine then return end
+    settling[id] = nil
+    local now = uptime()
+    given[pid] = given[pid] or now
+    note_wait(agent, began, now)
+  end, not restless[pid] and not window.guest and DOES or since and times * STEP + HOLDS or nil, times)
   answer(id)
 end
 
@@ -1275,12 +1304,21 @@ function screen.silence(agent, id)
   silent[id] = true
 end
 
+-- When a window told that it names no controls. It takes a third of a second each time to say so.
+local nameless, NAMELESS = {}, 10 -- seconds
+
+function screen.nameless(agent, id)
+  own(agent, id)
+  nameless[id] = uptime()
+end
+
 function screen.target(agent, id, acts)
   local window = own(agent, id)
   if acts then act(window.workspace.name, id) end
   local place = window.guest and "desktop" or "screen"
   window = window.guest or window
-  answer(table.concat({ window.address, window.pid, silent[id] and "silent" or "open", place }, "\t"))
+  local names = nameless[id] and uptime() - nameless[id] < NAMELESS and "nameless" or "names"
+  answer(table.concat({ window.address, window.pid, silent[id] and "silent" or "open", place, names }, "\t"))
 end
 
 -- A dialog, or a window that a program opens later, would come up wherever the focus is. It belongs with
@@ -1329,8 +1367,10 @@ end
 local function soon() hl.timer(finish, { type = "oneshot", timeout = 1 }) end
 
 function screen.stop(agent)
-  for _, other in pairs(holders) do
-    if other ~= agent and alive(other) then refuse("Another agent still uses the screen.") end
+  -- One that keeps a workspace with nothing on it loses nothing, and its next command starts the screen again.
+  for workspace, other in pairs(holders) do
+    local is_idle = is_empty(workspace) and os.time() - (taken[workspace] or 0) > 60
+    if other ~= agent and alive(other) and not is_idle then refuse("Another agent still uses the screen.") end
   end
   soon()
 end

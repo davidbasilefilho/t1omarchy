@@ -49,6 +49,13 @@ pub enum ScreenAction {
         @cli.Command(help: "Do the program in place of the step that failed, and then the steps after it, which wait under this name", value_name: "NAME")
         go_on: Option<str>,
     },
+    @cli.Command(help: "How often agents used each command here and how long it took. Nothing is written down until you turn it on")
+    Usage {
+        @cli.Command(help: "Write down which command ran, when, for how long and with what result from now on, and never what was typed or seen")
+        on: bool,
+        @cli.Command(help: "Stop, and remove what was written down")
+        off: bool,
+    },
     @cli.Command(hidden: true, help: "One step of a program of `do`")
     Step {
         @cli.Command(positional: true, trailing_var_arg: true, help: "The function and its words")
@@ -274,7 +281,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             say_news(running, "", said, .Some(Step { window: id_of(window), way: way_of(after("press", options)) }), !is_quiet)?
         },
         .Step { words } => take_step(running, words)?,
-        .Do { .. } => {},
+        .Do { .. } | .Usage { .. } => {},
         .Listen { seconds } => {
             let time = seconds ?? 10
             match running.listen(time)? {
@@ -331,15 +338,23 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
 /// The exit code is 1 when the screen or the machine says no.
 priv fn use_screen(action: ScreenAction) -> u8 needs { screen.Machine, std.sys.Stdio } fails { std.sys.IoError } {
     let code: u8 = 0
+    let result = "done"
+    let timer = std.time.Timer.start()
     try {
-        act(action)?
+        if action is .Usage { on, off } { show_usage(on, off)? } else { act(action)? }
         if action is .Do { window, go_on } { code = do_steps(window, go_on)? }
     } catch {
-        screen.Error.Refused(why) | screen.Error.Failed(why) => {
+        screen.Error.Refused(why) => {
             std.sys.Stdio.eprintln(why)
-            return 1
+            result = "refused"
+            code = 1
+        },
+        screen.Error.Failed(why) => {
+            std.sys.Stdio.eprintln(why)
+            code = 1
         },
         _ => ?,
     }
+    note_usage(usage_name(action), timer.elapsed_ms(), if code == 0 || result == "refused" { result } else { "failed" })
     code
 }

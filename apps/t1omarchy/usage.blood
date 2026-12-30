@@ -1,0 +1,130 @@
+namespace t1omarchy
+
+/// Where the use of the commands is written, one line for each. It exists only while the person wants it.
+priv fn usage_file() -> str needs { std.sys.Env } { std.path.join(state(), "usage") }
+
+/// The name of what an agent did, without anything that it typed, opened or saw.
+priv fn usage_name(action: ScreenAction) -> str {
+    // As in `ScreenAction.Open { .. }`: only the word of the action itself.
+    let shape = std.text.show(action).replace("ScreenAction", "").replace(".", "")
+    let end = shape.len()
+    for sign in [" ", "{", "("] { end = std.num.min(end, shape.find(sign) catch { NotFound => end }) }
+    let name = shape[0..end].clone()
+    let word = match action {
+        .Use { command, .. } => if !command.is_empty() && screen.Verb.from_name(command[0]).is_some() { command[0].clone() } else { "" },
+        .Step { words } => if words.is_empty() { "" } else { words[0].clone() },
+        _ => "",
+    }
+    if word.is_empty() { name } else { "$name $word" }
+}
+
+/// Milliseconds since the computer started, by which the rules of the screen count too.
+priv fn uptime_ms() -> u64 needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text("/proc/uptime")? }.ok() ?? ""
+    let seconds = std.num.parse_f64(text.split(" ")[0]) ?? 0.0
+    (try { std.num.parse_u64("${seconds * 1000.0}".split(".")[0])? }.ok()) ?? 0
+}
+
+/// Adds one line when the person wants it. A command never fails for it.
+priv fn note_usage(name: str, spent_ms: u64, result: str) needs { std.sys.Env, std.sys.Fs } {
+    let _ = try {
+        let path = usage_file()
+        if std.sys.Fs.exists(path)? {
+            let agent = screen.agent_process()?
+            let end = uptime_ms()
+            let start = if end > spent_ms { end - spent_ms } else { 0 }
+            let file = std.sys.Fs.open(path, .Append)?
+            let written = try { std.sys.Fs.write_all(file, std.bytes.of_str("$start\t$agent\t$name\t$spent_ms\t$result\n"))? }
+            std.sys.Fs.close(move file)?
+            written?
+        }
+    }.ok()
+}
+
+/// One line of the record. The rules write `wait` for the time that a program got to finish.
+@derive(Eq, Show)
+priv struct Use { start: u64, agent: str, name: str, spent: u64, result: str }
+
+priv fn read_use(line: str) -> Option<Use> {
+    let parts = line.split("\t")
+    if parts.len() != 5 { return .None }
+    .Some(Use { start: std.num.parse_u64(parts[0]) ?? 0, agent: parts[1].clone(), name: parts[2].clone(), spent: std.num.parse_u64(parts[3]) ?? 0, result: parts[4].clone() })
+}
+
+/// What a command is made of, whose time the command has too.
+priv fn Use.is_part(one: Use) -> bool { one.name == "wait" || one.name.starts_with("Step ") }
+
+@derive(std.Json)
+priv struct Used { command: str, times: u64, middle_ms: u64, total_s: u64, refused: u64, failed: u64 }
+
+/// `waited_s` is the part of the commands that went to programs which had something to finish. `between_s` is the time from
+/// one command of an agent to its next one, in which it thought, and `together_s` when more than one ran at once.
+@derive(std.Json)
+priv struct AllUsed { used: Vec<Used>, commands_s: u64, waited_s: u64, between_s: u64, together_s: u64 }
+
+/// A longer time between two commands is a pause and not the agent that thinks.
+priv const PAUSE_MS: u64 = 300_000
+
+/// Turns the record on or off, or prints a table with the commands that took the most time first.
+priv fn show_usage(on: bool, off: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    let path = usage_file()
+    if off {
+        if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+        return say(Note { note: "Nothing is written down, and what was is removed." })?
+    }
+    if on {
+        std.sys.Fs.make_dir_all(state())?
+        if !std.sys.Fs.exists(path)? { std.sys.write_text(path, "")? }
+        return say(Note { note: "The name, time and result of each command go to $path, on this computer only." })?
+    }
+    if !std.sys.Fs.exists(path)? { return say(Note { note: "Nothing is written down. `t1omarchy screen usage --on` starts it." })? }
+    let text = std.sys.Fs.read_text(path) catch { std.Malformed { .. } => fail .Failed("$path could not be read."), _ => ? }
+    say(sum_up([one for line in text.lines() if read_use(line) is .Some(one)]))?
+}
+
+priv fn sum_up(uses: Vec<Use>) -> AllUsed {
+    let names: Vec<str> = []
+    for one in uses { if one.name != "wait" && !names.contains(one.name) { names.push(one.name.clone()) } }
+    let used: Vec<(u64, Used)> = []
+    for name in names {
+        let same = uses.filter { one => one.name == name }
+        let spent = [one.spent for one in same]
+        spent.sort()
+        let total = sum(spent)
+        used.push((total, Used {
+            command: name.clone()
+            times: spent.len()
+            middle_ms: spent[spent.len() / 2]
+            total_s: total / 1000
+            refused: same.count { one => one.result == "refused" }
+            failed: same.count { one => one.result == "failed" }
+        }))
+    }
+    used.sort_by { a, b => b.0.cmp(a.0) }
+    let whole = uses.filter { one => !one.is_part() }
+    whole.sort_by { a, b => a.start.cmp(b.start) }
+    let between: u64 = 0
+    let together: u64 = 0
+    let ends: Map<str, u64> = Map.new()
+    let last: u64 = 0
+    for one in whole {
+        let end = one.start + one.spent
+        if last > one.start { together += std.num.min(last, end) - one.start }
+        last = std.num.max(last, end)
+        if ends.lookup(one.agent) is .Some(before) && one.start > before && one.start - before < PAUSE_MS { between += one.start - before }
+        ends.insert(one.agent.clone(), std.num.max(end, ends.lookup(one.agent) ?? 0))
+    }
+    AllUsed {
+        used: [one.1.clone() for one in used]
+        commands_s: sum([one.spent for one in whole]) / 1000
+        waited_s: sum([one.spent for one in uses if one.name == "wait"]) / 1000
+        between_s: between / 1000
+        together_s: together / 1000
+    }
+}
+
+priv fn sum(times: Vec<u64>) -> u64 {
+    let total: u64 = 0
+    for one in times { total += one }
+    total
+}

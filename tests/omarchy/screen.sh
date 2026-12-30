@@ -74,6 +74,26 @@ screen close "$window" | grep "note: Closed"
 END
 vm 'cd ~/agent && ./claude fails' || fail "an agent does not hear what happened"
 
+echo "== an app that names no buttons is worked by the words that it shows"
+vm "cat >~/agent/words" <<'END'
+screen() { ~/t1omarchy screen "$@"; }
+set -ex
+screen usage --on
+# A terminal that answers a click, as an app that draws its own buttons.
+window=$(screen open foot sh -c "stty -echo -icanon; printf '\033[?1000h  Cancel      Save file\n'; head -c 6 >~/agent/clicked; echo; echo Finished; exec cat >/dev/null" | ~/agent/the)
+# The stable Omarchy 4.6 has no pointer for agents.
+if screen use "$window" screenshot --out ~/agent/words.png; then
+  screen use "$window" controls | grep "word,Save file"
+  screen use "$window" press "Save file" | grep "Finished"
+  [[ $(stat -c %s ~/agent/clicked) == 6 ]]
+fi
+screen close "$window"
+screen usage | grep "Open,"
+grep "wait" ~/.local/state/t1omarchy/usage
+screen usage --off
+END
+vm 'cd ~/agent && ./claude words' || fail "an app without names was not worked by its words"
+
 echo "== a link that an app opens reaches the agent and not the person"
 vm "cat >~/agent/links" <<'END'
 set -ex
@@ -290,6 +310,7 @@ vm 'cd ~/agent && ./claude watched' || fail "the person disturbed the agent, or 
 echo "== an agent works in the person's own browser, which stays where it is"
 vm 'mkdir -p ~/.t3/userdata && echo "{\"kept\": 1}" >~/.t3/userdata/settings.json'
 vm './t1omarchy setup interactive --add own-browser --no-snapshot >/dev/null'
+[[ $(vm 'cat ~/.config/environment.d/t1omarchy-browser.conf') == ACCESSIBILITY_ENABLED=1 ]] || fail "a browser that starts while the switch is off shows no pages"
 [[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1,"enableAgentBrowserAccess":false}' ]] || fail "T3 Code still gives agents its own browser"
 vm "cat >~/agent/plays.html" <<'END'
 <!doctype html><title>Plays</title><script>onkeydown = () => { const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination); o.start() }</script>
@@ -510,6 +531,7 @@ vm 'cd ~/agent && ./claude walks' || fail "the shortcuts of the person did not m
 vm ./t1omarchy undo
 [[ $(on_bar) == *'"omarchy.workspaces"'* && $(on_bar) != *t1omarchy* ]] || fail "undo left the bar changed: $(on_bar)"
 [[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1}' ]] || fail "undo left the setting of T3 Code changed"
+vm '[[ ! -e ~/.config/environment.d/t1omarchy-browser.conf ]]' || fail "undo left the setting for the browser"
 
 echo "== the workspace of an agent is free when the agent ends"
 vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
