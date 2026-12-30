@@ -178,17 +178,16 @@ STEPS
   for _ in {1..50}; do [[ -s ~/agent/trip.ods ]] && break; sleep 0.2; done
   unzip -p ~/agent/trip.ods content.xml | grep -qE 'column-width="(4cm|1\.57[0-9]*in)"'
   screen do "$sheet" <<<'if press; do' 2>&1 | grep "nothing was done"
-  # What the program refuses stops the steps with its words, and the next program answers it.
+  # What the program asks stops the steps with its words, and the next program answers it.
   for _ in {1..50}; do screen windows | grep -q ",soffice," || break; sleep 0.2; done
-  screen windows
-  ! screen do "$sheet" >~/agent/refused 2>&1 <<'STEPS' || { cat ~/agent/refused; false; }
-press "$(controls | awk -F, '$2 == "text" && $3 == "\"\"" { print $1 + 0; exit }')" --text "no such place!" --enter
-sleep 1 # Calc may take longer to say no than to read the keys.
+  ! screen do "$sheet" >~/agent/asked 2>&1 <<'STEPS' || { cat ~/agent/asked; false; }
+type $'x\n'
+key ctrl+w
 press Bold
 STEPS
-  cat ~/agent/refused
-  grep "brought up a message" ~/agent/refused
-  screen do "$sheet" <<<'press OK'
+  cat ~/agent/asked
+  grep "brought up a message" ~/agent/asked
+  screen do "$sheet" <<<'press Cancel'
   pkill soffice
   for _ in {1..50}; do screen windows | grep -q "^  $sheet" || break; sleep 0.2; done
   # The next agent hears which dialogs the program has.

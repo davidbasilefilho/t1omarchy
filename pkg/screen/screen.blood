@@ -308,7 +308,13 @@ pub struct Message {
 pub fn Screen.message(screen: Screen, window: str) -> Option<Message> needs { Machine } fails { Error } {
     if ask(screen, "floats", [.Some(window.clone())])? != "true" { return .None }
     let target = screen.target(window, false)?
-    let controls = [control for line in screen.look_once(target, .Controls, [])?.stdout.lines() if read_control(line) is .Some(control)]
+    let controls: Vec<Control> = []
+    let timer = std.time.Timer.start()
+    // A dialog is there for a moment before its buttons are, and a step that goes on meanwhile is lost behind it.
+    while controls.is_empty() && timer.elapsed_ms() < 500 {
+        controls = [control for line in screen.look_once(target, .Controls, [])?.stdout.lines() if read_control(line) is .Some(control)]
+        if controls.is_empty() { std.time.sleep(std.time.millis(10)) }
+    }
     if controls.is_empty() || controls.len() > 4 || !(controls.all { control => control.role.ends_with("button") }) { return .None }
     let text = screen.look_once(target, .Read, [])?.stdout.trim().clone()
     if text.is_empty() { .None } else { .Some(Message { text, buttons: [control.name.clone() for control in controls] }) }
