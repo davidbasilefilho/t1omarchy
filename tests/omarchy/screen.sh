@@ -161,6 +161,28 @@ if screen use "$browser" controls >/dev/null 2>&1; then
   screen key "$sheet" ctrl+1 >~/agent/dialog
   for _ in {1..20}; do grep -q 'soffice,Format Cells' ~/agent/dialog && break; sleep 0.3; screen use "$sheet" screenshot >>~/agent/dialog; done
   grep -A1 '^opened' ~/agent/dialog | grep 'soffice,Format Cells'
+  screen close "$(screen windows | grep -oP '^  \K\w+(?=.*soffice,Format Cells)')"
+  # A whole task is one program in bash, and what waits after a step that failed is not written again.
+  ! screen do "$sheet" >~/agent/stopped <<'STEPS' || false
+name=trip
+press Nowhere
+press Format Columns "Width..."
+new
+press "column width" --text "4 cm" OK
+key ctrl+s
+new
+press --text "$HOME/agent/$name.ods" Save
+STEPS
+  grep "stopped at line 2: press Nowhere" ~/agent/stopped
+  screen do --go-on "$(grep -oP '(?<=--go-on )\w+' ~/agent/stopped)" <<<'text >/dev/null'
+  for _ in {1..50}; do [[ -s ~/agent/trip.ods ]] && break; sleep 0.2; done
+  unzip -p ~/agent/trip.ods content.xml | grep -q 'column-width="4cm"'
+  screen do "$sheet" <<<'if press; do' 2>&1 | grep "nothing was done"
+  pkill soffice
+  for _ in {1..50}; do screen windows | grep -q "^  $sheet" || break; sleep 0.2; done
+  # The next agent hears which dialogs the program has.
+  screen open libreoffice --calc --norestore >~/agent/known
+  grep 'Column Width,"press Format Columns' ~/agent/known
   pkill soffice
 fi
 screen close "$editor"
@@ -412,6 +434,7 @@ vm ./t1omarchy undo
 
 echo "== the workspace of an agent is free when the agent ends"
 vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
+vm 'systemctl --user stop t1omarchy-screen.scope' 2>/dev/null && fail "systemd ended the screen of an agent"
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
 [[ $(grep -c "Another agent has" <<<"$held") == 2 ]] || fail "the agent that is still there does not keep its two workspaces: $held"
 vm 'kill $(<~/agent/stays.pid); sleep 0.5'

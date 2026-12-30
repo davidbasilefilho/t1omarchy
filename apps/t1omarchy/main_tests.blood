@@ -39,3 +39,9 @@ test "the version is the one of package.json" {
         assert std.json.Cursor.new(std.bytes.of_str(manifest)).field("version")?.as_str()? == Action.header().version
     }
 }
+
+test "the step that opens a dialog is kept without what it filled in" {
+    assert way_of(["press", "Format", "Width..."]) == r#"press Format "Width...""#
+    assert way_of(["press", "Name", "--text", "secret", "Export"]) == "press Export"
+    assert way_of(["type", "secret"]) == ""
+}

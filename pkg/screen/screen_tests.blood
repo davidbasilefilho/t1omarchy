@@ -88,3 +88,28 @@ test "a press takes the one control that it can mean, and asks when there are tw
     assert (meant(found, ["Format code", "--text", "y"]) ?? found[0].clone()).number == "2"
     assert meant(found, ["Format code"]) == .None
 }
+
+test "a dialog is kept by the names in it, without its lists and the folders of the person" {
+    let said = r#"1 file chooser "Files"
+2 text "" = "/home/ana/a.ods" [focused editable]
+3 toggle button "ana"
+4 list item "/home/ana/Documents"
+5 button "Save"
+6 check box "Encrypt"
+"#
+    let controls = [control for line in said.lines() if read_control(line) is .Some(control)]
+    assert described("Save", "key ctrl+s", controls) == Dialog { title: "Save", opens: "key ctrl+s", fields: "(no name)", choices: "", tabs: "", buttons: "Save" }
+}
+
+test "an answer leaves out the rest of a long list, but not what comes after it" {
+    let said = ""
+    for n in 1..60 { said = "$said$n table cell \"Font $n\"\n" }
+    let shown = in_toon("${said}60 button \"Undo\" [disabled]\n61 button \"OK\"\n", false)
+    assert shown.contains("Font 8") && !shown.contains("Font 9") && !shown.contains("Undo") && shown.contains("61,button,OK")
+    assert in_toon(said, true).contains("Font 59")
+}
+
+test "a long name is cut after a word, so that a part of it still finds the control" {
+    assert brief_name("Enter the column width that you want", 20) == "Enter the column"
+    assert brief_name("Brush\nShortcut: B", 60) == "Brush"
+}
