@@ -966,24 +966,36 @@ end
 
 local function state_of(pid)
   local state = read_process(pid, "stat"):match("^.*%) (%a)")
-  return state == "S" and read_process(pid, "wchan"):match("nanosleep") and "naps" or state
+  if state ~= "S" then return state end
+  local wait = read_process(pid, "wchan")
+  return wait:match("nanosleep") and "naps" or wait:match("futex") and "waits" or state
 end
 
--- The programs that sleep a moment between two looks for something to do, as Blender.
-local naps = {}
+-- The programs that sleep a moment between two looks for something to do, as Blender, and those that wait for something to
+-- do as others wait for a part of themselves to be done.
+local naps, waits = {}, {}
 
--- Before a program gets its keys, because after them a sleep may also be the wait for another program.
+-- When a program was given its time after the last thing that an agent did there, in seconds since the computer started,
+-- and false until then.
+local given = {}
+local function uptime() return tonumber(read_process(".", "uptime"):match("^%S+")) or 0 end
+
+-- Before a program gets its keys, because after them a sleep may also be the wait for another program. In the middle of a
+-- text it is never sure that it rests, so a wait counts as its rest only after a second without anything to do.
 local function learn_rest(pid)
   local state = state_of(pid)
-  if state ~= "R" then naps[pid] = state == "naps" or nil end
+  if state == "R" then return end
+  naps[pid] = state == "naps" or nil
+  if state ~= "waits" then waits[pid] = nil elseif given[pid] == nil or given[pid] and uptime() - given[pid] > 1 then waits[pid] = true end
 end
 
 -- What a program does: "works", "rests" when it waits for something to do, and so has read what it was sent, or
--- "stuck" when it waits for the disk, or sleeps until another program lets go of a file.
+-- "stuck" when it waits for the disk, or sleeps until another program lets go of a file. One that waits for a part of
+-- itself works too, as LibreOffice for the one that computes, and keys that came then got lost.
 local function doing(pid)
   local state = state_of(pid)
   if state == "D" or state == "naps" and not naps[pid] then return "stuck" end
-  return state == "R" and "works" or "rests"
+  return (state == "R" or state == "waits" and not waits[pid]) and "works" or "rests"
 end
 
 local function rests(pid) return doing(pid) == "rests" end
@@ -1005,7 +1017,8 @@ local function once_read(pid, least, code, most, rests, is_text)
     napped = rests and now == "stuck" and state_of(pid) == "naps" and napped + 1 or 0
     if napped == NAPS then naps[pid] = true end
     rested = now == "rests" and rested + 1 or 0
-    local done = rested == (rests or 2)
+    -- A slow computer interrupts one that is behind, and that looks like a rest. The longer it worked, the longer it rests.
+    local done = rested >= math.max(rests or 2, is_text and math.min(waited // (10 * STEP), 20) or 0)
     looked, worked = looked + 1, worked + (now == "works" and 1 or 0)
     local is_behind = is_text and not hopeless[pid] and worked >= looked * BUSY
     if done or waited >= (is_behind and BEHIND or now == "stuck" and STUCK or most or MOST) then
@@ -1027,8 +1040,6 @@ local LEARNS, HOLDS, FORGETS = 20, 10, 500 -- milliseconds
 --   in whatever window is in front, ready = whether the app knows of the focus, before = the window where the person was,
 --   pointer = where their pointer was, stopped = whether they came in between }
 local turn
--- When a program was given its time after the last thing that an agent did there, in seconds since the computer started.
-local given = {}
 local others -- the binding that holds back every keyboard but the person's
 local unread = {} -- the last keys that went to a window that has not read them yet
 
@@ -1142,7 +1153,7 @@ end
 local function sent_keys(id, pid)
   -- A number would come again, and then an older wait that ends late would count for these keys.
   local mine, keys = turn and turn.id == id and turn, {}
-  given[pid] = nil
+  given[pid] = false
   unread[id] = keys
   -- LibreOffice takes a second for a sheet of text, and what comes before it is done may count as one key.
   once_read(pid, HOLDS, function(rests_now)
@@ -1190,7 +1201,7 @@ function screen.take(agent, id, owner, follows_focus)
   act(window.workspace.name, id)
   if not is_free() then answer("wait") end
   learn_rest(window.pid)
-  given[window.pid] = nil
+  given[window.pid] = false
   take_turn(id, owner, follows_focus)
   if not is_in_view(window) then
     hl.dispatch(hl.dsp.focus({ window = "stableid:" .. id }))
@@ -1230,7 +1241,6 @@ local function note_wait(agent, from, till)
   file:close()
 end
 
-local function uptime() return tonumber(read_process(".", "uptime"):match("^%S+")) or 0 end
 
 -- Waits from now on until the program of a window has done what it was asked to. Without a window it is the one where
 -- the agent did something last. Gives the window. `why` is "looks" for who looks at the window now, and "types" before each
