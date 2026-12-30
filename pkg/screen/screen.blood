@@ -1356,6 +1356,8 @@ priv fn Screen.leave_field(screen: Screen, window: str, target: Target, options:
         let listed = finished(screen.look(target, .Controls, [])?, target)?
         let rows = [control for line in listed.lines() if read_control(line) is .Some(control)]
         filled = rows.any { row => (row.number == words[0] || row.name == words[0]) && row.value == text }
+        // The list has only the start of a long one.
+        if !filled && text.len() > 60 && screen.text_of(window, target)? is .Some(shown) { filled = without_spaces(shown).contains(without_spaces(text)) }
         if !filled { std.time.sleep(std.time.millis(50)) }
     }
     if !filled { return finished(answer, target)? }

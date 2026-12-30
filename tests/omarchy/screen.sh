@@ -258,7 +258,7 @@ program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-c
 browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | ~/agent/the)
 if screen use "$browser" controls >/dev/null 2>&1; then
   for _ in {1..50}; do screen use "$browser" controls | grep -q ',Field' && break; sleep 0.1; done
-  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..1200})" --no-changes >~/agent/stopped 2>&1 &
+  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..4000})" --no-changes >~/agent/stopped 2>&1 &
   for _ in {1..100}; do screen windows | grep -q Typed && break; sleep 0.05; done
   press y
   wait $! && { echo "the agent went on:"; cat ~/agent/stopped; exit 1; }
