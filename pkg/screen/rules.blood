@@ -170,7 +170,7 @@ local function claim(agent, wanted)
       return workspace
     end
   end
-  refuse("No workspace is free.")
+  refuse("All " .. count .. " workspaces have an agent. One is free when an agent ends, so try again later or do what needs no window first.")
 end
 
 local shown -- the workspace that the person sees
