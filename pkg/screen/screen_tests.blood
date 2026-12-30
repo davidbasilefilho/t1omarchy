@@ -81,7 +81,9 @@ notes[3]: "pressed button 'Go' [focused] via action:press","2 new or changed, 1 
 
 test "each control of a press has its own options" {
     assert steps_of(["City", "--text", "--role", "Go", "--role", "button", "--enter"]) == [["City", "--text", "--role"], ["Go", "--role", "button", "--enter"]]
-    assert steps_of(["--no-changes", "Go"]) == [["--no-changes", "Go"]]
+    assert steps_of(["--no-changes", "Go"]) == [["Go", "--no-changes"]]
+    assert steps_of(["--role", "button", "Go", "Home"]) == [["Go", "--role", "button"], ["Home"]]
+    assert steps_of(["--text", "a.ods", "Save"]) == [["--text", "a.ods"], ["Save"]]
 }
 
 test "a press takes the one control that it can mean, and asks when there are two" {

@@ -16,7 +16,15 @@ if [[ $4 ]]; then cat "$do_waiting/rest" >>"$do_folder/steps"; cp "$do_waiting/s
 do_said=$(bash -n "$do_folder/steps" 2>&1) || { echo "This is not valid bash, so nothing was done: ${do_said//"$do_folder/steps: "/}" >&2; rm -rf "${do_folder:?}"; exit 1; }
 do_step() { "$T1OMARCHY" screen step "$@" </dev/null; }
 for do_name in type key press text controls shot click drag scroll new open browse close; do eval "$do_name() { do_step $do_name \"\$@\" || return; }"; done
-if [[ $4 && -z $do_window ]]; then do_step again; else do_step begin $do_window; fi || { rm -rf "${do_folder:?}"; exit 1; }
+if [[ $4 && -z $do_window ]]; then do_step again; else do_step begin $do_window; fi || {
+  # It says where the steps are when a window came in front of the one that they are for, and then all of them wait.
+  [[ -s $do_folder/state ]] || { rm -rf "${do_folder:?}"; exit 1; }
+  mv "$do_folder/steps" "$do_folder/rest"
+  if [[ $4 ]]; then cp "$do_waiting/values" "$do_folder/values"; rm -rf "${do_waiting:?}"; else printf 'cd %q\n' "$PWD" >"$do_folder/values"; fi
+  echo "Nothing was done yet, and all the lines wait: \`t1omarchy screen do --go-on ${do_folder##*/do-} <<'END'\` takes what to do in that window first, and then does them."
+  do_step stopped
+  exit 1
+}
 [[ -z $4 ]] || rm -rf "${do_waiting:?}"
 do_ending=end
 # In a subshell it is the line with the subshell that failed.
@@ -83,10 +91,25 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
     let verb = options.remove(0) ?? ""
     let open = [window.id.clone() for window in running.windows()?]
     if verb == "begin" {
-        let _ = running.news()?
+        let news = running.news()?
         let start = [id_of(word) for word in options]
         for window in start { if !open.contains(window) { fail .Refused("There is no window ${screen.called(window)} of yours.") } }
-        return save_place(file, Place { known: open, windows: start, way: "", listed: "" })?
+        // An agent writes the steps with what it heard last, and a window that welcomes may come after that.
+        let later = if start.is_empty() { [] } else { running.dialogs_after(start[0])?.filter { id => news.opened.any { window => window.id == id } } }
+        let is_free = later.is_empty()
+        // Steps that start in a dialog go on in the window behind it when it closes.
+        if start.len() == 1 {
+            let behind = running.windows_behind(start[0])?
+            behind.append_move(start)
+            start = behind
+        }
+        if news.opened.find({ window => later.contains(window.id) }) is .Some(front) {
+            std.sys.Stdio.eprintln("The window \"${front.title}\", ${name_of(front)}, came up in front of ${name_of(running.windows()?.find { window => window.id == id_of(options[0]) } ?? front)} after your last command.")
+        }
+        start.append_move(later)
+        save_place(file, Place { known: open, windows: start, way: "", listed: "" })?
+        if !is_free { fail .Failed("Answer or close it first.") }
+        return
     }
     let place = read_place(file)?
     place.windows.retain { window => open.contains(window) }
@@ -99,6 +122,15 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
             for option in options { if (try { std.num.parse_u64(option)? }.ok()) is .Some(most) { seconds = most } else { title = option.clone() } }
             let window = running.wait_for_new(place.known, place.windows, title, seconds)?
             let _ = running.first_look(window.id, .None)?
+            // A step may open two windows, and a person has the last one in front and the other one after it.
+            let came = running.windows()?.filter { other => !place.known.contains(other.id) && !place.windows.contains(other.id) }
+            if came.len() > 1 {
+                if title.is_empty() { window = came[came.len() - 1].clone() }
+                let others = came.filter { other => other.id != window.id }
+                for other in others { place.windows.push(other.id.clone()) }
+                let names = ["\"${other.title}\", ${name_of(other)}" for other in others]
+                std.sys.Stdio.eprintln("The step before opened ${came.len()} windows. The steps go on in \"${window.title}\", and when it closes in ${std.text.join(names, ", then ")}, which has to be answered or closed too.")
+            }
             if !place.windows.is_empty() { running.learn(window.id, place.windows[0], place.way)? }
             place.windows.push(window.id.clone())
             // The next `new` is for what comes from now on.
@@ -230,6 +262,8 @@ priv struct Left { windows: Vec<Shown> }
 /// The answer about the whole task: the windows that are open, with what is in a dialog that the steps left. When they
 /// stopped, it is also what is in the window where that happened, unless it is a long list.
 priv fn say_place(running: screen.Screen, place: Place, is_stopped: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    // A dialog that the last step answered is there for a moment more.
+    if place.windows.len() > 1 { let _ = try { running.settle_to_look(.Some(window_of(place)?))? }.ok() }
     let news = running.news()?
     if !news.links.is_empty() { say(Linking { links: news.links.clone(), note: LINKS })? }
     let now = running.windows()?

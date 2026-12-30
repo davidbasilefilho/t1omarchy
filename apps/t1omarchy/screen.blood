@@ -39,7 +39,7 @@ pub enum ScreenAction {
     Use {
         @cli.Command(positional: true, help: "The window, as `open` and `windows` name it")
         window: str,
-        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. press takes several controls in a row, each with its own options. For what has no name: click <x> <y> [--button right] [--double], drag <x1> <y1> <x2> <y2> and scroll <notches> [x y], with the places as in the screenshot")
+        @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. press takes several controls in a row, each with its own options. A name is a regular expression, and one written as it stands in the list wins. With the pointer: click <place> [--button right] [--double], drag <place> <place> and scroll <notches> [place], with --hold ctrl or shift to add to what is selected. A place is the name of a control or <x> <y> as in the screenshot, and +<x> +<y> after a drag says how far")
         command: Vec<str>,
     },
     @cli.Command(help: "Run a bash program for a whole task, which comes on the standard input, and print one short answer. Its functions work in the window: press, type, key, click, drag, scroll, controls, close, text for what it says, shot <file> for a picture. new waits for the window that the step before opens and goes on in it until it closes. open and browse start one. It stops at the first line that fails")
@@ -106,7 +106,7 @@ pub enum ScreenAction {
     Toggle,
     @cli.Command(hidden: true, help: "Keep the sound of the agents' windows in the person's browser away from the person")
     Quiet,
-    @cli.Command(help: "End the screen and its windows, when no other agent uses it. It also ends by itself, ten minutes after the last agent")
+    @cli.Command(help: "Close all your windows when you are done. The screen ends too when no other agent uses it. A window that no agent used for ten minutes also closes by itself, and the screen ten minutes after the last agent")
     Stop,
 }
 
@@ -305,7 +305,13 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
         .Show { workspace } => running.show(workspace)?,
         .Hide => running.hide()?,
         .Toggle => running.toggle()?,
-        .Stop => running.stop()?,
+        .Stop => {
+            let left = running.stop()?
+            if !left.is_empty() {
+                say(Left { windows: shown(left) })?
+                fail .Failed("These windows are still open. They may ask something first, as about unsaved work.")
+            }
+        },
         .Quiet => {},
     }
 }

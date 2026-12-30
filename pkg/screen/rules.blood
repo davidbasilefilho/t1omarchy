@@ -46,6 +46,8 @@ hl.workspace_rule({ workspace = "w[t1]", gaps_in = 0 })
 local holders = {} -- the name of a workspace -> "<process>:<when it started>[:<conversation>]" of its agent
 local taken = {} -- the name of a workspace -> when its agent got it
 local acted = {} -- the name of a workspace -> when its agent last did something there
+local used = {} -- the name of a workspace -> when its agent last asked for a window there, also only to look
+local put_away = {} -- the windows that were closed because nobody used them
 
 local function answer(text) error("=" .. text, 0) end
 local function refuse(text) error("!" .. text, 0) end
@@ -338,12 +340,20 @@ local FOLLOW = [[
   t1omarchy.shown = shown
   local block = math.floor((t1omarchy.home - 1) / 10) * 10
   focus(block + shown)
+  -- The person stays when only the focus went elsewhere.
+  local function stay()
+    hl.timer(function()
+      focus(block + t1omarchy.shown)
+      if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
+    end, { type = "oneshot", timeout = 1 })
+  end
   if #t1omarchy.listeners == 0 then
     t1omarchy.listeners = {
       hl.on("workspace.active", function(workspace)
         if not workspace or workspace.id < 1 or not workspace.monitor or workspace.monitor.name ~= name then return end
         local number = (workspace.id - 1) % 10 + 1
         if number == t1omarchy.shown then return end
+        if t1omarchy.closes and not t1omarchy.leaves then return stay() end
         t1omarchy.shown = number
         t1omarchy.moves = true
         hl.timer(function() t1omarchy.moves = nil end, { type = "oneshot", timeout = 1 })
@@ -351,13 +361,7 @@ local FOLLOW = [[
       end),
       hl.on("workspace.special_active", function(_, on)
         if not on or on.name ~= name or is_up(on) then return end
-        if t1omarchy.closes and not t1omarchy.leaves and not t1omarchy.moves then
-          t1omarchy.closes = nil
-          hl.timer(function()
-            if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
-          end, { type = "oneshot", timeout = 1 })
-          return
-        end
+        if t1omarchy.closes and not t1omarchy.leaves and not t1omarchy.moves then return stay() end
         stop()
         hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
         t1omarchy.hides = nil
@@ -366,7 +370,8 @@ local FOLLOW = [[
         tell("screen.look()")
       end),
       -- What covered the screen for a moment, as what takes a picture of it, gives the focus back when it closes. Hyprland
-      -- may give it to a window beneath and put the screen away for that, and the person did not ask to leave.
+      -- may give it to a window beneath or on another workspace and put the screen away for that, and the person did not
+      -- ask to leave.
       hl.on("layer.closed", function()
         t1omarchy.closes = true
         hl.timer(function() t1omarchy.closes = nil end, { type = "oneshot", timeout = 50 })
@@ -513,6 +518,7 @@ end
 
 -- A window may have been only the picture of an app that starts, or closed by itself, so the answer has what is there.
 local function gone(agent, id)
+  if put_away[id] then refuse("Window " .. (guests[id] and "" or "w") .. id .. " was closed because no agent used it for ten minutes. Open it again if you need it.") end
   local there = {}
   for _, window in ipairs(hl.get_windows()) do
     if window.workspace and holder(window.workspace.name) == agent then there[#there + 1] = "w" .. window.stable_id .. " (" .. (window.title:gsub("%c", " ")) .. ")" end
@@ -526,12 +532,14 @@ end
 local function own(agent, id)
   if guests[id] then
     if holder(guests[id]) ~= agent then not_yours(id, guests[id]) end
+    used[guests[id]] = os.time()
     return { guest = describe_guests()[id] or gone(agent, id), workspace = { name = guests[id] } }
   end
   -- Not by address: Hyprland gives the address of a closed window to the next one.
   local window = hl.get_window("stableid:" .. id)
   if not window or not window.workspace then gone(agent, id) end
   if holder(window.workspace.name) ~= agent then not_yours(id, window.workspace.name) end
+  used[window.workspace.name] = os.time()
   return window
 end
 
@@ -1115,6 +1123,12 @@ local function is_in_view(window)
     and window.at.y >= monitor.y and window.at.y + window.size.y <= monitor.y + monitor.height)
 end
 
+function screen.size(agent, id)
+  local window = own(agent, id)
+  window = window.guest or window
+  answer(("%d %d"):format(window.size.x, window.size.y))
+end
+
 function screen.is_in_view(agent, id)
   local window = own(agent, id)
   answer(tostring(window.guest ~= nil or is_in_view(window)))
@@ -1373,7 +1387,7 @@ function screen.stop(agent)
   -- One that keeps a workspace with nothing on it loses nothing, and its next command starts the screen again.
   for workspace, other in pairs(holders) do
     local is_idle = is_empty(workspace) and os.time() - (taken[workspace] or 0) > 60
-    if other ~= agent and alive(other) and not is_idle then refuse("Another agent still uses the screen.") end
+    if other ~= agent and alive(other) and not is_idle then answer("used") end
   end
   soon()
 end
@@ -1407,9 +1421,58 @@ hl.timer(function()
   tell()
 end, { type = "repeat", timeout = 1000 })
 
+-- Whether a program has something to do that nobody asks about, as a picture that it draws for an hour, or a server in a
+-- terminal. `ticks` is how long it had worked a minute before, in hundredths of a second.
+local ticks = {}
+local function children(pid) return read_process(pid, "task/" .. pid .. "/children"):gmatch("%d+") end
+local function worked(pid)
+  local fields = {}
+  for field in (read_process(pid, "stat"):match("^.*%) (.*)$") or ""):gmatch("%S+") do fields[#fields + 1] = tonumber(field) or 0 end
+  local time = (fields[12] or 0) + (fields[13] or 0)
+  for child in children(pid) do time = time + worked(child) end
+  return time
+end
+local function is_busy(pid)
+  local now, before = worked(pid), ticks[pid]
+  ticks[pid] = now
+  if not before or now - before > 300 then return true end
+  local terminal = io.open(os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy/text-" .. pid)
+  if not terminal then return false end
+  terminal:close()
+  -- What a terminal runs leads a session of its own, unlike what waits beside it.
+  for child in children(pid) do
+    if read_process(child, "stat"):match("^.*%) %a %d+ %d+ (%d+)") == child and children(child)() then return true end
+  end
+  return false
+end
+
+-- Asks the windows to close that an agent left and no longer uses, once each. One with work that was not saved asks back
+-- and stays, and one where the person was asked for help waits for them.
+local LEFT, tidied = 600, {} -- seconds
+function screen.tidy(_, seconds)
+  describe_guests()
+  for workspace in pairs(holders) do
+    local last = math.max(used[workspace] or 0, acted[workspace] or 0, taken[workspace] or 0)
+    local is_left = not inside and not asked[workspace] and os.time() - last >= (seconds or LEFT)
+    local found = {}
+    for _, window in ipairs(hl.get_workspace_windows(workspace) or {}) do found[window.stable_id] = window.pid end
+    for id, on in pairs(guests) do if on == workspace then found[id] = false end end
+    for id, pid in pairs(found) do
+      local busy = pid and is_busy(pid)
+      if not is_left then
+        tidied[id] = nil
+      elseif not busy and not tidied[id] then
+        tidied[id], put_away[id] = true, true
+        if pid then hl.dispatch(hl.dsp.window.close({ window = "stableid:" .. id })) else close_guest(id) end
+      end
+    end
+  end
+end
+
 -- Ten minutes after the last agent ended, the screen ends too, unless the person is in it.
 local minutes = 0
 hl.timer(function()
+  pcall(screen.tidy)
   minutes = inside and 0 or minutes + 1
   for _, agent in pairs(holders) do
     if alive(agent) then minutes = 0 end

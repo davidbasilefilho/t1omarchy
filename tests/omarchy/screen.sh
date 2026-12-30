@@ -479,14 +479,15 @@ for way in fullscreen smart; do
   cat ~/agent/picture.log
   [[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) ]]
 done
-# On some desktops the focus goes to a window beneath when the picture is taken, and Hyprland puts the screen away for it.
-hyprctl eval 'puts_away = hl.on("layer.closed", function() hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end)'
+# On some desktops the focus goes to a window beneath, or on another workspace, when the picture is taken, and Hyprland
+# puts the screen away for it.
+hyprctl eval 'puts_away = hl.on("layer.closed", function() hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) hl.dispatch(hl.dsp.focus({ workspace = "'$home'" })) end)'
 timeout 20 omarchy-capture-screenshot smart >/dev/null 2>&1 &
 sleep 2
 wtype -k Return
 sleep 2
 hyprctl eval 'puts_away:remove()'
-[[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) && $(dark) == special:t1omarchy ]]
+[[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) && $(under) == $((n + 1)) && $(dark) == special:t1omarchy ]]
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
 [[ $(bar .inside) == false && $(under) == $((n + 2)) && $(dark) == special:t1omarchy-rest ]]
@@ -533,8 +534,32 @@ vm ./t1omarchy undo
 [[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1}' ]] || fail "undo left the setting of T3 Code changed"
 vm '[[ ! -e ~/.config/environment.d/t1omarchy-browser.conf ]]' || fail "undo left the setting for the browser"
 
+echo "== what an agent left open closes by itself, and one that is done closes only its own"
+vm "cat >~/agent/leaves" <<'END'
+screen() { ~/t1omarchy screen "$@"; }
+rules() { hyprctl --instance "$(jq -r .screen "$XDG_RUNTIME_DIR/t1omarchy-bar.json")" eval "$1"; }
+set -ex
+idle=$(screen open foot | ~/agent/the)
+busy=$(screen open foot sh -c 'while :; do :; done' | ~/agent/the)
+rules 'screen.tidy()'
+sleep 5
+rules 'screen.tidy(nil, 600)'
+screen windows | grep "$idle"
+sleep 5
+rules 'screen.tidy(nil, 4)'
+for _ in {1..50}; do screen windows | grep -q "$idle" || break; sleep 0.1; done
+screen windows | tee ~/agent/left
+! grep "$idle" ~/agent/left
+grep "$busy" ~/agent/left
+screen key "$idle" Return 2>&1 | grep "no agent used it"
+screen stop
+! ~/t1omarchy screen windows | grep "$busy"
+END
+vm 'cd ~/agent && ./claude leaves' || fail "windows that nobody uses stay, or one that works was closed"
+
 echo "== the workspace of an agent is free when the agent ends"
-vm './t1omarchy screen stop' 2>/dev/null && fail "one agent ended the screen of another"
+vm './t1omarchy screen stop' || fail "an agent that is done could not say so"
+vm './t1omarchy screen windows' >/dev/null || fail "one agent ended the screen of another"
 vm 'systemctl --user stop t1omarchy-screen.scope' 2>/dev/null && fail "systemd ended the screen of an agent"
 held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
 [[ $(grep -c "Another agent has" <<<"$held") == 2 ]] || fail "the agent that is still there does not keep its two workspaces: $held"

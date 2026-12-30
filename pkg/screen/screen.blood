@@ -175,9 +175,21 @@ priv fn write(home: str, name: str, text: str) needs { std.sys.Fs } fails { Erro
     } catch { std.sys.IoError { .. } => fail .Failed("$path could not be written.") }
 }
 
-/// Ends the screen with everything in it, unless another agent still uses it.
-pub fn Screen.stop(screen: Screen) needs { Desktop } fails { Error } {
-    let _ = ask(screen, "stop", [])?
+/// Ends the screen with everything in it. While another agent uses it, only the windows of this one close and its
+/// workspaces are free again. Gives the windows that stay because they ask something first.
+pub fn Screen.stop(screen: Screen) -> Vec<Window> needs { Desktop } fails { Error } {
+    if ask(screen, "stop", [])? != "used" { return [] }
+    for window in screen.windows()? {
+        while ask(screen, "close", [.Some(window.id.clone())])? == "wait" { std.time.sleep(std.time.millis(5)) }
+    }
+    let left = screen.windows()?
+    let timer = std.time.Timer.start()
+    while !left.is_empty() && timer.elapsed_ms() < 2000 {
+        std.time.sleep(std.time.millis(20))
+        left = screen.windows()?
+    }
+    for workspace in screen.workspaces()? { if !(left.any { window => window.workspace == workspace }) { screen.release(workspace)? } }
+    left
 }
 
 /// Text as Lua reads it. The number in the brackets is one that the text does not have.
@@ -276,7 +288,7 @@ pub fn Screen.wait_for_new(screen: Screen, known: Vec<str>, used: Vec<str>, titl
     let timer = std.time.Timer.start()
     while timer.elapsed_ms() < seconds * 1000 {
         let now = screen.windows()?
-        let new = now.filter { window => if title.is_empty() { !known.contains(window.id) } else { !used.contains(window.id) && window.title.lower().contains(title.lower()) } }
+        let new = now.filter { window => if title.is_empty() { !known.contains(window.id) } else { !used.contains(window.id) && !fitting([window.title.clone()], title).is_empty() } }
         if !new.is_empty() { return new[new.len() - 1].clone() }
         if title.is_empty() && timer.elapsed_ms() > 3000 && !used.is_empty() {
             let later = screen.dialogs_after(used[used.len() - 1])?.filter { id => !used.contains(id) }
@@ -296,6 +308,12 @@ pub fn Screen.dialogs_after(screen: Screen, window: str) -> Vec<str> needs { Des
         if line.contains("\tlater") && ask(screen, "floats", [.Some(id.clone())])? == "true" { dialogs.push(id) }
     }
     dialogs
+}
+
+/// The windows of a program that a dialog of it is in front of, and none for a window that is no dialog.
+pub fn Screen.windows_behind(screen: Screen, window: str) -> Vec<str> needs { Desktop } fails { Error } {
+    if ask(screen, "floats", [.Some(window.clone())])? != "true" { return [] }
+    [line.split("\t")[0].clone() for line in ask(screen, "siblings", [.Some(window.clone())])?.lines() if line.contains("\tbefore\t")]
 }
 
 /// A window that only tells something and has buttons to answer, as when a program refuses what a step gave it.
@@ -852,7 +870,11 @@ pub fn Screen.use_window(screen: Screen, window: str, verb: Verb, options: Vec<s
     if is_there && (verb == .Controls || verb == .Press) && !options.contains("--find") {
         said = screen.without_bars(screen.target(window, false)?, said) catch { Error.Refused(_) => said.clone(), _ => ? }
     }
-    if verb == .Read { toon_of(std.json.encode(Shown { text: said.trim().clone() })) } else { in_toon(said, options.contains("--limit") || options.contains("--find")) }
+    if verb == .Read {
+        // Who reads a question needs the names of its answers next.
+        let answers = if is_there && screen.message(window)? is .Some(message) { "\nButtons: ${std.text.join(message.buttons, " | ")}" } else { "" }
+        toon_of(std.json.encode(Shown { text: "${said.trim()}$answers" }))
+    } else { in_toon(said, options.contains("--limit") || options.contains("--find")) }
 }
 
 /// What a press changed, without the controls of a window that was there before. Omarchy's command lists the window that
@@ -927,15 +949,44 @@ priv fn Screen.press_all(screen: Screen, window: str, options: Vec<str>) -> str 
     let last = steps.pop() ?? []
     let done: u64 = 0
     let menus: Vec<str> = []
-    for step in steps {
+    let menu = ""
+    for written in steps {
+        let step = if menu.is_empty() { written.clone() } else { screen.in_menu(window, menu, written, false) catch { cause => fail screen.leave_menus(window, menus, cause.after(done))? } }
         let quiet = step.clone()
         if !quiet.contains("--no-changes") { quiet.push("--no-changes") }
         let said = screen.work(window, .Press, quiet) catch { cause => fail screen.leave_menus(window, menus, cause.after(done))? }
+        menu = if said.contains("pressed menu ") && !said.contains("pressed menu item") { control_of(step) ?? "" } else { "" }
         if said.contains("pressed menu") { menus.push(shortcut("Escape")?) } else { menus.clear() }
         done += 1
     }
+    if !menu.is_empty() { last = screen.in_menu(window, menu, last, true) catch { cause => fail screen.leave_menus(window, menus, cause.after(done))? } }
     screen.work(window, .Press, last) catch { cause => fail screen.leave_menus(window, menus, cause.after(done))? }
 }
+
+/// The step with the number of the item that it means in the open menu `menu`. A name outside of the menu is not meant, and
+/// one in the middle of a way has to open more, or it does something that nobody asked for. Who used a wrong name sees
+/// the right ones.
+priv fn Screen.in_menu(screen: Screen, window: str, menu: str, step: Vec<str>, is_last: bool) -> Vec<str> needs { Machine } fails { Error } {
+    let .Some(name) = control_of(step) else { return step.clone() }
+    if (try { std.num.parse_u64(name)? }.ok()).is_some() { return step.clone() }
+    let target = screen.target(window, false)?
+    if target.is_nameless || screen.look_once(target, .Controls, [])?.status != .Code(0) { return step.clone() }
+    let lines = run(["bash", "-c", MENU_ITEMS, "items", target.address.clone(), menu.clone()], screen.environment_of(target)?)?.stdout.lines()
+    let items = [line.split("\t") for line in lines if line.contains("\t")]
+    // Some programs list the items of an open menu elsewhere.
+    if items.is_empty() { return step.clone() }
+    let able = items.filter { item => is_last || item[1] == "menu" }
+    let fits = fitting([item[2].clone() for item in able], name)
+    if fits.is_empty() { fail .Failed("The menu '$menu' has no ${if is_last { "item" } else { "menu" }} '$name', so nothing was chosen. It has: ${std.text.join([item[2].clone() for item in items], " | ")}.") }
+    if fits.len() > 1 { fail .Failed("'$name' fits more than one of the menu '$menu', so nothing was chosen: ${std.text.join([able[place][2].clone() for place in fits], " | ")}.") }
+    [if word == name { able[fits[0]][0].clone() } else { word.clone() } for word in step]
+}
+
+/// The items of the open menu `$2`, each as its number, its role and its name, from the list that Omarchy's command keeps.
+/// Those of a menu in it come after it, and only an open one has any.
+priv const MENU_ITEMS: str = r#"exec jq -r --arg name "$2" '[.elements[] | select(.role == "menu" and .name == $name)] as $same
+  | .elements[] | . as $item | select(.name != "") | select(any($same[].path; . as $path | ($item.path | length) > ($path | length) and $item.path[:($path | length)] == $path))
+  | "\(.n)\t\(.role)\t\(.name)"' "$XDG_RUNTIME_DIR/omarchy-computer/controls.$1.json" 2>/dev/null"#
 
 /// The step to press a box that `--on` or `--off` says the state of, and `.None` when it has that state. A press alone turns
 /// it around, and who does not see it cannot know to what.
@@ -1047,11 +1098,18 @@ priv fn Error.after(cause: Error, done: u64) -> Error {
 /// The words of a press, apart for each control: `City --text Rio Go` presses two.
 priv fn steps_of(options: Vec<str>) -> Vec<Vec<str>> {
     let steps: Vec<Vec<str>> = []
+    let has_control = false
     let takes_value = false
     for word in options {
         let is_control = !takes_value && !word.starts_with("--")
-        if steps.is_empty() || (is_control && steps[steps.len() - 1].any { other => !other.starts_with("--") }) { steps.push([]) }
-        steps[steps.len() - 1].push(word.clone())
+        if steps.is_empty() || (is_control && has_control) { steps.push([]) }
+        let step = steps.len() - 1
+        // The name goes first, also when its options were written before it.
+        let before: Vec<str> = if is_control { std.mem.take(mut steps[step]) } else { [] }
+        steps[step].push(word.clone())
+        steps[step].append_move(before)
+        // A text before any name is for the field that has the cursor.
+        has_control = has_control || is_control || word == "--text"
         takes_value = !takes_value && (word == "--text" || word == "--role" || word == "--limit")
     }
     steps
@@ -1111,6 +1169,13 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
     if verb == .Press && target.is_on_desktop { return screen.press_guest(window, target, words)? }
     if target.is_nameless && verb != .Screenshot && !words.contains("--text") { return screen.use_words(window, target, verb, words)? }
     if verb == .Press { screen.show_press(window, target, words) }
+    if verb == .Controls && words.find_index({ word => word == "--find" }) is .Some(place) && place + 1 < words.len() && has_signs(words[place + 1]) {
+        let all = finished(screen.look(target, verb, [])?, target)?.lines()
+        let rows = [read_control(line) for line in all]
+        let fits = fitting([if row is .Some(control) { control.name.clone() } else { "" } for row in rows], words[place + 1])
+        let kept = [all[index].clone() for index in 0..all.len() if index == 0 || fits.contains(index)]
+        return "${std.text.join(kept, "\n")}\n${if fits.is_empty() { "No control matches '${words[place + 1]}'\n" } else { "" }}"
+    }
     let answer = screen.look(target, verb, words)?
     if !target.is_on_desktop && answer.status != .Code(0) && answer.stderr.contains(NO_CONTROLS) {
         // A screen from before an update knows no such thing, and it is only faster with it.
@@ -1128,6 +1193,7 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
     if verb == .Press && answer.stderr.contains(CLOSED_LIST) { return screen.choose_in_list(window, target, words)? }
     if verb == .Press && answer.stderr.contains(NOT_FILLED) { return screen.leave_field(window, target, words, answer)? }
     if verb == .Press && !target.is_on_desktop && answer.stderr.contains(NO_FOCUS) { let _ = ask(screen, "behind", [.Some(window.clone())])? }
+    if verb == .Press && answer.status != .Code(0) && answer.stderr.contains(NOT_THERE) { fail .Failed("${as_here(answer.stderr.trim(), target)}${screen.names_in(target)?}") }
     let said = finished(answer, target)?
     // A field for a number shows the text at once, and many programs take it only when the cursor leaves the field.
     if verb == .Press && said.contains("filled spin button") && !words.contains("--enter") {
@@ -1137,14 +1203,22 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
     said
 }
 
+/// The names in a window that has few of them, as a dialog, so that who used a wrong one need not ask for the list.
+priv fn Screen.names_in(screen: Screen, target: Target) -> str needs { Machine } fails { Error } {
+    let rows = [control for line in screen.look_once(target, .Controls, [])?.stdout.lines() if read_control(line) is .Some(control)]
+    let names = [row.name.clone() for row in rows if !row.name.is_empty()]
+    if names.is_empty() || names.len() > 20 { "" } else { " It has: ${std.text.join(names, " | ")}." }
+}
+
 /// Works a window that names no controls by the words that it shows, and gives lines as Omarchy's command prints them.
 priv fn Screen.use_words(screen: Screen, window: str, target: Target, verb: Verb, options: Vec<str>) -> str needs { Machine } fails { Error } {
     if verb == .Read { return std.text.join([line.text.clone() for line in screen.words(target)?], "\n") }
     if verb == .Controls {
         let words = screen.words(target)?
         screen.keep_words(target, words)?
-        let wanted = if options.find_index({ option => option == "--find" }) is .Some(place) && place + 1 < options.len() { options[place + 1].lower() } else { "" }
-        return as_controls(words, words.filter { one => one.text.lower().contains(wanted) }, screen.title_of_window(window)?)
+        let wanted = if options.find_index({ option => option == "--find" }) is .Some(place) && place + 1 < options.len() { options[place + 1].clone() } else { "" }
+        let fits = fitting([one.text.clone() for one in words], wanted)
+        return as_controls(words, [words[place].clone() for place in fits], screen.title_of_window(window)?)
     }
     let .Some(name) = control_of(options) else { fail .Refused(NO_FIELDS) }
     if options.contains("--text") || options.contains("--role") { fail .Refused(NO_FIELDS) }
@@ -1210,6 +1284,9 @@ priv fn meant(found: Vec<Control>, options: Vec<str>) -> Option<Control> {
 }
 
 priv fn takes_text(control: Control) -> bool { control.states.contains("editable") || match control.role { "entry" | "text" | "spin button" | "combo box" => true, _ => false } }
+
+/// No control has the name.
+priv const NOT_THERE: str = "is named"
 
 priv const AMBIGUOUS: str = "is ambiguous"
 
@@ -1278,7 +1355,7 @@ priv fn Screen.press_plainly(screen: Screen, target: Target, options: Vec<str>) 
     // The numbers are those of the last list, and a name may be new since then.
     let number: Option<u64> = try { std.num.parse_u64(named)? }
     if number.is_none() || role.is_some() { let _ = finished(screen.look(target, .Controls, [])?, target)? }
-    let answer = run(["bash", "-c", PRESS_PLAINLY, "press", target.address.clone(), target.process.clone(), named, role ?? ""], screen.environment_of(target)?)?
+    let answer = run(["bash", "-c", "$FIND_CONTROL\n$PRESS_PLAINLY", "press", target.address.clone(), target.process.clone(), named, role ?? ""], screen.environment_of(target)?)?
     if answer.status != .Code(0) { fail .Failed(answer.stderr.trim().clone()) }
     // What the button did takes a moment, and it may also close the window.
     std.time.sleep(std.time.millis(300))
@@ -1286,33 +1363,144 @@ priv fn Screen.press_plainly(screen: Screen, target: Target, options: Vec<str>) 
     "${answer.stdout.trim()}\n${if after.status == .Code(0) { as_here(after.stdout, target) } else { "" }}\n"
 }
 
-/// Finds a control by its number or name in the list that Omarchy's command keeps, follows its place in the tree of
-/// the window, and presses it when it still has the same name there.
-priv const PRESS_PLAINLY: str = r#"fail() { echo "$1" >&2; exit 1; }
-list=$XDG_RUNTIME_DIR/omarchy-computer/controls.$1.json
-found=$(jq -c --arg named "$3" --arg role "$4" '.frame as $frame
+/// Finds controls by their number or name in the list that Omarchy's command keeps, and follows their place in the tree
+/// of the window. `find_control NAME ROLE` leaves the control in `app` and `path` when it still has the same name there,
+/// and its window in `top`.
+priv const FIND_CONTROL: str = r#"fail() { echo "$1" >&2; exit 1; }
+list=$XDG_RUNTIME_DIR/omarchy-computer/controls.$1.json process=$2
+bus=$(busctl --user --json=short call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress | jq -r '.data[0]')
+ask() { busctl --address="$bus" --json=short "$@" 2>/dev/null; }
+at=org.a11y.atspi.Accessible
+find_control() {
+local index
+found=$(jq -c --arg named "$1" --arg role "$2" '.frame as $frame
   | [.elements[] | select($role == "" or .role == $role)] as $all
   | (if $role == "" and ($named | test("^[0-9]+$")) then [$all[] | select(.n == ($named | tonumber))]
      else [$all[] | select(.name | ascii_downcase == ($named | ascii_downcase))] as $same
        | if $same == [] then [$all[] | select(.name | ascii_downcase | contains($named | ascii_downcase))] else $same end end)[]
   | { name, role, path: ([$frame] + .path) }' "$list" 2>/dev/null)
-[[ -n $found ]] || fail "\"$3\" is not in the list of this window. \`controls\` shows what is."
-[[ $(wc -l <<<"$found") == 1 ]] || fail "More than one control has the name \"$3\". Press it by its number from \`controls\`."
-bus=$(busctl --user --json=short call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress | jq -r '.data[0]')
-ask() { busctl --address="$bus" --json=short "$@" 2>/dev/null; }
-at=org.a11y.atspi.Accessible
+[[ -n $found ]] || fail "\"$1\" is not in the list of this window. \`controls\` shows what is."
+[[ $(wc -l <<<"$found") == 1 ]] || fail "More than one control has the name \"$1\". Use its number from \`controls\`."
 while read -r app path; do
-  [[ $(ask call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s "$app" | jq '.data[0]') == "$2" ]] || continue
+  [[ $(ask call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s "$app" | jq '.data[0]') == "$process" ]] || continue
+  top=
   for index in $(jq '.path[]' <<<"$found"); do
     read -r app path < <(ask call "$app" "$path" $at GetChildAtIndex i "$index" | jq -r '.data[0] | join(" ")')
+    top=${top:-$path}
   done
-  [[ -n $path && $(ask get-property "$app" "$path" $at Name | jq -r .data) == "$(jq -r .name <<<"$found")" ]] || continue
-  [[ $(ask call "$app" "$path" org.a11y.atspi.Action DoAction i 0 | jq '.data[0]') == true ]] || fail "The control took no press."
-  jq -r '"pressed \(.role) \"\(.name)\""' <<<"$found"
-  exit
+  [[ -n $path && $(ask get-property "$app" "$path" $at Name | jq -r .data) == "$(jq -r .name <<<"$found")"*([[:space:]]) ]] && return
 done < <(ask call org.a11y.atspi.Registry /org/a11y/atspi/accessible/root $at GetChildren | jq -r '.data[0][] | join(" ")')
 fail "The control is not where it was. List the controls again."
-"#
+}"#
+
+/// Presses the control `$3` with the role `$4`.
+priv const PRESS_PLAINLY: str = r#"find_control "$3" "$4"
+[[ $(ask call "$app" "$path" org.a11y.atspi.Action DoAction i 0 | jq '.data[0]') == true ]] || fail "The control took no press."
+jq -r '"pressed \(.role) \"\(.name)\""' <<<"$found""#
+
+/// Says where the middle of each control named after `$4` is in the window, which is `$3` wide and `$4` high. A program
+/// that counts from somewhere else, as from the edge of the shadow around its window, tells another size of it.
+priv const PLACES: str = r#"width=$3 height=$4; shift 4
+extents() { ask call "$app" "$1" org.a11y.atspi.Component GetExtents u 1 | jq -r '.data[0] | join(" ")'; }
+for name; do
+  find_control "$name" ""
+  read -r left up wide high < <(extents "$top")
+  read -r x y w h < <(extents "$path")
+  (( w > 0 && h > 0 && wide >= width && high >= height )) || fail "The program does not tell where \"$name\" is. Take the place from a screenshot."
+  echo "$(( x - left - (wide - width) / 2 + w / 2 )) $(( y - up - (high - height) / 2 + h / 2 ))"
+done"#
+
+/// The words of a pointer command with a place for each control that it names. A name may be a control of the last list
+/// that is there no more, or one that came since, and then the list is made again.
+priv fn Screen.with_places(screen: Screen, window: str, verb: Verb, options: Vec<str>) -> Vec<str> needs { Machine } fails { Error } {
+    let points: Vec<str> = []
+    let others: Vec<str> = []
+    let takes_value = false
+    for option in options {
+        if takes_value || option.starts_with("--") {
+            others.push(option.clone())
+            takes_value = !takes_value && (option == "--button" || option == "--steps")
+        } else { points.push(option.clone()) }
+    }
+    let words: Vec<str> = if verb == .Scroll && !points.is_empty() { [points.remove(0) ?? ""] } else { [] }
+    // A number alone is no place, so it is the one of a control.
+    let ends: u64 = if verb == .Drag { 2 } else { 1 }
+    let names = points.filter { point => (try { std.num.parse_f64(point)? }.ok()).is_none() }
+    if names.is_empty() && points.len() == ends { names = points.clone() }
+    let is_far = verb == .Drag && points.len() == 4 && points[2].starts_with("+")
+    if names.is_empty() && !is_far { return options.clone() }
+    let places = if names.is_empty() { [] } else { screen.places_of(window, names)? }
+    let at: u64 = 0
+    for point in points {
+        if names.contains(point) {
+            words.append_cloned([word.clone() for word in places[at].split(" ")])
+            at += 1
+        } else { words.push(point.clone()) }
+    }
+    // `+0 +40` says how far to drag and not where to.
+    if verb == .Drag && words.len() == 4 && (words[2..4].all { word => word.starts_with("+") || word.starts_with("-") }) {
+        for side in 0..2 {
+            words[side + 2] = plain((std.num.parse_f64(words[side]) ?? 0.0) + (std.num.parse_f64(words[side + 2].replace("+", "")) ?? 0.0))
+        }
+    }
+    words.append_move(others)
+    words
+}
+
+/// The one control that a name fits.
+priv fn the_control(rows: Vec<Control>, name: str) -> Control fails { Error } {
+    let fits = fitting([row.name.clone() for row in rows], name)
+    if fits.len() == 1 { return rows[fits[0]].clone() }
+    if fits.is_empty() { fail .Failed("No control fits '$name'. `controls` shows what is there.") }
+    fail .Failed("'$name' fits ${fits.len()} controls: ${std.text.join(["${rows[place].number} ${rows[place].role} '${rows[place].name}'" for place in fits], ", ")}. Take a number.")
+}
+
+/// Where each of these controls is, as "x y".
+priv fn Screen.places_of(screen: Screen, window: str, names: Vec<str>) -> Vec<str> needs { Machine } fails { Error } {
+    let target = screen.target(window, false)?
+    if target.is_nameless { return screen.places_of_words(target, names)? }
+    let size = ask(screen, "size", [.Some(window.clone())])?.split(" ")
+    let command: Vec<str> = ["bash", "-c", "$FIND_CONTROL\n$PLACES", "places", target.address.clone(), target.process.clone(), size[0].clone(), size[1].clone()]
+    let start = command.len()
+    command.append_cloned(names)
+    let environment = screen.environment_of(target)?
+    let answer = run(command, environment)?
+    if answer.status != .Code(0) {
+        let listed = screen.look(target, .Controls, [])?
+        if listed.status != .Code(0) && listed.stderr.contains(NO_CONTROLS) { return screen.places_of_words(target, names)? }
+        let rows = [control for line in finished(listed, target)?.lines() if read_control(line) is .Some(control)]
+        for index in 0..names.len() {
+            if (try { std.num.parse_u64(names[index])? }.ok()).is_none() { command[start + index] = the_control(rows, names[index])?.number.clone() }
+        }
+        answer = run(command, environment)?
+    }
+    if answer.status != .Code(0) { fail .Failed(answer.stderr.trim().clone()) }
+    [line.clone() for line in answer.stdout.lines()]
+}
+
+priv fn Screen.places_of_words(screen: Screen, target: Target, names: Vec<str>) -> Vec<str> needs { Machine } fails { Error } {
+    let words = screen.words(target)?
+    let places: Vec<str> = []
+    for name in names {
+        let word = the_one(words, name)?
+        places.push("${word.x} ${word.y}")
+    }
+    places
+}
+
+/// Runs the command that points, after `$1`, while the keys that `$1` names are held down, as `ctrl` or `ctrl+shift`.
+/// `wtype` holds them until nothing more comes to write.
+priv const HELD: str = r#"IFS=+ read -ra keys <<<"$1"; shift
+down=() up=()
+for key in "${keys[@]}"; do down+=(-M "$key") up+=(-m "$key"); done
+exec {held}> >(exec wtype "${down[@]}" - "${up[@]}")
+writes=$!
+sleep 0.05
+"$@" {held}>&-; done=$?
+sleep 0.05
+exec {held}>&-
+wait $writes
+exit $done"#
 
 /// Points at places in a window, for what has no name, such as a drawing. The places count from the top left of the
 /// window, as in its screenshot.
@@ -1320,16 +1508,21 @@ priv fn Screen.use_pointer(screen: Screen, window: str, verb: Verb, options: Vec
     let environment = screen.environment.clone()
     environment.push("OMARCHY_PATH=/usr/share/omarchy")
     screen.refuse_behind_dialog(window)?
+    let words = options.clone()
+    let held = take_option(mut words, "--hold")
+    if held is .Some(keys) && !(keys.split("+").all { key => key == "ctrl" || key == "shift" || key == "alt" }) { fail .Refused("--hold takes ctrl, shift or alt, or more than one, as ctrl+shift.") }
+    words = screen.with_places(window, verb, words)?
     let place = screen.take_turn(window, true)?
     let answer = try {
-        let command: Vec<str> = ["omarchy", "agent", "computer", verb.name()]
-        command.append_move(on_screen(verb, options, place)?)
+        let command: Vec<str> = if held is .Some(keys) { ["bash", "-c", HELD, "held", keys.clone()] } else { [] }
+        command.append_move(["omarchy", "agent", "computer", verb.name()])
+        command.append_move(on_screen(verb, words, place)?)
         command.push("--foreground")
         run(command, environment)?
     }
     screen.give_turn()?
     let _ = finished(answer?, screen.target(window, false)?)?
-    screen.show_act(window, verb.name(), "", if verb == .Drag { .Some("${options[0]} ${options[1]} 0 0") } else { .None })
+    screen.show_act(window, verb.name(), "", if verb == .Drag { .Some("${words[0]} ${words[1]} 0 0") } else { .None })
     screen.settle(window)?
     "Done, and the program has finished with it. `t1omarchy screen use ${called(window)} screenshot` shows what it did.\n"
 }
@@ -1452,7 +1645,9 @@ pub fn Screen.learn(screen: Screen, window: str, from: str, way: str) needs { Ma
     let is_plain = !title.is_empty() && !title.contains("/") && !title.contains(".") && !title.contains("@") && !title.contains("\t")
     if !is_plain || main.program.is_empty() || main.program.contains("/") || ask(screen, "floats", [.Some(window.clone())])? != "true" { return }
     let file = std.path.join(std.path.join(programs(), main.program), title)
-    if std.sys.Fs.exists(file) catch { std.sys.IoError { .. } => return } {
+    // A dialog that came late is learned with the wrong step, and the next time says so.
+    let known = try { std.sys.Fs.read_text(file)? }.ok()
+    if known is .Some(text) && (way.is_empty() || text.contains(std.json.encode(way))) {
         let _ = run(["touch", file], [])?
         return
     }
@@ -1469,6 +1664,21 @@ priv const SAME_TITLE: str = "and none is clearly"
 
 priv fn Screen.look(screen: Screen, target: Target, verb: Verb, options: Vec<str>) -> std.sys.Output needs { Machine } fails { Error } {
     let answer = screen.look_once(target, verb, options)?
+    if verb == .Press && !options.is_empty() && answer.stderr.contains(NOT_THERE) && has_signs(options[0]) {
+        let rows = [control for line in screen.look_once(target, .Controls, [])?.stdout.lines() if read_control(line) is .Some(control)]
+        if !fitting([row.name.clone() for row in rows], options[0]).is_empty() {
+            let listed = options.clone()
+            listed[0] = the_control(rows, options[0])?.number.clone()
+            listed.push("--listed")
+            answer = screen.look_once(target, verb, listed)?
+        }
+    }
+    // What the step before asked for may still be on its way to the names, as a page that is drawn again.
+    for _ in 0..2 {
+        if verb != .Press || answer.status == .Code(0) || !answer.stderr.contains(NOT_THERE) { break }
+        screen.settle_to_look(.Some(target.window.clone()))?
+        answer = screen.look_once(target, verb, options)?
+    }
     if verb == .Press && !options.is_empty() && (answer.stderr.contains(UNSURE) || answer.stderr.contains(AMBIGUOUS)) {
         let found = screen.look_once(target, .Controls, ["--find", options[0].clone()])?.stdout.lines()
         if meant([control for line in found if read_control(line) is .Some(control)], options) is .Some(control) {

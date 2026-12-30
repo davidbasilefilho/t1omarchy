@@ -20,11 +20,11 @@ Facts, the hidden desktop:
 - `t1omarchy screen open <PROGRAM> [ARGS...]` starts a desktop app and answers once its real window is there, also for a large app that shows a picture while it starts.
 - Both answer with `window`, a name such as `p18000006` or `w18000002` that every other command takes, and with its `controls`, numbered, so the first press needs no listing. They also name a dialog that came up in front, with its controls. An app that draws its own buttons, such as Blender or a game engine, names none, and the answer says so: then its words are the names, as below. A terminal has no controls either, and is worked with `type`, `key` and `read`, which gives its text.
 - `t1omarchy screen browser --window <W> <ADDRESS>` opens another address in the same window, for pages read one after another.
-- `t1omarchy screen close <W>` when done. A browser window left open stays in the person's browser, and a video in it goes on to the next one.
+- When the task is done and before the final reply, `t1omarchy screen stop` closes all windows of this agent, also those in the person's browser, and ends the screen when no other agent uses it. What is left open costs the person memory, and a video in it goes on to the next one. `t1omarchy screen close <W>` closes one. A window that no agent used for ten minutes closes by itself.
 
 Facts, a whole task in one command:
 - `t1omarchy screen do [<W>]` runs a program that comes on the standard input. The program is plain bash and nothing else: variables, `for`, `if`, pipes and `$(...)` work as always, in the folder where the command runs. The skill must say clearly that it is ordinary bash. A few functions are there besides, and each works in the window of the moment, so no window is named and no `t1omarchy` is written inside.
-- The functions: `press`, `key`, `type`, `click`, `drag`, `scroll` and `controls` take the same words as the commands below without the window. `text` prints what the window says as plain lines (the command `read`; the name `read` stays bash's own). `shot <FILE>` saves a picture. `close` closes the window. `open <PROGRAM> [ARGS...]` and `browse <ADDRESS>` start a window and go on in it. `open <W>` goes on in a window that is open already. `new ["TITLE"] [SECONDS]` waits, up to ten seconds or as many as given, for the window that the step before opens, such as a dialog, and goes on in it; with a title or a part of it, it waits for the window of that name, for a step that opens two; when that window closes, the steps go on in the one before.
+- The functions: `press`, `key`, `type`, `click`, `drag`, `scroll` and `controls` take the same words as the commands below without the window. `text` prints what the window says as plain lines (the command `read`; the name `read` stays bash's own). `shot <FILE>` saves a picture. `close` closes the window. `open <PROGRAM> [ARGS...]` and `browse <ADDRESS>` start a window and go on in it. `open <W>` goes on in a window that is open already. `new ["TITLE"] [SECONDS]` waits, up to ten seconds or as many as given, for the window that the step before opens, such as a dialog, and goes on in it; with a title, it waits for the window of that name; when that window closes, the steps go on in the one before. A step that opens two windows is told, and both have to be answered.
 - After `press` with `--text` and no name, the text goes to the field where the cursor is, or to the only field without a name of a dialog, as the file name in a dialog that saves.
 - It stops at the first line that fails, says which line and why, and shows what is open. What came before is done, so the agent goes on from there. A step in an `if` or before `||` may fail without stopping, as always in bash.
 - When a step brings up a message, as of a program that refuses what it was given, the program stops there and the answer has the words of the message.
@@ -37,30 +37,32 @@ Facts, a whole task in one command:
 - Example, to be given in the skill as it stands:
 ```sh
 t1omarchy screen do w18000002 <<'END'
-type $'Item\tPrice\nHotel\t320\n'
-press Format Columns "Width..."
+press File "New..."
 new
-press "column width" --text "4 cm" OK
+press Width --text 1200 Height --text 800 OK
+press Filters Render "Plasma..."
+new
+press "random seed" --text 7 OK
 key ctrl+s
 new
-press --text "$PWD/trip.ods" Save
-shot trip.png
+press --text "$PWD/sky.xcf" Save
+shot sky.png
 END
 ```
 - One program is for one task in windows that follow each other. The commands below do one step at a time, for a first look at an unknown app and for a page that is read once.
 
 Facts, working a window:
 - `t1omarchy screen use <W> press <NUMBER|"Name">` presses a control. `--text <TEXT>` fills a field, a number field too, or chooses an option of a list, also of one that was not opened. `--enter` presses Enter after it. `--on` or `--off` gives a box that state and does nothing when it has it already; a press alone turns it around.
-- One command takes several controls in order, each with its own options. This fills and sends a whole form or dialog: `t1omarchy screen use <W> press Name --text "Ana" City --text "Rio" "Send"`. It also goes through a menu by its names, which is faster than opening each: `t1omarchy screen use <W> press Format Columns "Width..."`. It stops at the first that fails and says how many went before.
+- One command takes several controls in order, each with its own options. This fills and sends a whole form or dialog: `t1omarchy screen use <W> press Name --text "Ana" City --text "Rio" "Send"`. It also goes through a menu by its names, which is faster than opening each: `t1omarchy screen use <W> press Image Transform "Flip Horizontally"`. It stops at the first that fails and says how many went before.
 - The answer reports what changed, and any window that opened with its controls. Numbers stay valid, so no new listing is needed. `--no-changes` leaves the report out and is about eight times faster, for a press whose result needs no reading.
-- When no control has exactly the name given, one whose name contains it is pressed, so for a short name the number is safer. A control whose name is itself a number needs its role: `t1omarchy screen use <W> press 9 --role button`.
+- A name is a regular expression everywhere: in `press`, `controls --find`, the places of `click` and `drag`, and the title for `new`. It fits also a part of a name, large and small letters are the same, and a control that has exactly the name as written wins. So a name that is only half known is tried at once, as `press File "export.*pdf"`. When it fits none or more than one, nothing is pressed and the answer names what is there. A control whose name is itself a number needs its role: `t1omarchy screen use <W> press 9 --role button`.
 - `t1omarchy screen use <W> controls [--find <TEXT>]` lists the controls in view again. It leaves out what is of no use now, such as disabled buttons, the rest of a long list, and the browser's own buttons, which `--find` still finds.
 - `t1omarchy screen use <W> read` gives the text in view.
 - `t1omarchy screen use <W> screenshot --out <FILE>` saves a picture at a path the agent chooses, so no copy is needed and the image can be opened right after. Without `--out` the answer has the path as `image`.
 - While a page plays sound, or another browser window has the same title, controls and text cannot be read; screenshots and keys still work.
 - In an app that names no controls, `press`, `controls` and `text` work by the words that the window shows, which the command reads from its picture. So a whole task there goes into one program too, without stopping to look: `press Add Mesh Torus` goes through its menus, and `text` or `controls --find` decides what comes next. Each word comes with its place, for `click`. Small, cut off or decorated words may be read wrong, and `--text` does not work there: the field is clicked and then `type` writes. A screenshot is for icons, drawings and how things look.
-- What has no name, such as a canvas or a 3D view: `t1omarchy screen use <W> click <X> <Y>`, `t1omarchy screen use <W> drag <X1> <Y1> <X2> <Y2>` and `t1omarchy screen use <W> scroll <NOTCHES> [<X> <Y>]`, in pixels of the window's screenshot. They are refused in `browser` windows. A named control is surer than a place in a picture. Some apps name nothing while a dialog of theirs is open; the dialog is then worked by its picture, and the names come back after it.
-- `t1omarchy screen type <W> <TEXT>` writes at the cursor and says whether the text arrived. When it says that the window does not show all of it, the text may still be there, as in a spreadsheet cell, so a screenshot comes before typing again. A line break and a tab in the text are typed as Enter and Tab, so one command fills many cells.
+- The pointer: `t1omarchy screen use <W> click <PLACE>`, `t1omarchy screen use <W> drag <PLACE> <PLACE>` and `t1omarchy screen use <W> scroll <NOTCHES> [<PLACE>]`. A place is the name or number of a control, whose middle is taken, or `<X> <Y>` in pixels of the window's screenshot for what has no name, such as a canvas or a 3D view. So objects are taken by name without a picture, and `drag "Layer 2" +0 +40` moves one by that many pixels. `--hold ctrl`, `shift` or `ctrl+shift` holds keys meanwhile. Many things are selected as a person does it: click the first, click the last with `--hold shift`, and what lies apart with `--hold ctrl`, then `ctrl+shift` for its end. A drag that starts on what is selected already moves it. They are refused in `browser` windows. A named control is surer than a place in a picture. Some apps name nothing while a dialog of theirs is open; the dialog is then worked by its picture, and the names come back after it.
+- `t1omarchy screen type <W> <TEXT>` writes at the cursor and says whether the text arrived. When it says that the window does not show all of it, the text may still be there, as in a narrow field, so a screenshot comes before typing again. A line break and a tab in the text are typed as Enter and Tab, so one command fills many fields or cells.
 - `t1omarchy screen key <W> <SHORTCUT>...` presses shortcuts in order, as in `t1omarchy screen key <W> ctrl+a Delete`. In a `browser` window, shortcuts of the browser's own bars (`ctrl+l`, `ctrl+f`) do nothing, and text typed after them lands in the page.
 - Keys, presses and clicks for a window behind a dialog are refused, and the refusal names the dialog.
 

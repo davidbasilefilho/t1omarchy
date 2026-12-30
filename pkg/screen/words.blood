@@ -68,10 +68,7 @@ priv fn is_word(text: str, sureness: f64) -> bool {
 
 /// The place that a name means: the one with these words alone, or else the only one that has them in it.
 priv fn the_one(words: Vec<Words>, name: str) -> Words fails { Error } {
-    let wanted = name.lower()
-    let found = words.filter { one => one.text == name }
-    if found.is_empty() { found = words.filter { one => one.text.lower() == wanted } }
-    if found.is_empty() { found = words.filter { one => one.text.lower().contains(wanted) } }
+    let found = [words[place].clone() for place in fitting([one.text.clone() for one in words], name)]
     // Without the language of the app, its accents are read as other letters. "Import" is still not "Export".
     if found.is_empty() { found = words.filter { one => changes(plain_letters(one.text), plain_letters(name)) <= characters(name).len() / 5 } }
     if found.len() == 1 { return found[0].clone() }
