@@ -46,6 +46,24 @@ priv fn described(title: str, way: str, controls: Vec<Control>) -> Dialog {
     dialog
 }
 
+/// A dialog with the names of two of its pages.
+priv fn joined(known: Dialog, seen: Dialog) -> Dialog {
+    Dialog {
+        title: known.title.clone(),
+        opens: known.opens.clone(),
+        fields: both(known.fields, seen.fields),
+        choices: both(known.choices, seen.choices),
+        tabs: both(known.tabs, seen.tabs),
+        buttons: both(known.buttons, seen.buttons),
+    }
+}
+
+priv fn both(known: str, seen: str) -> str {
+    let names = [name.clone() for name in known.split(" | ") if !name.is_empty()]
+    for name in seen.split(" | ") { if !name.is_empty() && !names.contains(name) { names.push(name.clone()) } }
+    in_line(names)
+}
+
 priv fn in_line(names: Vec<str>) -> str { std.text.join([name.clone() for name in names[0..std.num.min(names.len(), 20)]], " | ") }
 
 /// The start of a long name up to the end of a word. A press finds a control by a part of its name, so it stays one that

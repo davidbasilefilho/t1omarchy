@@ -249,7 +249,7 @@ program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "/usr/share/applications/$(omarchy-c
 browser=$(screen open --workspace "$elsewhere" "$program" --user-data-dir="$HOME/agent/own" --no-first-run --force-renderer-accessibility "file://$HOME/agent/spot.html" | ~/agent/the)
 if screen use "$browser" controls >/dev/null 2>&1; then
   for _ in {1..50}; do screen use "$browser" controls | grep -q ',Field' && break; sleep 0.1; done
-  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..600})" --no-changes >~/agent/stopped 2>&1 &
+  screen use "$browser" press Field --text "$(printf 'field%.0s' {1..1200})" --no-changes >~/agent/stopped 2>&1 &
   for _ in {1..100}; do screen windows | grep -q Typed && break; sleep 0.05; done
   press y
   wait $! && { echo "the agent went on:"; cat ~/agent/stopped; exit 1; }
@@ -534,6 +534,16 @@ vm ./t1omarchy undo
 [[ $(vm 'jq -c . ~/.t3/userdata/settings.json') == '{"kept":1}' ]] || fail "undo left the setting of T3 Code changed"
 vm '[[ ! -e ~/.config/environment.d/t1omarchy-browser.conf ]]' || fail "undo left the setting for the browser"
 
+echo "== the workspace of an agent is free when the agent ends"
+vm './t1omarchy screen stop' || fail "an agent that is done could not say so"
+vm './t1omarchy screen windows' >/dev/null || fail "one agent ended the screen of another"
+vm 'systemctl --user stop t1omarchy-screen.scope' 2>/dev/null && fail "systemd ended the screen of an agent"
+held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
+[[ $(grep -c "Another agent has" <<<"$held") == 2 ]] || fail "the agent that is still there does not keep its two workspaces: $held"
+vm 'kill $(<~/agent/stays.pid); sleep 0.5'
+held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
+[[ $held != *"Another agent has"* ]] || fail "a workspace stays taken: $held"
+
 echo "== what an agent left open closes by itself, and one that is done closes only its own"
 vm "cat >~/agent/leaves" <<'END'
 screen() { ~/t1omarchy screen "$@"; }
@@ -556,16 +566,6 @@ screen stop
 ! ~/t1omarchy screen windows | grep "$busy"
 END
 vm 'cd ~/agent && ./claude leaves' || fail "windows that nobody uses stay, or one that works was closed"
-
-echo "== the workspace of an agent is free when the agent ends"
-vm './t1omarchy screen stop' || fail "an agent that is done could not say so"
-vm './t1omarchy screen windows' >/dev/null || fail "one agent ended the screen of another"
-vm 'systemctl --user stop t1omarchy-screen.scope' 2>/dev/null && fail "systemd ended the screen of an agent"
-held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
-[[ $(grep -c "Another agent has" <<<"$held") == 2 ]] || fail "the agent that is still there does not keep its two workspaces: $held"
-vm 'kill $(<~/agent/stays.pid); sleep 0.5'
-held=$(vm "~/agent/claude -c 'for n in {1..10}; do ~/t1omarchy screen claim \$n; done; true' 2>&1") || true
-[[ $held != *"Another agent has"* ]] || fail "a workspace stays taken: $held"
 
 echo "== the person hears nothing of the screen, and an agent can listen to it"
 vm "cat >~/agent/plays" <<'END'

@@ -297,7 +297,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             say(Note { note: if is_closed {
                 "Closed."
             } else {
-                "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it."
+                "The window is still open. It may ask something, as about unsaved work, or only a view in it closed, as a print preview: `t1omarchy screen use $window screenshot` shows it."
             } })?
             say_news(running, id_of(window), "", .None, true)?
         },

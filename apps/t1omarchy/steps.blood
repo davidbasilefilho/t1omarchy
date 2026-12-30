@@ -169,14 +169,16 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
     }
     let window = window_of(place)?
     let only_looks = verb == "shot" || verb == "text" || verb == "controls" || verb == "wait_for"
+    let way_before = place.way.clone()
     if !only_looks { place.way = way_of(words) }
     let is_listed = verb == "controls" && options.is_empty()
     save_place(file, Place { known: if only_looks { place.known.clone() } else { open.clone() }, windows: place.windows.clone(), way: place.way.clone(), listed: if is_listed { window.clone() } else if verb == "shot" { place.listed.clone() } else { "" } })?
     work(running, window, verb, options) catch {
         // A program may open two dialogs for one step, and an agent may forget `new`: then the step is for the later one.
+        // One that came by itself, as to welcome, would take keys that are not meant for it.
         cause => {
             let is_there = running.windows()?.any { other => other.id == window }
-            if is_there && in_front(running, window, place.windows)? is .Some(later) {
+            if is_there && !way_before.is_empty() && in_front(running, window, place.windows)? is .Some(later) && !place.known.contains(later) {
                 place.windows.push(later.clone())
                 save_place(file, Place { known: open, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
                 return work(running, later, verb, options)?
@@ -235,7 +237,7 @@ priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) 
             }
         },
         "key" => running.press_all_keys(window, options)?,
-        "close" => if !running.close(window)? { fail .Failed("The window is still open. It may ask something, as about unsaved work.") },
+        "close" => if !running.close(window)? { fail .Failed("The window is still open. It may ask something, as about unsaved work, or only a view in it closed, as a print preview.") },
         "press" | "click" | "drag" | "scroll" => {
             let words = options.clone()
             if verb == "press" { words.push("--no-changes") }
@@ -254,7 +256,10 @@ priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) 
             if options.is_empty() { fail .Refused("wait_for needs the text to wait for.") }
             running.wait_for_text(window, options[0], if options.len() > 1 { std.num.parse_u64(options[1]) ?? 10 } else { 10 })?
         },
-        "controls" => std.sys.Stdio.write_out(running.use_window(window, .Controls, options)?)?,
+        "controls" => {
+            std.sys.Stdio.write_out(running.use_window(window, .Controls, options)?)?
+            running.learn_more(window)?
+        },
         _ => fail .Refused("'$verb' is not a step."),
     }
     if verb == "press" || verb == "key" || verb == "type" { running.settle(window)? }

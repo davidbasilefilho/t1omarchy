@@ -382,7 +382,8 @@ pub fn Screen.wait_for_text(screen: Screen, window: str, wanted: str, seconds: u
 /// Waits for the window that a program shows in front of the one that it just opened, as LibreOffice to welcome, which
 /// came up to a sixth of a second after everything else was done. It costs less than a turn of the agent that ran into it.
 /// The first time that a program runs is when it has most to say, and then it gets longer. One that came alone the last
-/// time gets the least, because the next answer names a window that comes later. A terminal has nothing to say.
+/// time gets the least, because the next answer names a window that comes later, and one of which a window came by itself
+/// before gets more. A terminal has nothing to say.
 pub fn Screen.settle_started(screen: Screen, window: Window) needs { Machine } fails { Error } {
     screen.settle_to_look(.Some(window.id.clone()))?
     let target = screen.target(window.id, false) catch { Error.Refused(_) => return, _ => ? }
@@ -391,7 +392,8 @@ pub fn Screen.settle_started(screen: Screen, window: Window) needs { Machine } f
     let can_remember = !window.program.is_empty() && !window.program.contains("/")
     let alone = std.path.join(std.path.join(programs(), window.program), ".alone")
     let was_alone = can_remember && (try { std.sys.Fs.exists(alone)? }.ok()) == .Some(true)
-    let most: u64 = if was_alone { 100 } else if known_dialogs(window.program)?.is_empty() { 1200 } else { 350 }
+    let known = known_dialogs(window.program)?
+    let most: u64 = if (known.any { dialog => dialog.opens.is_empty() }) { 500 } else if was_alone { 100 } else if known.is_empty() { 1200 } else { 350 }
     let has_guest = screen.settle_before_guests(window.id, most)?
     if !can_remember || has_guest != was_alone { return }
     // Without this it is only slower the next time.
@@ -1014,7 +1016,7 @@ priv fn Screen.in_menu(screen: Screen, window: str, menu: str, step: Vec<str>, i
     let says_menus = items.any { item => item[1] == "menu" }
     let able: Vec<Vec<str>> = [item.clone() for item in items if is_last || !says_menus || item[1] == "menu"]
     let fits = fitting([item[2].clone() for item in able], name)
-    if fits.is_empty() { fail .Failed("The menu '$menu' has no ${if is_last { "item" } else { "menu" }} '$name', so nothing was chosen. It has: ${std.text.join([item[2].clone() for item in items], " | ")}.") }
+    if fits.is_empty() { fail .Failed("The menu '$menu' has no ${if is_last { "item" } else { "menu" }} '$name', so nothing was chosen. It has: ${std.text.join([item[2].clone() for item in items], " | ")}. What is selected or edited may change a menu.") }
     if fits.len() > 1 { fail .Failed("'$name' fits more than one of the menu '$menu', so nothing was chosen: ${std.text.join([able[place][2].clone() for place in fits], " | ")}.") }
     let left = step.clone()
     let _ = take_option(mut left, "--role")
@@ -1698,9 +1700,7 @@ pub fn Screen.learn(screen: Screen, window: str, from: str, way: str) needs { Ma
     let windows = screen.windows()?
     let (.Some(dialog), .Some(main)) = (windows.find { other => other.id == window }, windows.find { other => other.id == from }) else { return }
     let title = dialog.title
-    // A title that has the name of a file is another one the next time.
-    let is_plain = !title.is_empty() && !title.contains("/") && !title.contains(".") && !title.contains("@") && !title.contains("\t")
-    if !is_plain || main.program.is_empty() || main.program.contains("/") || ask(screen, "floats", [.Some(window.clone())])? != "true" { return }
+    if !is_plain_title(title) || main.program.is_empty() || main.program.contains("/") || ask(screen, "floats", [.Some(window.clone())])? != "true" { return }
     let file = std.path.join(std.path.join(programs(), main.program), title)
     // A dialog that came late is learned with the wrong step, and the next time says so.
     let known = try { std.sys.Fs.read_text(file)? }.ok()
@@ -1713,6 +1713,29 @@ pub fn Screen.learn(screen: Screen, window: str, from: str, way: str) needs { Ma
     if controls.is_empty() { return }
     let script = r#"umask 077; mkdir -p "$(dirname "$1")" && printf %s "$2" >"$1""#
     let _ = run(["bash", "-c", script, "learn", file, std.json.encode(described(title, way, controls))], [])?
+}
+
+/// A title that has the name of a file is another one the next time.
+priv fn is_plain_title(title: str) -> bool { !title.is_empty() && !(["/", ".", "@", "\t"].any { sign => title.contains(sign) }) }
+
+/// Adds to a dialog that is known what an agent sees in it now, as the next page of one that asks step by step.
+pub fn Screen.learn_more(screen: Screen, window: str) needs { Machine } fails { Error } {
+    let windows = screen.windows()?
+    let .Some(dialog) = windows.find({ other => other.id == window }) else { return }
+    if !is_plain_title(dialog.title) { return }
+    for from in screen.windows_behind(window)? {
+        let .Some(main) = windows.find({ other => other.id == from }) else { continue }
+        if main.program.is_empty() || main.program.contains("/") { continue }
+        let file = std.path.join(std.path.join(programs(), main.program), dialog.title)
+        // A page of its own title comes after the one before, by a button that the known page has.
+        let text = try { std.sys.Fs.read_text(file)? }.ok() ?? ""
+        let known = try { std.json.decode<Dialog>(text)? }.ok() ?? Dialog { title: dialog.title.clone(), opens: "a button of the page before", fields: "", choices: "", tabs: "", buttons: "" }
+        let lines = screen.look_once(screen.target(window, false)?, .Controls, [])?.stdout.lines()
+        let whole = joined(known, described(dialog.title, known.opens, [control for line in lines if read_control(line) is .Some(control)]))
+        // Without this the next agent only looks once more.
+        if whole != known { let _ = try { std.sys.write_text(file, std.json.encode(whole))? }.ok() }
+        return
+    }
 }
 
 /// Omarchy finds the window of a browser by its title. A hidden window tells its new title late, and two
