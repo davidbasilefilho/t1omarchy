@@ -204,9 +204,8 @@ BarWidget {
   }
 }"#
 
-/// What the person sees of the agent. Its pointer has a shape and a color of its own, because theirs stays as it is.
+/// What the person sees of the agent. Its pointer is round and dimmed, because theirs stays as it is.
 priv const ACTS: str = r#"import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
@@ -220,6 +219,8 @@ PanelWindow {
   property bool works: false
   readonly property var target: act.window
   readonly property color accent: Commons.Color.accent
+  // Many pointers of a person have the accent of the theme, so the one of the agent has another color of it, dimmed.
+  readonly property color quiet: Qt.tint(Commons.Color.magenta, Qt.alpha(Commons.Color.background, 0.3))
 
   anchors { top: true; bottom: true; left: true; right: true }
   exclusionMode: ExclusionMode.Ignore
@@ -232,7 +233,12 @@ PanelWindow {
   onActChanged: {
     if (!act.kind) return
     recent.restart()
-    if (act.at) { pointer.known = true; ring.restart() }
+    if (!act.at) return
+    pointer.place = act.at
+    pointer.known = true
+    if (act.kind === "drag") dragging.restart()
+    else if (act.kind === "scroll") nod.restart()
+    else press.restart()
   }
   onVisibleChanged: if (!visible) pointer.known = false
 
@@ -279,45 +285,81 @@ PanelWindow {
     Behavior on opacity { NumberAnimation { duration: 300 } }
   }
 
+  // The pointer of the agent. It grows on its way, is pressed down on what it presses, stays down while it drags, nods
+  // when it scrolls, and has a cursor in it for text.
   Item {
     id: pointer
     property bool known: false
+    property var place: [0.5, 0.5]
+    readonly property bool moves: goesX.running || goesY.running
+    readonly property bool drags: dragging.running
     visible: known
-    x: root.act.at ? root.act.at[0] * root.width : x
-    y: root.act.at ? root.act.at[1] * root.height : y
-    Behavior on x { enabled: pointer.known; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-    Behavior on y { enabled: pointer.known; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    x: place[0] * root.width
+    y: place[1] * root.height
+    opacity: recent.running ? 1 : 0.45
+    Behavior on opacity { NumberAnimation { duration: 400 } }
+    Behavior on x { enabled: pointer.known; NumberAnimation { id: goesX; duration: pointer.drags ? 350 : 180; easing.type: Easing.OutCubic } }
+    Behavior on y { enabled: pointer.known; NumberAnimation { id: goesY; duration: pointer.drags ? 350 : 180; easing.type: Easing.OutCubic } }
+
+    SequentialAnimation {
+      id: dragging
+      PauseAnimation { duration: 200 }
+      ScriptAction { script: if (root.act.to) pointer.place = root.act.to }
+      PauseAnimation { duration: 400 }
+    }
 
     Rectangle {
       id: circle
       anchors.centerIn: parent
-      width: 44
-      height: 44
-      radius: 22
+      width: 70
+      height: 70
+      radius: 35
       color: "transparent"
-      border { width: 3; color: root.accent }
+      border { width: 3; color: root.quiet }
       opacity: 0
-      SequentialAnimation {
-        id: ring
-        PauseAnimation { duration: 180 }
-        ParallelAnimation {
-          NumberAnimation { target: circle; property: "scale"; from: 0.3; to: 1; duration: 350; easing.type: Easing.OutCubic }
-          NumberAnimation { target: circle; property: "opacity"; from: 1; to: 0; duration: 350 }
-        }
+    }
+
+    Rectangle {
+      id: body
+      anchors.centerIn: parent
+      width: 30
+      height: 30
+      radius: 15
+      color: Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)
+      border { width: 3; color: root.quiet }
+      scale: pointer.drags ? 0.75 : pointer.moves ? 1.2 : 1
+      Behavior on scale { NumberAnimation { duration: 120 } }
+
+      Rectangle {
+        readonly property bool writes: recent.running && root.act.kind === "type"
+        anchors.centerIn: parent
+        width: writes ? 3 : 9
+        height: writes ? 16 : 9
+        radius: width / 2
+        color: Commons.Color.foreground
+        Behavior on width { NumberAnimation { duration: 120 } }
+        Behavior on height { NumberAnimation { duration: 120 } }
       }
     }
 
-    Shape {
-      preferredRendererType: Shape.CurveRenderer
-      scale: 1.4
-      transformOrigin: Item.TopLeft
-      ShapePath {
-        fillColor: root.accent
-        strokeColor: Commons.Color.foreground
-        strokeWidth: 1.5
-        joinStyle: ShapePath.RoundJoin
-        PathSvg { path: "M0 0 L25 10 L13 14 L9 26 Z" }
+    SequentialAnimation {
+      id: press
+      PauseAnimation { duration: 180 }
+      ParallelAnimation {
+        SequentialAnimation {
+          NumberAnimation { target: body; property: "scale"; to: 0.65; duration: 90 }
+          NumberAnimation { target: body; property: "scale"; to: 1; duration: 160; easing.type: Easing.OutBack }
+        }
+        NumberAnimation { target: circle; property: "scale"; from: 0.3; to: 1; duration: 350; easing.type: Easing.OutCubic }
+        NumberAnimation { target: circle; property: "opacity"; from: 1; to: 0; duration: 350 }
       }
+    }
+
+    SequentialAnimation {
+      id: nod
+      PauseAnimation { duration: 180 }
+      NumberAnimation { target: body; property: "anchors.verticalCenterOffset"; to: 12; duration: 120 }
+      NumberAnimation { target: body; property: "anchors.verticalCenterOffset"; to: 0; duration: 200; easing.type: Easing.OutCubic }
     }
   }
 
@@ -330,7 +372,8 @@ PanelWindow {
     radius: Math.max(Style.cornerRadius, Style.space(6))
     color: Commons.Color.background
     border { width: 1; color: root.accent }
-    opacity: recent.running && caption.text !== "" ? 1 : 0
+    visible: caption.text !== ""
+    opacity: recent.running ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 200 } }
 
     Text {

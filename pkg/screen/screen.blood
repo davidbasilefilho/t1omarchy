@@ -1244,7 +1244,7 @@ priv fn Screen.use_pointer(screen: Screen, window: str, verb: Verb, options: Vec
     }
     screen.give_turn()?
     let _ = finished(answer?, screen.target(window, false)?)?
-    screen.show_act(window, "point", "", .None)
+    screen.show_act(window, verb.name(), "", if verb == .Drag { .Some("${options[0]} ${options[1]} 0 0") } else { .None })
     screen.settle(window)?
     "Done, and the program has finished with it. `t1omarchy screen use ${called(window)} screenshot` shows what it did.\n"
 }

@@ -273,7 +273,9 @@ screen key "$quiet" ctrl+l
 jq -e '.kind == "key" and .text == "ctrl+l"' "$acts"
 if screen use "$browser" controls >/dev/null 2>&1; then
   screen use "$browser" click 200 300 >/dev/null
-  jq -e '.kind == "point" and .at[0] > .window[0]' "$acts"
+  jq -e '.kind == "click" and .at[0] > .window[0]' "$acts"
+  screen use "$browser" drag 200 300 300 350 >/dev/null
+  jq -e '.kind == "drag" and .to[0] > .at[0] and .to[1] > .at[1]' "$acts"
   screen use "$browser" press Field --text "short" --no-changes
   cat "$acts"
   jq -e '.kind == "press" and .text == "Field" and .at[1] > .window[1]' "$acts"

@@ -589,7 +589,8 @@ function screen.show(_, wanted)
   tell()
 end
 
--- `x` to `height` are the place of a control in its window. Without them it is where the last command pointed.
+-- `x` to `height` are the place of a control in its window. Without them it is where the last command pointed, and for a drag
+-- they are where it began.
 function screen.did(agent, id, kind, text, x, y, width, height)
   local window = own(agent, id)
   local monitor = window.monitor
@@ -601,9 +602,10 @@ function screen.did(agent, id, kind, text, x, y, width, height)
   if x then
     local left, top = window.at.x + x + width / 2, window.at.y + y + height / 2
     if left < window.at.x + window.size.x and top < window.at.y + window.size.y then at = (',"at":[%.5f,%.5f]'):format(part(left, top)) end
-  elseif kind == "point" and pointed then
+  elseif (kind == "click" or kind == "scroll") and pointed then
     at = (',"at":[%.5f,%.5f]'):format(part(pointed.x, pointed.y))
   end
+  if kind == "drag" and pointed then at = at .. (',"to":[%.5f,%.5f]'):format(part(pointed.x, pointed.y)) end
   local left, top = part(window.at.x, window.at.y)
   local right, bottom = part(window.at.x + window.size.x, window.at.y + window.size.y)
   write_act((',"kind":%s,"text":%s,"window":[%.5f,%.5f,%.5f,%.5f]%s'):format(json(kind), json(text), left, top, right - left, bottom - top, at))
