@@ -1,14 +1,15 @@
 namespace screen
 
-/// The list of controls that Omarchy's command made last for a window, which it keeps in a file.
+/// The list of controls that Omarchy's command made last for a window, which it keeps in a file. `top` is the highest number
+/// that it ever gave there.
 @derive(std.Json)
-priv struct Listing { frame: Option<u64>, elements: Option<Vec<Element>> }
+priv struct Listing { pid: Option<u64>, frame: Option<u64>, top: Option<u64>, elements: Option<Vec<Element>> }
 
 /// A control of it, with its place in the tree of the window: which child, of which child, and so on.
 @derive(std.Json)
 priv struct Element { n: u64, path: Vec<u64>, role: str, name: str }
 
-priv fn listed_before(target: Target) -> Vec<Element> needs { std.sys.Env, std.sys.Fs } { (read_listing(target) ?? Listing { frame: .None, elements: .None }).elements ?? [] }
+priv fn listed_before(target: Target) -> Vec<Element> needs { std.sys.Env, std.sys.Fs } { (read_listing(target) ?? Listing { pid: .None, frame: .None, top: .None, elements: .None }).elements ?? [] }
 
 priv fn read_listing(target: Target) -> Option<Listing> needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? ""

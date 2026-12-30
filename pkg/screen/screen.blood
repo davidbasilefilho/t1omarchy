@@ -1191,8 +1191,9 @@ priv fn Screen.work(screen: Screen, window: str, verb: Verb, options: Vec<str>) 
     if verb == .Press && !target.is_on_desktop && words.contains("--no-changes") && words.contains("--text") && screen.fill_field(window, target, words)? is .Some(said) { return said.clone() }
     let answer = screen.look(target, verb, words)?
     // A page that is drawn again names nothing for a moment, and one that named something is no window without names.
-    for _ in 0..5 {
-        if answer.status == .Code(0) || !answer.stderr.contains(NO_CONTROLS) || !named_before(target) { break }
+    let timer = std.time.Timer.start()
+    while answer.status != .Code(0) && answer.stderr.contains(NO_CONTROLS) && timer.elapsed_ms() < 3000 && named_before(target) {
+        std.time.sleep(std.time.millis(50))
         screen.settle_to_look(.Some(window.clone()))?
         answer = screen.look(target, verb, words)?
     }
@@ -1251,10 +1252,10 @@ priv fn Screen.listed(screen: Screen, target: Target) -> Option<std.sys.Output> 
     if answer.status != .Code(0) && answer.stderr.contains(NO_CONTROLS) { .None } else { .Some(answer) }
 }
 
-/// Whether the last list of Omarchy's command for this window had a control.
+/// Whether Omarchy's command ever gave a control of this window a number. Its last list may be of a moment without any.
 priv fn named_before(target: Target) -> bool needs { std.sys.Env, std.sys.Fs } {
-    let home = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? ""
-    (try { std.sys.Fs.read_text(std.path.join(home, "omarchy-computer/controls.${target.address}.json"))? }.ok() ?? "").contains("\"n\":")
+    // An address may have been that of another window before.
+    if read_listing(target) is .Some(listing) { (listing.top ?? 0) > 0 && "${listing.pid ?? 0}" == target.process } else { false }
 }
 
 /// The names in a window that has few of them, as a dialog, so that who used a wrong one need not ask for the list.
