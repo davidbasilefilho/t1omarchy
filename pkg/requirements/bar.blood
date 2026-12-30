@@ -219,6 +219,13 @@ PanelWindow {
   property var act: ({})
   property bool works: false
   readonly property var target: act.window
+  // Sizes come from the person's own settings: the gap and the corners of Hyprland, the borders of its windows, the size
+  // of their pointer, and the scale of the text of Omarchy, which keeps half of the gap.
+  readonly property real gap: Style.gapsOut * 2
+  readonly property int line: Math.max(1, act.border === undefined ? Style.space(2) : act.border)
+  readonly property real unit: (Number(Quickshell.env("XCURSOR_SIZE")) || 24) / 24
+  // An older Omarchy does not say it.
+  readonly property bool still: Style.reduceMotion === true
   readonly property color accent: Commons.Color.accent
   // Many pointers of a person have the accent of the theme, so the one of the agent has another color of it, dimmed.
   readonly property color quiet: Qt.tint(Commons.Color.magenta, Qt.alpha(Commons.Color.background, 0.3))
@@ -239,7 +246,9 @@ PanelWindow {
       pointer.place = act.at
       pointer.known = true
     }
-    if (act.kind === "drag") dragging.start()
+    if (still) {
+      if (act.to) pointer.place = act.to
+    } else if (act.kind === "drag") dragging.start()
     else if (act.kind === "scroll") nod.start()
     else if (act.kind === "type" || !act.at) beat.start()
     else press.start()
@@ -251,23 +260,28 @@ PanelWindow {
   Timer { id: recent; interval: 2500; onTriggered: if (note.visible) note.leave() }
 
   // The glow while the agent works: a line around the window of the screen in two colors of the theme, blurred, so that
-  // the corners are as soft as the sides. It comes in from outside, breathes, and goes out again. The blur is drawn once:
-  // only the finished picture is moved and dimmed.
+  // the corners are as soft as the sides. It fills the gap around that window, and only its soft end lies on the window.
+  // It comes in from outside, breathes, and goes out again. The blur is drawn once: only the finished picture is moved
+  // and dimmed.
   Item {
     id: glow
     readonly property var place: root.act.screen || [0, 0, 1, 1]
-    x: place[0] * root.width
-    y: place[1] * root.height
-    width: place[2] * root.width
-    height: place[3] * root.height
+    readonly property real fromLeft: Math.max(0, place[0] * root.width - root.gap)
+    readonly property real fromTop: Math.max(0, place[1] * root.height - root.gap)
+    x: fromLeft
+    y: fromTop
+    width: Math.min(root.width, (place[0] + place[2]) * root.width + root.gap) - fromLeft
+    height: Math.min(root.height, (place[1] + place[3]) * root.height + root.gap) - fromTop
+    // Without gaps it has only the edge of the window.
+    readonly property real reach: Math.max(root.gap, Style.space(4))
     property real shown: root.works ? 1 : 0
     property real breath: 1
     visible: shown > 0
     opacity: shown * breath
     scale: 1 + (1 - shown) * 0.04
-    Behavior on shown { NumberAnimation { duration: 700; easing.type: root.works ? Easing.OutCubic : Easing.InCubic } }
+    Behavior on shown { enabled: !root.still; NumberAnimation { duration: 700; easing.type: root.works ? Easing.OutCubic : Easing.InCubic } }
     SequentialAnimation on breath {
-      running: glow.visible && root.visible
+      running: glow.visible && root.visible && !root.still
       loops: Animation.Infinite
       NumberAnimation { to: 0.8; duration: 2200; easing.type: Easing.InOutSine }
       NumberAnimation { to: 1; duration: 1500; easing.type: Easing.InOutSine }
@@ -276,7 +290,7 @@ PanelWindow {
     layer.effect: MultiEffect {
       autoPaddingEnabled: false
       blurEnabled: true
-      blurMax: 64
+      blurMax: Math.min(64, Math.round(glow.reach * 4))
       blur: 1
       blurMultiplier: 0.15
     }
@@ -287,7 +301,7 @@ PanelWindow {
       Rectangle {
         required property int index
         readonly property bool lies: index < 2
-        readonly property int depth: Style.space(8)
+        readonly property real depth: glow.reach * 0.6
         x: index === 3 ? glow.width - depth : 0
         y: index === 1 ? glow.height - depth : 0
         width: lies ? glow.width : depth
@@ -311,7 +325,7 @@ PanelWindow {
     height: visible ? root.target[3] * root.height : 0
     color: "transparent"
     radius: Style.cornerRadius
-    border { width: 2; color: root.accent }
+    border { width: root.line; color: root.accent }
     opacity: recent.running ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 300 } }
   }
@@ -330,7 +344,7 @@ PanelWindow {
     // How far the ring is behind says how fast they go.
     readonly property real behindX: dot.x - ring.x
     readonly property real behindY: dot.y - ring.y
-    readonly property real stretch: 1 + Math.min(Math.hypot(behindX, behindY) / 250, 0.5)
+    readonly property real stretch: 1 + Math.min(Math.hypot(behindX, behindY) / (250 * root.unit), 0.5)
     property real way: 0
     onBehindXChanged: turn()
     onBehindYChanged: turn()
@@ -357,25 +371,25 @@ PanelWindow {
       id: ring
       x: pointer.toX
       y: pointer.toY
-      Behavior on x { enabled: pointer.known; SpringAnimation { spring: 5; damping: 0.32; epsilon: 0.5 } }
-      Behavior on y { enabled: pointer.known; SpringAnimation { spring: 5; damping: 0.32; epsilon: 0.5 } }
+      Behavior on x { enabled: pointer.known && !root.still; SpringAnimation { spring: 5; damping: 0.32; epsilon: 0.5 } }
+      Behavior on y { enabled: pointer.known && !root.still; SpringAnimation { spring: 5; damping: 0.32; epsilon: 0.5 } }
 
       Rectangle {
         id: wave
         anchors.centerIn: parent
-        width: 70
-        height: 70
-        radius: 35
+        width: 70 * root.unit
+        height: width
+        radius: width / 2
         color: "transparent"
-        border { width: 3; color: root.quiet }
+        border { width: 3 * root.unit; color: root.quiet }
         opacity: 0
       }
 
       Round {
         stretch: 1 + (pointer.stretch - 1) / 4
-        height: 32
+        height: 32 * root.unit
         color: Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)
-        border { width: 3; color: root.quiet }
+        border { width: 3 * root.unit; color: root.quiet }
       }
     }
 
@@ -383,17 +397,18 @@ PanelWindow {
       id: dot
       x: pointer.toX
       y: pointer.toY
-      Behavior on x { enabled: pointer.known; NumberAnimation { duration: pointer.drags ? 300 : 150; easing.type: Easing.OutCubic } }
-      Behavior on y { enabled: pointer.known; NumberAnimation { duration: pointer.drags ? 360 : 200; easing.type: Easing.InOutSine } }
+      Behavior on x { enabled: pointer.known && !root.still; NumberAnimation { duration: pointer.drags ? 300 : 150; easing.type: Easing.OutCubic } }
+      Behavior on y { enabled: pointer.known && !root.still; NumberAnimation { duration: pointer.drags ? 360 : 200; easing.type: Easing.InOutSine } }
 
       // It leans on the side of the ring where they go, and never leaves it.
       Round {
         stretch: pointer.stretch
         readonly property real far: Math.hypot(pointer.behindX, pointer.behindY)
-        readonly property real held: far > 7 ? 1 - 7 / far : 0
+        readonly property real room: 7 * root.unit
+        readonly property real held: far > room ? 1 - room / far : 0
         anchors.horizontalCenterOffset: -pointer.behindX * held
         anchors.verticalCenterOffset: -pointer.behindY * held
-        height: 10
+        height: 10 * root.unit
         color: Commons.Color.foreground
       }
     }
@@ -422,7 +437,7 @@ PanelWindow {
     SequentialAnimation {
       id: nod
       NumberAnimation { target: pointer; property: "size"; to: 1; duration: 180 }
-      PropertyAction { target: pointer; property: "dip"; value: 18 }
+      PropertyAction { target: pointer; property: "dip"; value: 18 * root.unit }
       PauseAnimation { duration: 200 }
       PropertyAction { target: pointer; property: "dip"; value: 0 }
     }
@@ -447,14 +462,16 @@ PanelWindow {
     function show(text, isKey) {
       said = text
       for (const other of [leaves, comes, pressed]) other.stop()
-      if (opacity < 0.5) comes.start()
+      if (root.still) opacity = 1
+      else if (opacity < 0.5) comes.start()
       else if (isKey) pressed.start()
       else { opacity = 1; drop = 0; squash = 1 }
     }
 
     function leave() {
       for (const other of [comes, pressed]) other.stop()
-      leaves.start()
+      if (root.still) opacity = 0
+      else leaves.start()
     }
 
     anchors.horizontalCenter: parent.horizontalCenter
@@ -464,13 +481,13 @@ PanelWindow {
     height: caption.implicitHeight + Style.space(14)
     radius: Math.max(Style.cornerRadius, Style.space(6))
     color: Commons.Color.background
-    border { width: 1; color: root.accent }
+    border { width: root.line; color: root.accent }
     // The box grows to a longer text, which waits inside it.
     clip: true
     visible: opacity > 0
     opacity: 0
     transform: Scale { origin.x: note.width / 2; origin.y: note.height; xScale: note.squash; yScale: 1 / note.squash }
-    Behavior on width { enabled: note.visible; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+    Behavior on width { enabled: note.visible && !root.still; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
     Text {
       id: caption

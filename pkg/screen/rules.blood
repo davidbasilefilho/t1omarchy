@@ -452,7 +452,7 @@ local function write_act(parts)
   local file = io.open(ACTS, "w")
   if not file then return end
   local place = host.width and (',"screen":[%.5f,%.5f,%.5f,%.5f]'):format(host.x, host.y, host.width, host.height) or ""
-  file:write(('{"step":%d%s%s}'):format(steps, place, parts or ""))
+  file:write(('{"step":%d,"border":%d%s%s}'):format(steps, hl.get_config("general.border_size"), place, parts or ""))
   file:close()
 end
 
