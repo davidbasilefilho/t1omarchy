@@ -206,6 +206,7 @@ BarWidget {
 
 /// What the person sees of the agent. Its pointer is round and dimmed, because theirs stays as it is.
 priv const ACTS: str = r#"import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
@@ -244,11 +245,20 @@ PanelWindow {
 
   Timer { id: recent; interval: 2500 }
 
-  // The glow at the edges, while the agent works.
+  // The glow at the edges, while the agent works: a line around the screen in two colors of the theme, blurred, so that
+  // the corners are as soft as the sides. It stands still, and so it is drawn once.
   Item {
     anchors.fill: parent
-    opacity: root.works ? 0.7 : 0
-    Behavior on opacity { NumberAnimation { duration: 400 } }
+    opacity: root.works ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.InOutQuad } }
+    layer.enabled: true
+    layer.effect: MultiEffect {
+      autoPaddingEnabled: false
+      blurEnabled: true
+      blurMax: 64
+      blur: 1
+      blurMultiplier: 0.6
+    }
 
     Repeater {
       model: 4
@@ -256,16 +266,16 @@ PanelWindow {
       Rectangle {
         required property int index
         readonly property bool lies: index < 2
-        readonly property int depth: Style.space(52)
+        readonly property int depth: Style.space(10)
         x: index === 3 ? root.width - depth : 0
         y: index === 1 ? root.height - depth : 0
         width: lies ? root.width : depth
         height: lies ? depth : root.height
+        // The colors go around: each side ends with the one that the next begins with.
         gradient: Gradient {
-          orientation: lies ? Gradient.Vertical : Gradient.Horizontal
-          GradientStop { position: index % 2 ? 1 : 0; color: root.accent }
-          GradientStop { position: index % 2 ? 0.65 : 0.35; color: Qt.alpha(root.accent, 0.3) }
-          GradientStop { position: index % 2 ? 0 : 1; color: Qt.alpha(root.accent, 0) }
+          orientation: lies ? Gradient.Horizontal : Gradient.Vertical
+          GradientStop { position: 0; color: index % 2 ? root.quiet : root.accent }
+          GradientStop { position: 1; color: index % 2 ? root.accent : root.quiet }
         }
       }
     }
@@ -280,7 +290,7 @@ PanelWindow {
     height: visible ? root.target[3] * root.height : 0
     color: "transparent"
     radius: Style.cornerRadius
-    border { width: 3; color: root.accent }
+    border { width: 2; color: root.accent }
     opacity: recent.running ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 300 } }
   }
