@@ -268,7 +268,7 @@ quiet=$(screen open --workspace "$elsewhere" foot sh -c "stty -echo; exec cat >/
 screen show "$elsewhere"
 screen type "$quiet" "hunter22" >/dev/null 2>&1 || true
 cat "$acts"
-jq -e '.kind == "type" and .text == "…" and .window[2] > 0.1' "$acts"
+jq -e '.kind == "type" and .text == "…" and .window[2] > 0.1 and .screen[2] > 0.5' "$acts"
 screen key "$quiet" ctrl+l
 jq -e '.kind == "key" and .text == "ctrl+l"' "$acts"
 if screen use "$browser" controls >/dev/null 2>&1; then

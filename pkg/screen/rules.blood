@@ -451,7 +451,8 @@ local function write_act(parts)
   steps = steps + 1
   local file = io.open(ACTS, "w")
   if not file then return end
-  file:write(('{"step":%d%s}'):format(steps, parts or ""))
+  local place = host.width and (',"screen":[%.5f,%.5f,%.5f,%.5f]'):format(host.x, host.y, host.width, host.height) or ""
+  file:write(('{"step":%d%s%s}'):format(steps, place, parts or ""))
   file:close()
 end
 
@@ -486,11 +487,12 @@ local function look()
       name = nil
     end
   end
-  if name and not inside then write_act() elseif inside and not name then os.remove(ACTS) end
+  local was_inside = inside
   inside, monitor = name ~= nil, name or ""
   local sides = {}
   for side in (place or ""):gmatch("%S+") do sides[#sides + 1] = tonumber(side) end
   host = { x = sides[1], y = sides[2], width = sides[3], height = sides[4] }
+  if inside and not was_inside then write_act() elseif was_inside and not inside then os.remove(ACTS) end
   up = inside
   if inside then
     show(number)

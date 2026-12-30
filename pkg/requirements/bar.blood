@@ -234,21 +234,29 @@ PanelWindow {
   onActChanged: {
     if (!act.kind) return
     recent.restart()
-    if (!act.at) return
-    pointer.place = act.at
-    pointer.known = true
-    if (act.kind === "drag") dragging.restart()
-    else if (act.kind === "scroll") nod.restart()
-    else press.restart()
+    for (const other of [press, dragging, nod, beat]) other.stop()
+    if (act.at) {
+      pointer.place = act.at
+      pointer.known = true
+    }
+    if (act.kind === "drag") dragging.start()
+    else if (act.kind === "scroll") nod.start()
+    else if (act.kind === "type" || !act.at) beat.start()
+    else press.start()
   }
   onVisibleChanged: if (!visible) pointer.known = false
 
   Timer { id: recent; interval: 2500 }
 
-  // The glow at the edges, while the agent works: a line around the screen in two colors of the theme, blurred, so that
+  // The glow while the agent works: a line around the window of the screen in two colors of the theme, blurred, so that
   // the corners are as soft as the sides. It stands still, and so it is drawn once.
   Item {
-    anchors.fill: parent
+    id: glow
+    readonly property var place: root.act.screen || [0, 0, 1, 1]
+    x: place[0] * root.width
+    y: place[1] * root.height
+    width: place[2] * root.width
+    height: place[3] * root.height
     opacity: root.works ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.InOutQuad } }
     layer.enabled: true
@@ -267,10 +275,10 @@ PanelWindow {
         required property int index
         readonly property bool lies: index < 2
         readonly property int depth: Style.space(10)
-        x: index === 3 ? root.width - depth : 0
-        y: index === 1 ? root.height - depth : 0
-        width: lies ? root.width : depth
-        height: lies ? depth : root.height
+        x: index === 3 ? glow.width - depth : 0
+        y: index === 1 ? glow.height - depth : 0
+        width: lies ? glow.width : depth
+        height: lies ? depth : glow.height
         // The colors go around: each side ends with the one that the next begins with.
         gradient: Gradient {
           orientation: lies ? Gradient.Horizontal : Gradient.Vertical
@@ -295,38 +303,51 @@ PanelWindow {
     Behavior on opacity { NumberAnimation { duration: 300 } }
   }
 
-  // The pointer of the agent: a dot that goes ahead, and a ring that swings after it. The ring grows on its way, is pressed
-  // down on what it presses and stays down while it drags. The dot turns into a cursor for text.
+  // The pointer of the agent: a dot that goes ahead in its ring, and the ring, which swings after it in an arc. Both stretch on their way,
+  // rise before they are pressed down, and stay down while they drag. While the agent writes, they beat.
   Item {
     id: pointer
     property bool known: false
     property var place: [0.5, 0.5]
-    property real nod: 0
+    property real dip: 0
+    property real size: 1
     readonly property real toX: place[0] * root.width
-    readonly property real toY: place[1] * root.height + nod
+    readonly property real toY: place[1] * root.height + dip
     readonly property bool drags: dragging.running
+    // How far the ring is behind says how fast they go.
+    readonly property real behindX: dot.x - ring.x
+    readonly property real behindY: dot.y - ring.y
+    readonly property real stretch: 1 + Math.min(Math.hypot(behindX, behindY) / 400, 0.4)
+    property real way: 0
+    onBehindXChanged: turn()
+    onBehindYChanged: turn()
+    function turn() { if (Math.hypot(behindX, behindY) > 2) way = Math.atan2(behindY, behindX) * 180 / Math.PI }
+
     anchors.fill: parent
     visible: known
     opacity: recent.running ? 1 : 0.45
     Behavior on opacity { NumberAnimation { duration: 400 } }
 
-    SequentialAnimation {
-      id: dragging
-      PauseAnimation { duration: 250 }
-      ScriptAction { script: if (root.act.to) pointer.place = root.act.to }
-      PauseAnimation { duration: 500 }
+    component Stretched: Rectangle {
+      anchors.centerIn: parent
+      width: height
+      radius: height / 2
+      transform: [
+        Rotation { origin.x: width / 2; origin.y: height / 2; angle: -pointer.way },
+        Scale { origin.x: width / 2; origin.y: height / 2; xScale: pointer.size * pointer.stretch; yScale: pointer.size / pointer.stretch },
+        Rotation { origin.x: width / 2; origin.y: height / 2; angle: pointer.way }
+      ]
     }
 
     Item {
-      id: body
-      property real pressed: 1
+      id: ring
       x: pointer.toX
       y: pointer.toY
-      Behavior on x { enabled: pointer.known; SpringAnimation { id: goesX; spring: 4; damping: 0.3; epsilon: 0.5 } }
-      Behavior on y { enabled: pointer.known; SpringAnimation { id: goesY; spring: 4; damping: 0.3; epsilon: 0.5 } }
+      Behavior on x { enabled: pointer.known; SpringAnimation { spring: 5; damping: 0.32; epsilon: 0.5 } }
+      Behavior on y { enabled: pointer.known; SpringAnimation { spring: 5; damping: 0.32; epsilon: 0.5 } }
 
       Rectangle {
-        id: circle
+        id: wave
         anchors.centerIn: parent
         width: 70
         height: 70
@@ -336,62 +357,73 @@ PanelWindow {
         opacity: 0
       }
 
-      Rectangle {
-        anchors.centerIn: parent
-        width: 32
+      Stretched {
         height: 32
-        radius: 16
         color: Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)
         border { width: 3; color: root.quiet }
-        scale: body.pressed * (pointer.drags ? 0.75 : goesX.running || goesY.running ? 1.2 : 1)
-        Behavior on scale { enabled: !press.running; NumberAnimation { duration: 120 } }
       }
     }
 
     Item {
+      id: dot
       x: pointer.toX
       y: pointer.toY
-      Behavior on x { enabled: pointer.known; NumberAnimation { duration: pointer.drags ? 300 : 130; easing.type: Easing.OutCubic } }
-      Behavior on y { enabled: pointer.known; NumberAnimation { duration: pointer.drags ? 300 : 130; easing.type: Easing.OutCubic } }
+      Behavior on x { enabled: pointer.known; NumberAnimation { duration: pointer.drags ? 300 : 150; easing.type: Easing.OutCubic } }
+      Behavior on y { enabled: pointer.known; NumberAnimation { duration: pointer.drags ? 360 : 200; easing.type: Easing.InOutSine } }
 
-      Rectangle {
-        readonly property bool writes: recent.running && root.act.kind === "type"
-        anchors.centerIn: parent
-        width: writes ? 3 : 9
-        height: writes ? 16 : 9
-        radius: width / 2
+      // It leans on the side of the ring where they go, and never leaves it.
+      Stretched {
+        readonly property real far: Math.hypot(pointer.behindX, pointer.behindY)
+        readonly property real held: far > 9 ? 1 - 9 / far : 0
+        anchors.horizontalCenterOffset: -pointer.behindX * held
+        anchors.verticalCenterOffset: -pointer.behindY * held
+        height: 10
         color: Commons.Color.foreground
-        Behavior on width { NumberAnimation { duration: 120 } }
-        Behavior on height { NumberAnimation { duration: 120 } }
       }
     }
 
     SequentialAnimation {
       id: press
-      PauseAnimation { duration: 250 }
+      PauseAnimation { duration: 160 }
+      NumberAnimation { target: pointer; property: "size"; to: 1.2; duration: 100; easing.type: Easing.OutQuad }
+      NumberAnimation { target: pointer; property: "size"; to: 0.6; duration: 80; easing.type: Easing.InQuad }
       ParallelAnimation {
-        SequentialAnimation {
-          NumberAnimation { target: body; property: "pressed"; to: 0.65; duration: 90 }
-          NumberAnimation { target: body; property: "pressed"; to: 1; duration: 160; easing.type: Easing.OutBack }
-        }
-        NumberAnimation { target: circle; property: "scale"; from: 0.3; to: 1; duration: 350; easing.type: Easing.OutCubic }
-        NumberAnimation { target: circle; property: "opacity"; from: 1; to: 0; duration: 350 }
+        NumberAnimation { target: pointer; property: "size"; to: 1; duration: 260; easing.type: Easing.OutBack; easing.overshoot: 3 }
+        NumberAnimation { target: wave; property: "scale"; from: 0.3; to: 1; duration: 380; easing.type: Easing.OutCubic }
+        NumberAnimation { target: wave; property: "opacity"; from: 1; to: 0; duration: 380 }
       }
     }
 
     SequentialAnimation {
+      id: dragging
+      PauseAnimation { duration: 200 }
+      NumberAnimation { target: pointer; property: "size"; to: 0.7; duration: 100; easing.type: Easing.InQuad }
+      ScriptAction { script: if (root.act.to) pointer.place = root.act.to }
+      PauseAnimation { duration: 500 }
+      NumberAnimation { target: pointer; property: "size"; to: 1; duration: 260; easing.type: Easing.OutBack; easing.overshoot: 3 }
+    }
+
+    SequentialAnimation {
       id: nod
-      PauseAnimation { duration: 180 }
-      PropertyAction { target: pointer; property: "nod"; value: 16 }
-      PauseAnimation { duration: 180 }
-      PropertyAction { target: pointer; property: "nod"; value: 0 }
+      NumberAnimation { target: pointer; property: "size"; to: 1; duration: 180 }
+      PropertyAction { target: pointer; property: "dip"; value: 18 }
+      PauseAnimation { duration: 200 }
+      PropertyAction { target: pointer; property: "dip"; value: 0 }
+    }
+
+    SequentialAnimation {
+      id: beat
+      loops: 3
+      NumberAnimation { target: pointer; property: "size"; to: 0.85; duration: 110; easing.type: Easing.InOutSine }
+      NumberAnimation { target: pointer; property: "size"; to: 1; duration: 170; easing.type: Easing.InOutSine }
     }
   }
 
   // What it pressed or wrote.
   Rectangle {
     anchors.horizontalCenter: parent.horizontalCenter
-    y: root.height - height - Style.space(48)
+    // Above the short notices of Omarchy.
+    y: root.height - height - Style.space(150)
     width: caption.width + Style.space(24)
     height: caption.implicitHeight + Style.space(14)
     radius: Math.max(Style.cornerRadius, Style.space(6))
