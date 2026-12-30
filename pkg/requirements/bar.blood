@@ -243,13 +243,16 @@ PanelWindow {
     else if (act.kind === "scroll") nod.start()
     else if (act.kind === "type" || !act.at) beat.start()
     else press.start()
+    if (act.text) note.show(act.text, act.kind === "key")
+    else if (note.visible && !leaves.running) note.leave()
   }
   onVisibleChanged: if (!visible) pointer.known = false
 
-  Timer { id: recent; interval: 2500 }
+  Timer { id: recent; interval: 2500; onTriggered: if (note.visible) note.leave() }
 
   // The glow while the agent works: a line around the window of the screen in two colors of the theme, blurred, so that
-  // the corners are as soft as the sides. It stands still, and so it is drawn once.
+  // the corners are as soft as the sides. It comes in from outside, breathes, and goes out again. The blur is drawn once:
+  // only the finished picture is moved and dimmed.
   Item {
     id: glow
     readonly property var place: root.act.screen || [0, 0, 1, 1]
@@ -257,8 +260,18 @@ PanelWindow {
     y: place[1] * root.height
     width: place[2] * root.width
     height: place[3] * root.height
-    opacity: root.works ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.InOutQuad } }
+    property real shown: root.works ? 1 : 0
+    property real breath: 1
+    visible: shown > 0
+    opacity: shown * breath
+    scale: 1 + (1 - shown) * 0.04
+    Behavior on shown { NumberAnimation { duration: 700; easing.type: root.works ? Easing.OutCubic : Easing.InCubic } }
+    SequentialAnimation on breath {
+      running: glow.visible && root.visible
+      loops: Animation.Infinite
+      NumberAnimation { to: 0.8; duration: 2200; easing.type: Easing.InOutSine }
+      NumberAnimation { to: 1; duration: 1500; easing.type: Easing.InOutSine }
+    }
     layer.enabled: true
     layer.effect: MultiEffect {
       autoPaddingEnabled: false
@@ -422,29 +435,90 @@ PanelWindow {
     }
   }
 
-  // What it pressed or wrote.
+  // What it pressed or wrote. It jumps up from below and lands, a key goes down as it is pressed, and at the end it takes a
+  // small run-up and falls.
   Rectangle {
+    id: note
+    property string said: ""
+    property real drop: 0
+    // Over 1 it is wide and low, under 1 narrow and tall.
+    property real squash: 1
+
+    function show(text, isKey) {
+      said = text
+      for (const other of [leaves, comes, pressed]) other.stop()
+      if (opacity < 0.5) comes.start()
+      else if (isKey) pressed.start()
+      else { opacity = 1; drop = 0; squash = 1 }
+    }
+
+    function leave() {
+      for (const other of [comes, pressed]) other.stop()
+      leaves.start()
+    }
+
     anchors.horizontalCenter: parent.horizontalCenter
     // Above the short notices of Omarchy.
-    y: root.height - height - Style.space(150)
+    y: root.height - height - Style.space(150) + drop
     width: caption.width + Style.space(24)
     height: caption.implicitHeight + Style.space(14)
     radius: Math.max(Style.cornerRadius, Style.space(6))
     color: Commons.Color.background
     border { width: 1; color: root.accent }
-    visible: caption.text !== ""
-    opacity: recent.running ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: 200 } }
+    // The box grows to a longer text, which waits inside it.
+    clip: true
+    visible: opacity > 0
+    opacity: 0
+    transform: Scale { origin.x: note.width / 2; origin.y: note.height; xScale: note.squash; yScale: 1 / note.squash }
+    Behavior on width { enabled: note.visible; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
     Text {
       id: caption
       anchors.centerIn: parent
       width: Math.min(implicitWidth, root.width * 0.7)
       elide: Text.ElideRight
-      text: root.act.text || ""
+      text: note.said
       textFormat: Text.PlainText
       color: Commons.Color.foreground
       font { family: Style.fontFamily; pixelSize: Style.space(15) }
+    }
+
+    SequentialAnimation {
+      id: comes
+      PropertyAction { target: note; property: "drop"; value: Style.space(28) }
+      PropertyAction { target: note; property: "squash"; value: 0.88 }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "opacity"; to: 1; duration: 120 }
+        NumberAnimation { target: note; property: "drop"; to: -Style.space(6); duration: 170; easing.type: Easing.OutCubic }
+      }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "drop"; to: 0; duration: 90; easing.type: Easing.InQuad }
+        NumberAnimation { target: note; property: "squash"; to: 1.08; duration: 90; easing.type: Easing.InQuad }
+      }
+      NumberAnimation { target: note; property: "squash"; to: 1; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+    }
+
+    SequentialAnimation {
+      id: pressed
+      PropertyAction { target: note; property: "opacity"; value: 1 }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "drop"; to: Style.space(4); duration: 70; easing.type: Easing.OutQuad }
+        NumberAnimation { target: note; property: "squash"; to: 1.1; duration: 70; easing.type: Easing.OutQuad }
+      }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "drop"; to: 0; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+        NumberAnimation { target: note; property: "squash"; to: 1; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+      }
+    }
+
+    SequentialAnimation {
+      id: leaves
+      NumberAnimation { target: note; property: "drop"; to: -Style.space(5); duration: 110; easing.type: Easing.OutQuad }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "drop"; to: Style.space(24); duration: 180; easing.type: Easing.InQuad }
+        NumberAnimation { target: note; property: "squash"; to: 0.92; duration: 180; easing.type: Easing.InQuad }
+        NumberAnimation { target: note; property: "opacity"; to: 0; duration: 180; easing.type: Easing.InQuad }
+      }
     }
   }
 }"#
