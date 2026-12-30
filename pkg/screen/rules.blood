@@ -348,6 +348,13 @@ local FOLLOW = [[
       end),
       hl.on("workspace.special_active", function(_, on)
         if not on or on.name ~= name or is_up(on) then return end
+        if t1omarchy.closes and not t1omarchy.leaves and not t1omarchy.moves then
+          t1omarchy.closes = nil
+          hl.timer(function()
+            if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
+          end, { type = "oneshot", timeout = 1 })
+          return
+        end
         stop()
         hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
         t1omarchy.hides = nil
@@ -355,13 +362,21 @@ local FOLLOW = [[
         if not t1omarchy.moves then focus(t1omarchy.home) end
         tell("screen.look()")
       end),
+      -- What covered the screen for a moment, as what takes a picture of it, gives the focus back when it closes. Hyprland
+      -- may give it to a window beneath and put the screen away for that, and the person did not ask to leave.
+      hl.on("layer.closed", function()
+        t1omarchy.closes = true
+        hl.timer(function() t1omarchy.closes = nil end, { type = "oneshot", timeout = 50 })
+      end),
       -- What the person opens here is theirs. Agents cannot reach it, and it would take half of their screen. So it goes
       -- to where the person came from, and they with it.
       hl.on("window.open", function(window)
         if not window or window.pid == process or not window.workspace or window.workspace.name ~= "special:t1omarchy" then return end
         local id = "stableid:" .. window.stable_id
         hl.dispatch(hl.dsp.window.move({ workspace = tostring(t1omarchy.home), follow = false, window = id }))
+        t1omarchy.leaves = true
         if is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
+        t1omarchy.leaves = nil
         hl.timer(function() hl.dispatch(hl.dsp.focus({ window = id })) end, { type = "oneshot", timeout = 1 })
       end),
       -- A shortcut that moves the window in front would take the screen itself along.
@@ -401,10 +416,12 @@ local function say()
   said = now
 end
 
-local PUT_AWAY = [[ for _, monitor in ipairs(hl.get_monitors()) do
+local PUT_AWAY = [[ if t1omarchy then t1omarchy.leaves = true end
+for _, monitor in ipairs(hl.get_monitors()) do
   local up = monitor.active_special_workspace
   if up and up.name == "special:t1omarchy" then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
-end ]]
+end
+if t1omarchy then t1omarchy.leaves = nil end ]]
 
 -- Where the person goes on when the last window closes in front of them: the next workspace with something to see, as
 -- with the tabs of a browser, or else the one before.

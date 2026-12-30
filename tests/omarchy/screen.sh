@@ -181,6 +181,7 @@ STEPS
   # What the program refuses stops the steps with its words, and the next program answers it.
   ! screen do "$sheet" >~/agent/refused 2>&1 <<'STEPS' || false
 press "$(controls | awk -F, '$2 == "text" && $3 == "\"\"" { print $1 + 0; exit }')" --text "no such place!" --enter
+sleep 1 # Calc may take longer to say no than to read the keys.
 press Bold
 STEPS
   cat ~/agent/refused
@@ -432,6 +433,14 @@ for way in fullscreen smart; do
   cat ~/agent/picture.log
   [[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) ]]
 done
+# On some desktops the focus goes to a window beneath when the picture is taken, and Hyprland puts the screen away for it.
+hyprctl eval 'puts_away = hl.on("layer.closed", function() hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end)'
+timeout 20 omarchy-capture-screenshot smart >/dev/null 2>&1 &
+sleep 2
+wtype -k Return
+sleep 2
+hyprctl eval 'puts_away:remove()'
+[[ $(bar .inside) == true && $(bar .shown) == $((n + 1)) && $(dark) == special:t1omarchy ]]
 # Nobody is on the next one, so it is the person's own.
 wtype -M alt -k n -m alt
 [[ $(bar .inside) == false && $(under) == $((n + 2)) && $(dark) == special:t1omarchy-rest ]]

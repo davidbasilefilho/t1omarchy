@@ -623,15 +623,22 @@ pub enum Arrival {
 /// that nobody sees less time.
 priv fn still_ms(target: Target) -> u64 { if target.is_on_desktop { 500 } else { 200 } }
 
+/// How many letters a text has that is not looked for before it is written.
+priv const LONG_TEXT: u64 = 40
+
 /// Writes text with the keyboard and looks whether it is in the window afterwards.
 pub fn Screen.type_text(screen: Screen, window: str, text: str) -> Arrival needs { Machine } fails { Error } {
     let target = screen.target(window, true)?
     screen.refuse_behind_dialog(window)?
     // A sheet shows what stands between two tabs in cells of their own, and of a formula the result.
     let lines = [without_spaces(line) for line in text.replace("\t", "\n").lines() if !line.trim().is_empty() && !line.starts_with("=")]
-    let before: Option<str> = if lines.is_empty() { .None } else { screen.text_of(window, target)? }
+    // A long text is hardly there already, and to look for it first takes a big window as long as to write it.
+    let is_long = without_spaces(text).len() > LONG_TEXT
+    let before: Option<str> = if lines.is_empty() { .None } else if is_long && !target.is_silent { .Some("") } else { screen.text_of(window, target)? }
+    screen.settle(window)?
     for piece in pieces(text) {
-        screen.settle(window)?
+        // It only has to have read the piece before, and to be done with it takes much longer.
+        screen.wait_until_read(window)?
         // The person's keyboard may be of any country, and the one of the screen is a US keyboard.
         if !target.is_on_desktop && strokes(piece) is .Some(keys) { screen.press_keys(window, keys)? } else { screen.write_letters(target, piece)? }
     }
