@@ -41,13 +41,14 @@ test "no text ends its own quotes" {
 }
 
 test "the agent is the nearest one, also when it runs a copy of itself for a command" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
         // The name of a program may hold a bracket and a space.
         for (id, name, parent) in [("self", "t1omarchy", "50"), ("50", "a) b", "40"), ("40", "codex", "30"), ("30", "codex", "20"), ("20", "bash", "10"), ("10", "claude", "1")] {
             std.sys.Fs.make_dir_all("/proc/$id")?
             std.sys.write_text("/proc/$id/stat", "$id ($name) S $parent 1 20 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 7$id 0")?
         }
         assert caller()? == "30:730"
+        assert plain_name("01a2-c4;71%3A") == "01a2c4713A"
     }
 }
 

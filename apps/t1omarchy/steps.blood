@@ -94,8 +94,10 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
     match verb {
         "end" | "stopped" => return say_place(running, place, verb == "stopped")?,
         "new" => {
-            let seconds = if options.is_empty() { 10 } else { std.num.parse_u64(options[0]) catch { std.Malformed { .. } | std.Overflow { .. } => fail .Refused("`new` takes only how many seconds it waits at most.") } }
-            let window = running.wait_for_new(place.known, place.windows, seconds)?
+            let seconds: u64 = 10
+            let title = ""
+            for option in options { if (try { std.num.parse_u64(option)? }.ok()) is .Some(most) { seconds = most } else { title = option.clone() } }
+            let window = running.wait_for_new(place.known, place.windows, title, seconds)?
             let _ = running.first_look(window.id, .None)?
             if !place.windows.is_empty() { running.learn(window.id, place.windows[0], place.way)? }
             place.windows.push(window.id.clone())
@@ -105,7 +107,7 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
         },
         "open" => {
             let (window, _) = running.open(options, .None)?
-            running.settle_started(window.id)?
+            running.settle_started(window)?
             say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
             place.windows.push(window.id.clone())
             return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })?
@@ -127,8 +129,14 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
     let is_listed = verb == "controls" && options.is_empty()
     save_place(file, Place { known: if only_looks { place.known.clone() } else { open.clone() }, windows: place.windows.clone(), way: place.way.clone(), listed: if is_listed { window.clone() } else if verb == "shot" { place.listed.clone() } else { "" } })?
     work(running, window, verb, options) catch {
-        // A dialog that was answered may stay for a moment, and then the step is for the window behind it.
+        // A program may open two dialogs for one step, and an agent may forget `new`: then the step is for the later one.
         cause => {
+            if in_front(running, window, place.windows)? is .Some(later) {
+                place.windows.push(later.clone())
+                save_place(file, Place { known: open, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
+                return work(running, later, verb, options)?
+            }
+            // A dialog that was answered may stay for a moment, and then the step is for the window behind it.
             if !closes_soon(running, open)? { fail cause }
             let left = [other.id.clone() for other in running.windows()?]
             place.windows.retain { other => left.contains(other) }
@@ -165,6 +173,12 @@ priv fn closes_soon(running: screen.Screen, open: Vec<str>) -> bool needs { scre
         std.time.sleep(std.time.millis(20))
     }
     false
+}
+
+/// The dialog that came after `window` and into which no step went yet.
+priv fn in_front(running: screen.Screen, window: str, used: Vec<str>) -> Option<str> needs { screen.Machine } fails { screen.Error } {
+    let later = running.dialogs_after(window)?.filter { id => !used.contains(id) }
+    if later.is_empty() { .None } else { .Some(later[later.len() - 1].clone()) }
 }
 
 /// Does a step in the window that it is for.

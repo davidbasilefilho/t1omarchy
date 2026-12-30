@@ -40,14 +40,16 @@ for n = 1, count do
   hl.workspace_rule({ workspace = tostring(n), monitor = "agent-" .. n, default = true, persistent = true })
 end
 
-local holders = {} -- the name of a workspace -> "<process>:<when it started>" of its agent
+local holders = {} -- the name of a workspace -> "<process>:<when it started>[:<conversation>]" of its agent
+local taken = {} -- the name of a workspace -> when its agent got it
+local acted = {} -- the name of a workspace -> when its agent last did something there
 
 local function answer(text) error("=" .. text, 0) end
 local function refuse(text) error("!" .. text, 0) end
 
 -- A process number comes back for another program, so the time it started counts too.
 local function alive(agent)
-  local process, started = agent:match("^(%d+):(%d+)$")
+  local process, started = agent:match("^(%d+):(%d+)")
   local file = process and io.open("/proc/" .. process .. "/stat")
   if not file then return false end
   local fields = {}
@@ -158,7 +160,7 @@ local function claim(agent, wanted)
   if wanted then
     check_name(wanted)
     if holder(wanted) and holder(wanted) ~= agent then refuse("Another agent has workspace " .. wanted .. ".") end
-    holders[wanted] = agent
+    holders[wanted], taken[wanted] = agent, os.time()
     return wanted
   end
   describe_guests()
@@ -166,7 +168,16 @@ local function claim(agent, wanted)
     local workspace = tostring(n)
     -- The windows of an agent that ended stay until somebody asks for their workspace by number.
     if not holder(workspace) and is_empty(workspace) then
-      holders[workspace] = agent
+      holders[workspace], taken[workspace] = agent, os.time()
+      return workspace
+    end
+  end
+  -- The program of a conversation goes on when that is over, so an empty workspace that nobody used for a while is free.
+  for n = 1, count do
+    local workspace = tostring(n)
+    local since = math.max(acted[workspace] or 0, taken[workspace] or 0)
+    if holders[workspace]:match("^%d+:%d+:") and is_empty(workspace) and os.time() - since > 300 then
+      holders[workspace], taken[workspace] = agent, os.time()
       return workspace
     end
   end
@@ -176,7 +187,6 @@ end
 local shown -- the workspace that the person sees
 local touched = -math.huge -- when the person last pressed something in it
 local asked = {} -- the name of a workspace -> true while its agent waits for the person
-local acted = {} -- the name of a workspace -> when its agent last did something there
 local last = {} -- an agent -> the workspace where it last did something
 local last_of_all
 local windows = {} -- the name of a workspace -> the window there that its agent used last
@@ -372,8 +382,15 @@ local PUT_AWAY = [[ for _, monitor in ipairs(hl.get_monitors()) do
   if up and up.name == "special:t1omarchy" then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
 end ]]
 
+-- Where the person goes on when the last window closes in front of them: the next workspace with something to see, as
+-- with the tabs of a browser, or else the one before.
+local function beside(number)
+  for n = number + 1, count do if not is_empty(tostring(n)) then return tostring(n) end end
+  for n = number - 1, 1, -1 do if not is_empty(tostring(n)) then return tostring(n) end end
+end
+
 -- A workspace without windows is nothing to see, so the person goes back to their own ones: to the number that they
--- went to, or to where they came from when the last window closed in front of them.
+-- went to, or to where they came from when nothing is left to see.
 local function leave(stays)
   if stays then
     desktop("if t1omarchy then t1omarchy.moves = true end" .. PUT_AWAY .. "if t1omarchy then t1omarchy.moves = nil end")
@@ -395,8 +412,13 @@ local function look()
   ]]):match("^(.-)\t(%d+)\t(%a+)$")
   if name then describe_guests() end
   if name and is_empty(number) then
-    leave(number ~= shown)
-    name = nil
+    local other = number == shown and beside(tonumber(number))
+    if other then
+      number, follows = other, "false"
+    else
+      leave(number ~= shown)
+      name = nil
+    end
   end
   inside, monitor = name ~= nil, name or ""
   up = inside
@@ -571,7 +593,7 @@ local links = {} -- what the apps of an agent asked to open in a browser, since 
 -- opens for an app does not know its agent, and then it is the one that did something last.
 function screen.link(hex)
   local text = hex:gsub("%x%x", function(byte) return string.char(tonumber(byte, 16)) end)
-  local agent, address = text:match("^([%d:]*)\t(.*)$")
+  local agent, address = text:match("^([%w:]*)\t(.*)$")
   if not agent then return end
   if not alive(agent) then
     local last
@@ -1158,7 +1180,7 @@ hl.on("window.open", function(window)
     if not file then return end
     local environment = "\0" .. file:read("a")
     file:close()
-    local agent = environment:match("%zT1OMARCHY_AGENT=([%d:]+)%z")
+    local agent = environment:match("%zT1OMARCHY_AGENT=([%w:]+)%z")
     local started_on = environment:match("%zT1OMARCHY_WORKSPACE=(%d+)%z")
     if not agent then return end
     target = holder(started_on) == agent and started_on or first_of(agent)

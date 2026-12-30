@@ -61,3 +61,8 @@ priv fn brief_name(name: str, most: u64) -> str {
     }
     if short.is_empty() { first } else { short }
 }
+
+/// Whether programs take numbers with a comma, as the person has it. An agent writes a point, and 4.2 becomes 42.
+pub fn has_decimal_comma() -> bool needs { std.sys.Process } fails { Error } {
+    run(["locale", "decimal_point"], [])?.stdout.trim() == ","
+}

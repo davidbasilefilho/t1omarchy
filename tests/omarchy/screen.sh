@@ -406,9 +406,12 @@ screen key "$last" x y z Return
 sleep 0.5
 screen use "$last" read | tee /dev/stderr | grep xyz
 hyprctl dispatch "hl.dsp.focus({ workspace = '$home' })"
-# The last window of a workspace closes in front of the person.
+# The last window of a workspace closes in front of the person, and they go on to another one, or home when it was the last of all.
 screen show $((n + 1))
 screen close "$last"
+sleep 0.5
+[[ $(bar .inside) == true && $(bar .shown) != $((n + 1)) && $(dark) == special:t1omarchy ]]
+screen hide
 [[ $(bar .inside) == false && $(under) == "$home" && $(dark) == special:t1omarchy-rest ]]
 screen show "$n"
 [[ $(bar .shown) == "$n" ]]

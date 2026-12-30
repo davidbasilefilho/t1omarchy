@@ -272,21 +272,30 @@ pub fn Screen.settle(screen: Screen, window: str) needs { Desktop } fails { Erro
 /// Waits for a window that is not one of `known`, as the dialog that a shortcut asks for, and gives the last one that
 /// came. LibreOffice took more than two seconds for its first one that saves. A dialog that was there already is only
 /// the answer when nothing came, and then it is one in front of the last of `used`, the windows that the agent worked in.
-pub fn Screen.wait_for_new(screen: Screen, known: Vec<str>, used: Vec<str>, seconds: u64) -> Window needs { Machine } fails { Error } {
+pub fn Screen.wait_for_new(screen: Screen, known: Vec<str>, used: Vec<str>, title: str, seconds: u64) -> Window needs { Machine } fails { Error } {
     let timer = std.time.Timer.start()
     while timer.elapsed_ms() < seconds * 1000 {
         let now = screen.windows()?
-        let new = now.filter { window => !known.contains(window.id) }
+        let new = now.filter { window => if title.is_empty() { !known.contains(window.id) } else { !used.contains(window.id) && window.title.lower().contains(title.lower()) } }
         if !new.is_empty() { return new[new.len() - 1].clone() }
-        if timer.elapsed_ms() > 3000 && !used.is_empty() {
-            let later = [line.split("\t")[0].clone() for line in ask(screen, "siblings", [.Some(used[used.len() - 1].clone())])?.lines() if line.contains("\tlater\t")]
-            for window in now {
-                if later.contains(window.id) && !used.contains(window.id) && ask(screen, "floats", [.Some(window.id.clone())])? == "true" { return window.clone() }
-            }
+        if title.is_empty() && timer.elapsed_ms() > 3000 && !used.is_empty() {
+            let later = screen.dialogs_after(used[used.len() - 1])?.filter { id => !used.contains(id) }
+            if (now.find { window => later.contains(window.id) }) is .Some(window) { return window.clone() }
         }
         std.time.sleep(std.time.millis(20))
     }
+    if !title.is_empty() { fail .Failed("No window with '$title' in its title came up in $seconds seconds.") }
     fail .Failed("No new window came up in $seconds seconds.")
+}
+
+/// The dialogs that a program opened after one of its windows, the last one at the end.
+pub fn Screen.dialogs_after(screen: Screen, window: str) -> Vec<str> needs { Desktop } fails { Error } {
+    let dialogs: Vec<str> = []
+    for line in ask(screen, "siblings", [.Some(window.clone())])?.lines() {
+        let id = line.split("\t")[0].clone()
+        if line.contains("\tlater\t") && ask(screen, "floats", [.Some(id.clone())])? == "true" { dialogs.push(id) }
+    }
+    dialogs
 }
 
 /// What a window says, as it stands there.
@@ -297,10 +306,16 @@ pub fn Screen.text(screen: Screen, window: str) -> str needs { Machine } fails {
 
 /// Waits for the window that a program shows in front of the one that it just opened, as LibreOffice to welcome, which
 /// came up to a sixth of a second after everything else was done. It costs less than a turn of the agent that ran into it.
-pub fn Screen.settle_started(screen: Screen, window: str) needs { Desktop } fails { Error } {
+/// The first time that a program runs is when it has most to say, and then it gets longer.
+pub fn Screen.settle_started(screen: Screen, window: Window) needs { Machine } fails { Error } {
+    let most: u64 = if known_dialogs(window.program)?.is_empty() { 1200 } else { 350 }
+    screen.settle_before_guests(window.id, most)?
+}
+
+priv fn Screen.settle_before_guests(screen: Screen, window: str, most: u64) needs { Desktop } fails { Error } {
     screen.settle_to_look(.Some(window.clone()))?
     let timer = std.time.Timer.start()
-    while timer.elapsed_ms() < 350 {
+    while timer.elapsed_ms() < most {
         let siblings = ask(screen, "siblings", [.Some(window.clone())]) catch { Error.Refused(_) => return, _ => ? }
         if !siblings.is_empty() { return screen.settle_to_look(.Some(window.clone()))? }
         std.time.sleep(std.time.millis(10))
@@ -791,7 +806,11 @@ priv fn Screen.ask_page(screen: Screen, target: Target, script: str, word: str) 
 
 /// Presses one control after the other, each with its own options, and gives what all of them changed.
 priv fn Screen.press_all(screen: Screen, window: str, options: Vec<str>) -> str needs { Machine } fails { Error } {
-    let steps = [screen.at_cursor(window, step)? for step in steps_of(options)]
+    let steps: Vec<Vec<str>> = []
+    for step in steps_of(options) {
+        if screen.without_state(window, step)? is .Some(left) { steps.push(screen.at_cursor(window, left)?) }
+    }
+    if steps.is_empty() { return "It was so already, so nothing was pressed.\n" }
     if steps.len() > 1 && (screen.press_menu(window, steps)?) is .Some(said) { return said.clone() }
     let last = steps.pop() ?? []
     let done: u64 = 0
@@ -804,6 +823,26 @@ priv fn Screen.press_all(screen: Screen, window: str, options: Vec<str>) -> str 
         done += 1
     }
     screen.work(window, .Press, last) catch { cause => fail screen.leave_menus(window, menus, cause.after(done))? }
+}
+
+/// The step to press a box that `--on` or `--off` says the state of, and `.None` when it has that state. A press alone turns
+/// it around, and who does not see it cannot know to what.
+priv fn Screen.without_state(screen: Screen, window: str, step: Vec<str>) -> Option<Vec<str>> needs { Machine } fails { Error } {
+    let wants_on = step.contains("--on")
+    if !wants_on && !step.contains("--off") { return .Some(step.clone()) }
+    let left = step.filter { word => word != "--on" && word != "--off" }
+    let .Some(name) = control_of(left) else { fail .Refused("--on and --off need the name of a box.") }
+    let target = screen.target(window, false)?
+    let is_number = (try { std.num.parse_u64(name)? }.ok()).is_some()
+    let lines = finished(screen.look(target, .Controls, if is_number { [] } else { ["--find", name.clone()] })?, target)?.lines()
+    let found = [control for line in lines if read_control(line) is .Some(control) && (!is_number || control.number == name)]
+    let .Some(box) = meant(found, [name.clone()]) else { fail .Refused("No box, or more than one, is named '$name'.") }
+    let is_on = ["checked", "pressed"].any { state => box.states.split(" ").contains(state) }
+    if is_on == wants_on { return .None }
+    let press: Vec<str> = [box.number.clone()]
+    press.append_cloned(left.filter { word => word != name })
+    if !press.contains("--listed") { press.push("--listed") }
+    .Some(press)
 }
 
 /// Closes the menus that a way with a wrong name opened, because an open one takes the next keys.
@@ -820,12 +859,16 @@ priv fn control_of(step: Vec<str>) -> Option<str> {
 }
 
 /// A step that names no control is for the one where the cursor is, as the name in a dialog that saves a file, which
-/// many programs leave without a label.
+/// many programs leave without a label. When the cursor is nowhere in a dialog, which has no menus, its only field
+/// without a name is meant.
 priv fn Screen.at_cursor(screen: Screen, window: str, step: Vec<str>) -> Vec<str> needs { Machine } fails { Error } {
     if control_of(step).is_some() || !step.contains("--text") { return step.clone() }
     let target = screen.target(window, false)?
     let rows = [control for line in finished(screen.look(target, .Controls, [])?, target)?.lines() if read_control(line) is .Some(control)]
-    let .Some(field) = rows.find { row => row.states.split(" ").contains("focused") && row.states.contains("editable") } else {
+    let fields = rows.filter { row => row.states.contains("editable") }
+    let nameless = fields.filter { row => row.name.is_empty() && row.role == "text" }
+    let is_sure = nameless.len() == 1 && !(rows.any { row => row.role == "menu" })
+    let .Some(field) = fields.find { row => row.states.split(" ").contains("focused") || (is_sure && row.number == nameless[0].number) } else {
         fail .Refused("No field of this window has the cursor, so say which one the text is for.")
     }
     let named: Vec<str> = [field.number.clone()]
@@ -985,7 +1028,11 @@ priv fn meant(found: Vec<Control>, options: Vec<str>) -> Option<Control> {
     let whole = able.filter { control => control.name == options[0] }
     // The field and the list of a combo box have the same name, and the field comes first.
     if able.len() == 2 && options.contains("--text") && able[0].name == able[1].name && able[0].role == "text" && able[1].role == "combo box" { return .Some(able[0].clone()) }
-    if whole.len() == 1 { .Some(whole[0].clone()) } else { .None }
+    if whole.len() == 1 { return .Some(whole[0].clone()) }
+    // The title is not the subtitle.
+    let wanted = options[0].lower()
+    let with_word = able.filter { control => control.name.lower().split(" ").contains(wanted) }
+    if with_word.len() == 1 { .Some(with_word[0].clone()) } else { .None }
 }
 
 priv fn takes_text(control: Control) -> bool { control.states.contains("editable") || match control.role { "entry" | "text" | "spin button" | "combo box" => true, _ => false } }

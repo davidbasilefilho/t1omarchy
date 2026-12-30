@@ -125,6 +125,9 @@ priv fn shown(windows: Vec<screen.Window>) -> Vec<Shown> {
 priv struct Opened { window: str, workspace: u64, program: str }
 
 @derive(std.Json)
+priv struct Numbers { numbers: str }
+
+@derive(std.Json)
 priv struct Untitled { title: str }
 
 @derive(std.Json)
@@ -158,8 +161,9 @@ priv fn say<T: std.Json>(answer: T) needs { std.sys.Stdio } fails { std.sys.IoEr
 priv fn say_opened(running: screen.Screen, window: screen.Window, seen: str) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
     if seen.is_empty() { say(Untitled { title: window.title.clone() })? } else { std.sys.Stdio.write_out(seen)? }
+    if screen.has_decimal_comma()? { say(Numbers { numbers: "Programs here write 1234.5 as 1234,5" })? }
     // The window that welcomes, as of LibreOffice, comes a moment after the one it is in front of.
-    if !window.id.starts_with("p") { running.settle_started(window.id)? }
+    if !window.id.starts_with("p") { running.settle_started(window)? }
     say_news(running, window.id, "", .None, true)?
     say_known(window.program)?
 }
