@@ -177,7 +177,7 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
     if !only_looks { place.way = way_of(words) }
     let is_listed = verb == "controls" && options.is_empty()
     save_place(file, Place { known: if only_looks { place.known.clone() } else { open.clone() }, windows: place.windows.clone(), way: place.way.clone(), listed: if is_listed { window.clone() } else if verb == "shot" { place.listed.clone() } else { "" } })?
-    work(running, window, verb, options) catch {
+    work(running, window, verb, options, way_before) catch {
         // A program may open two dialogs for one step, and an agent may forget `new`: then the step is for the later one.
         // One that came by itself, as to welcome, would take keys that are not meant for it.
         cause => {
@@ -185,14 +185,14 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
             if is_there && !way_before.is_empty() && in_front(running, window, place.windows)? is .Some(later) && !place.known.contains(later) {
                 place.windows.push(later.clone())
                 save_place(file, Place { known: open, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
-                return work(running, later, verb, options)?
+                return work(running, later, verb, options, way_before)?
             }
             // A dialog that was answered may stay for a moment, and then the step is for the window behind it.
             if !closes_soon(running, open)? { fail cause }
             let left = [other.id.clone() for other in running.windows()?]
             place.windows.retain { other => left.contains(other) }
             save_place(file, Place { known: left, windows: place.windows.clone(), way: place.way.clone(), listed: "" })?
-            work(running, window_of(place)?, verb, options)?
+            work(running, window_of(place)?, verb, options, way_before)?
         },
     }
 }
@@ -232,8 +232,8 @@ priv fn in_front(running: screen.Screen, window: str, used: Vec<str>) -> Option<
     if later.is_empty() { .None } else { .Some(later[later.len() - 1].clone()) }
 }
 
-/// Does a step in the window that it is for.
-priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+/// Does a step in the window that it is for. `way` is the step before it.
+priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>, way: str) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     match verb {
         "type" => {
             if running.type_text(window, std.text.join(options, " "))? == .Lacking {
@@ -262,7 +262,7 @@ priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) 
         },
         "controls" => {
             std.sys.Stdio.write_out(running.use_window(window, .Controls, options)?)?
-            running.learn_more(window)?
+            running.learn_more(window, way)?
         },
         _ => fail .Refused("'$verb' is not a step."),
     }

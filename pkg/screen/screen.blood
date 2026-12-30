@@ -1063,16 +1063,17 @@ priv fn control_of(step: Vec<str>) -> Option<str> {
 }
 
 /// A step that names no control is for the one where the cursor is, as the name in a dialog that saves a file, which
-/// many programs leave without a label. When the cursor is nowhere in a dialog, which has no menus, its only field
-/// without a name is meant.
+/// many programs leave without a label. When the cursor is nowhere in a dialog, which has no menus, its only field is
+/// meant, or its only one without a name.
 priv fn Screen.at_cursor(screen: Screen, window: str, step: Vec<str>) -> Vec<str> needs { Machine } fails { Error } {
     if control_of(step).is_some() || !step.contains("--text") { return step.clone() }
     let target = screen.target(window, false)?
     let rows = [control for line in finished(screen.look(target, .Controls, [])?, target)?.lines() if read_control(line) is .Some(control)]
     let fields = rows.filter { row => row.states.contains("editable") }
     let nameless = fields.filter { row => row.name.is_empty() && row.role == "text" }
-    let is_sure = nameless.len() == 1 && !(rows.any { row => row.role == "menu" })
-    let .Some(field) = fields.find { row => row.states.split(" ").contains("focused") || (is_sure && row.number == nameless[0].number) } else {
+    let meant = if fields.len() == 1 { fields.clone() } else { nameless }
+    let is_sure = meant.len() == 1 && !(rows.any { row => row.role == "menu" })
+    let .Some(field) = fields.find { row => row.states.split(" ").contains("focused") || (is_sure && row.number == meant[0].number) } else {
         fail .Refused("No field of this window has the cursor, so say which one the text is for.")
     }
     let named: Vec<str> = [field.number.clone()]
@@ -1718,8 +1719,9 @@ pub fn Screen.learn(screen: Screen, window: str, from: str, way: str) needs { Ma
 /// A title that has the name of a file is another one the next time.
 priv fn is_plain_title(title: str) -> bool { !title.is_empty() && !(["/", ".", "@", "\t"].any { sign => title.contains(sign) }) }
 
-/// Adds to a dialog that is known what an agent sees in it now, as the next page of one that asks step by step.
-pub fn Screen.learn_more(screen: Screen, window: str) needs { Machine } fails { Error } {
+/// Adds to a dialog that is known what an agent sees in it now, as the next page of one that asks step by step. `way` is
+/// the step before.
+pub fn Screen.learn_more(screen: Screen, window: str, way: str) needs { Machine } fails { Error } {
     let windows = screen.windows()?
     let .Some(dialog) = windows.find({ other => other.id == window }) else { return }
     if !is_plain_title(dialog.title) { return }
@@ -1727,13 +1729,15 @@ pub fn Screen.learn_more(screen: Screen, window: str) needs { Machine } fails { 
         let .Some(main) = windows.find({ other => other.id == from }) else { continue }
         if main.program.is_empty() || main.program.contains("/") { continue }
         let file = std.path.join(std.path.join(programs(), main.program), dialog.title)
-        // A page of its own title comes after the one before, by a button that the known page has.
+        // A page of its own title comes after the one before, which is the last that was met.
+        let before = [other.title.clone() for other in known_dialogs(main.program)? if other.title != dialog.title]
+        let opens = if before.is_empty() || way.is_empty() { "a button of the page before" } else { "$way in \"${before[0]}\"" }
         let text = try { std.sys.Fs.read_text(file)? }.ok() ?? ""
-        let known = try { std.json.decode<Dialog>(text)? }.ok() ?? Dialog { title: dialog.title.clone(), opens: "a button of the page before", fields: "", choices: "", tabs: "", buttons: "" }
+        let known = try { std.json.decode<Dialog>(text)? }.ok() ?? Dialog { title: dialog.title.clone(), opens, fields: "", choices: "", tabs: "", buttons: "" }
         let lines = screen.look_once(screen.target(window, false)?, .Controls, [])?.stdout.lines()
         let whole = joined(known, described(dialog.title, known.opens, [control for line in lines if read_control(line) is .Some(control)]))
         // Without this the next agent only looks once more.
-        if whole != known { let _ = try { std.sys.write_text(file, std.json.encode(whole))? }.ok() }
+        let _ = try { std.sys.write_text(file, std.json.encode(whole))? }.ok()
         return
     }
 }
