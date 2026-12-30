@@ -42,6 +42,18 @@ pub enum ScreenAction {
         @cli.Command(positional: true, trailing_var_arg: true, help: "controls, read, press or screenshot, with its options, as in: press Search --text 'night light'. press takes several controls in a row, each with its own options. For what has no name: click <x> <y> [--button right] [--double], drag <x1> <y1> <x2> <y2> and scroll <notches> [x y], with the places as in the screenshot")
         command: Vec<str>,
     },
+    @cli.Command(help: "Run a bash program for a whole task, which comes on the standard input, and print one short answer. Its functions work in the window: press, type, key, click, drag, scroll, controls, close, text for what it says, shot <file> for a picture. new waits for the window that the step before opens and goes on in it until it closes. open and browse start one. It stops at the first line that fails")
+    Do {
+        @cli.Command(positional: true, help: "The window where it starts. Without it, the first step opens one")
+        window: Option<str>,
+        @cli.Command(help: "Do the program in place of the step that failed, and then the steps after it, which wait under this name", value_name: "NAME")
+        go_on: Option<str>,
+    },
+    @cli.Command(hidden: true, help: "One step of a program of `do`")
+    Step {
+        @cli.Command(positional: true, trailing_var_arg: true, help: "The function and its words")
+        words: Vec<str>,
+    },
     @cli.Command(help: "Record what your windows play, and print the path of the recording. Start it before what you want to hear, because it takes its whole time")
     Listen {
         @cli.Command(positional: true, help: "How many seconds, up to 300. 10 without it")
@@ -113,6 +125,9 @@ priv fn shown(windows: Vec<screen.Window>) -> Vec<Shown> {
 priv struct Opened { window: str, workspace: u64, program: str }
 
 @derive(std.Json)
+priv struct Numbers { numbers: str }
+
+@derive(std.Json)
 priv struct Untitled { title: str }
 
 @derive(std.Json)
@@ -146,12 +161,28 @@ priv fn say<T: std.Json>(answer: T) needs { std.sys.Stdio } fails { std.sys.IoEr
 priv fn say_opened(running: screen.Screen, window: screen.Window, seen: str) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
     if seen.is_empty() { say(Untitled { title: window.title.clone() })? } else { std.sys.Stdio.write_out(seen)? }
-    say_news(running, window.id, "", true)?
+    if screen.has_decimal_comma()? { say(Numbers { numbers: "Programs here write 1234.5 as 1234,5" })? }
+    // The window that welcomes, as of LibreOffice, comes a moment after the one it is in front of.
+    if !window.id.starts_with("p") { running.settle_started(window)? }
+    say_news(running, window.id, "", .None, true)?
+    say_known(window.program)?
 }
+
+@derive(std.Json)
+priv struct Known { known: Vec<screen.Dialog>, note: str }
+
+/// Says which dialogs of a program agents met before, so that the whole task can be written with them at once.
+priv fn say_known(program: str) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    let known = screen.known_dialogs(program)?
+    if !known.is_empty() { say(Known { known, note: "Dialogs that this program showed before, with the names in them, for `do`. They are not open." })? }
+}
+
+/// A step that may open a dialog, and the window that it was for.
+priv struct Step { window: str, way: str }
 
 /// Says which windows came or went since the agent last heard, except the one that the answer names already, and what
 /// is in the new ones. So nobody misses a dialog, or waits and looks for one.
-priv fn say_news(running: screen.Screen, except: str, said: str, with_controls: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+priv fn say_news(running: screen.Screen, except: str, said: str, step: Option<Step>, with_controls: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     let news = running.news()?
     if !news.links.is_empty() { say(Linking { links: news.links.clone(), note: LINKS })? }
     let closed = shown(news.closed.filter { window => window.id != except })
@@ -161,10 +192,17 @@ priv fn say_news(running: screen.Screen, except: str, said: str, with_controls: 
     say(Opening { opened: shown(opened) })?
     if !with_controls { return }
     for window in opened {
+        if step is .Some(from) { running.learn(window.id, from.window, from.way)? }
         // Omarchy's command lists a dialog itself when the press gave it the focus.
         if !window.title.is_empty() && said.contains("(another window)") && said.contains(window.title) { continue }
         std.sys.Stdio.write_out(running.look_into(window.id)?)?
     }
+}
+
+priv fn after(first: str, others: Vec<str>) -> Vec<str> {
+    let words = [first.clone()]
+    words.append_cloned(others)
+    words
 }
 
 /// On a machine that only agents use, its browser is theirs.
@@ -172,11 +210,13 @@ priv fn may_use_browser() -> bool needs { std.sys.Env, std.sys.Fs } {
     saved_mode() == .Some(.Headless) || (try { added()? }.ok() ?? []).contains("own-browser")
 }
 
+priv const NO_BROWSER: str = "The person has not chosen that agents may use their browser. They can with `t1omarchy setup interactive --add own-browser`. Until then, use another way to read the web."
+
 /// Does what an agent asks, and prints the answer when there is one.
 priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     if action is .Quiet { return screen.keep_quiet()? }
     let running = match action {
-        .Open { .. } | .Browser { .. } | .Claim { .. } => screen.start()?,
+        .Open { .. } | .Browser { .. } | .Claim { .. } | .Do { .. } => screen.start()?,
         _ => match screen.find()? {
             .Some(found) => move found,
             .None if action is .Show { .. } || action is .Toggle => return screen.say_nobody()?,
@@ -189,7 +229,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             say_opened(running, window, seen)?
         },
         .Browser { workspace, window, address } => {
-            if !may_use_browser() { fail .Refused("The person has not chosen that agents may use their browser. They can with `t1omarchy setup interactive --add own-browser`. Until then, use another way to read the web.") }
+            if !may_use_browser() { fail .Refused(NO_BROWSER) }
             let .Some(name) = window else {
                 let opened = running.open_browser(address, workspace)?
                 return say_opened(running, opened, running.first_look(opened.id, .None)?)?
@@ -202,12 +242,14 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             running.settle_to_look(.None)?
             let links = running.news()?.links
             if !links.is_empty() { say(Linking { links, note: LINKS })? }
+            let others = running.others()?
+            if others > 0 { say(Note { note: "Other agents use this screen now: $others. What is heavy slows them." })? }
             say(Overview { workspaces: [number(workspace) for workspace in running.workspaces()?], windows: shown(running.windows()?) })?
         },
         .Type { window, text } => {
             let arrival = running.type_text(id_of(window), text)?
             running.settle(id_of(window))?
-            say_news(running, "", "", true)?
+            say_news(running, "", "", .None, true)?
             match arrival {
                 .Whole => say(Note { note: "The text is in the window." })?,
                 .Untold => say(Note { note: "Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it." })?,
@@ -217,7 +259,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
         .Key { window, shortcuts } => {
             running.press_all_keys(id_of(window), [screen.named_shortcut(shortcut)? for shortcut in shortcuts])?
             running.settle(id_of(window))?
-            say_news(running, "", "", true)?
+            say_news(running, "", "", .Some(Step { window: id_of(window), way: way_of(after("key", shortcuts)) }), true)?
         },
         .Use { window, command } => {
             let options = command.clone()
@@ -229,8 +271,10 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             std.sys.Stdio.write_out(said)?
             let is_quiet = options.contains("--no-changes")
             if is_quiet { running.settle(id_of(window))? }
-            say_news(running, "", said, !is_quiet)?
+            say_news(running, "", said, .Some(Step { window: id_of(window), way: way_of(after("press", options)) }), !is_quiet)?
         },
+        .Step { words } => take_step(running, words)?,
+        .Do { .. } => {},
         .Listen { seconds } => {
             let time = seconds ?? 10
             match running.listen(time)? {
@@ -248,7 +292,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             } else {
                 "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it."
             } })?
-            say_news(running, id_of(window), "", true)?
+            say_news(running, id_of(window), "", .None, true)?
         },
         .Ask { message, wait } => say(Note { note: ask(running, message, wait)? })?,
         .Show { workspace } => running.show(workspace)?,
@@ -286,12 +330,16 @@ priv fn ask(running: screen.Screen, message: str, wait: Option<u64>) -> str need
 
 /// The exit code is 1 when the screen or the machine says no.
 priv fn use_screen(action: ScreenAction) -> u8 needs { screen.Machine, std.sys.Stdio } fails { std.sys.IoError } {
-    act(action) catch {
+    let code: u8 = 0
+    try {
+        act(action)?
+        if action is .Do { window, go_on } { code = do_steps(window, go_on)? }
+    } catch {
         screen.Error.Refused(why) | screen.Error.Failed(why) => {
             std.sys.Stdio.eprintln(why)
             return 1
         },
         _ => ?,
     }
-    0
+    code
 }

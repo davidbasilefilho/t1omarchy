@@ -40,14 +40,16 @@ for n = 1, count do
   hl.workspace_rule({ workspace = tostring(n), monitor = "agent-" .. n, default = true, persistent = true })
 end
 
-local holders = {} -- the name of a workspace -> "<process>:<when it started>" of its agent
+local holders = {} -- the name of a workspace -> "<process>:<when it started>[:<conversation>]" of its agent
+local taken = {} -- the name of a workspace -> when its agent got it
+local acted = {} -- the name of a workspace -> when its agent last did something there
 
 local function answer(text) error("=" .. text, 0) end
 local function refuse(text) error("!" .. text, 0) end
 
 -- A process number comes back for another program, so the time it started counts too.
 local function alive(agent)
-  local process, started = agent:match("^(%d+):(%d+)$")
+  local process, started = agent:match("^(%d+):(%d+)")
   local file = process and io.open("/proc/" .. process .. "/stat")
   if not file then return false end
   local fields = {}
@@ -91,9 +93,16 @@ local function dress()
       for key, part in pairs(value) do parts[#parts + 1] = "[" .. code(key) .. "] = " .. code(part) end
       return "{" .. table.concat(parts, ", ") .. "}"
     end
+    -- A layout that comes from a plugin is not there in this screen.
+    local layout = hl.get_config("general.layout")
+    local ways = { scrolling = {}, dwindle = {} }
+    for _, name in ipairs({ "column_width", "fullscreen_on_one_column", "focus_fit_method", "direction" }) do ways.scrolling[name] = hl.get_config("scrolling." .. name) end
+    for _, name in ipairs({ "preserve_split", "force_split", "default_split_ratio" }) do ways.dwindle[name] = hl.get_config("dwindle." .. name) end
     error("=return " .. code({
+      scrolling = ways.scrolling, dwindle = ways.dwindle,
       misc = { background_color = "rgb(]] .. background .. [[)" },
       general = {
+        layout = (layout == "scrolling" or layout == "master" or layout == "monocle") and layout or "dwindle",
         gaps_in = hl.get_config("general.gaps_in"),
         border_size = hl.get_config("general.border_size"),
         col = { active_border = hl.get_config("general.col.active_border"), inactive_border = hl.get_config("general.col.inactive_border") },
@@ -158,7 +167,7 @@ local function claim(agent, wanted)
   if wanted then
     check_name(wanted)
     if holder(wanted) and holder(wanted) ~= agent then refuse("Another agent has workspace " .. wanted .. ".") end
-    holders[wanted] = agent
+    holders[wanted], taken[wanted] = agent, os.time()
     return wanted
   end
   describe_guests()
@@ -166,17 +175,25 @@ local function claim(agent, wanted)
     local workspace = tostring(n)
     -- The windows of an agent that ended stay until somebody asks for their workspace by number.
     if not holder(workspace) and is_empty(workspace) then
-      holders[workspace] = agent
+      holders[workspace], taken[workspace] = agent, os.time()
       return workspace
     end
   end
-  refuse("No workspace is free.")
+  -- The program of a conversation goes on when that is over, so an empty workspace that nobody used for a while is free.
+  for n = 1, count do
+    local workspace = tostring(n)
+    local since = math.max(acted[workspace] or 0, taken[workspace] or 0)
+    if holders[workspace]:match("^%d+:%d+:") and is_empty(workspace) and os.time() - since > 300 then
+      holders[workspace], taken[workspace] = agent, os.time()
+      return workspace
+    end
+  end
+  refuse("All " .. count .. " workspaces have an agent. One is free when an agent ends, so try again later or do what needs no window first.")
 end
 
 local shown -- the workspace that the person sees
 local touched = -math.huge -- when the person last pressed something in it
 local asked = {} -- the name of a workspace -> true while its agent waits for the person
-local acted = {} -- the name of a workspace -> when its agent last did something there
 local last = {} -- an agent -> the workspace where it last did something
 local last_of_all
 local windows = {} -- the name of a workspace -> the window there that its agent used last
@@ -302,6 +319,14 @@ local FOLLOW = [[
     monitor = hl.get_active_monitor()
     t1omarchy.home = monitor.active_workspace.id
   end
+  -- A window of the person that is still there from before goes back to them. Those of agents have a tag.
+  if not is_up(monitor) then
+    for _, window in ipairs(hl.get_workspace_windows("special:t1omarchy") or {}) do
+      if window.pid ~= process and not table.concat(window.tags or {}, " "):find("t1omarchy-", 1, true) then
+        hl.dispatch(hl.dsp.window.move({ workspace = tostring(t1omarchy.home), follow = false, window = "stableid:" .. window.stable_id }))
+      end
+    end
+  end
   -- Omarchy puts a special workspace away when the one under it changes.
   if t1omarchy.hides == nil then t1omarchy.hides = hl.get_config("binds.hide_special_on_workspace_change") end
   hl.config({ binds = { hide_special_on_workspace_change = false } })
@@ -323,12 +348,36 @@ local FOLLOW = [[
       end),
       hl.on("workspace.special_active", function(_, on)
         if not on or on.name ~= name or is_up(on) then return end
+        if t1omarchy.closes and not t1omarchy.leaves and not t1omarchy.moves then
+          t1omarchy.closes = nil
+          hl.timer(function()
+            if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
+          end, { type = "oneshot", timeout = 1 })
+          return
+        end
         stop()
         hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
         t1omarchy.hides = nil
         -- One step that also changed the workspace led to a window of the person, and they stay with it.
         if not t1omarchy.moves then focus(t1omarchy.home) end
         tell("screen.look()")
+      end),
+      -- What covered the screen for a moment, as what takes a picture of it, gives the focus back when it closes. Hyprland
+      -- may give it to a window beneath and put the screen away for that, and the person did not ask to leave.
+      hl.on("layer.closed", function()
+        t1omarchy.closes = true
+        hl.timer(function() t1omarchy.closes = nil end, { type = "oneshot", timeout = 50 })
+      end),
+      -- What the person opens here is theirs. Agents cannot reach it, and it would take half of their screen. So it goes
+      -- to where the person came from, and they with it.
+      hl.on("window.open", function(window)
+        if not window or window.pid == process or not window.workspace or window.workspace.name ~= "special:t1omarchy" then return end
+        local id = "stableid:" .. window.stable_id
+        hl.dispatch(hl.dsp.window.move({ workspace = tostring(t1omarchy.home), follow = false, window = id }))
+        t1omarchy.leaves = true
+        if is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
+        t1omarchy.leaves = nil
+        hl.timer(function() hl.dispatch(hl.dsp.focus({ window = id })) end, { type = "oneshot", timeout = 1 })
       end),
       -- A shortcut that moves the window in front would take the screen itself along.
       hl.on("window.move_to_workspace", function(window, workspace)
@@ -367,13 +416,22 @@ local function say()
   said = now
 end
 
-local PUT_AWAY = [[ for _, monitor in ipairs(hl.get_monitors()) do
+local PUT_AWAY = [[ if t1omarchy then t1omarchy.leaves = true end
+for _, monitor in ipairs(hl.get_monitors()) do
   local up = monitor.active_special_workspace
   if up and up.name == "special:t1omarchy" then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
-end ]]
+end
+if t1omarchy then t1omarchy.leaves = nil end ]]
+
+-- Where the person goes on when the last window closes in front of them: the next workspace with something to see, as
+-- with the tabs of a browser, or else the one before.
+local function beside(number)
+  for n = number + 1, count do if not is_empty(tostring(n)) then return tostring(n) end end
+  for n = number - 1, 1, -1 do if not is_empty(tostring(n)) then return tostring(n) end end
+end
 
 -- A workspace without windows is nothing to see, so the person goes back to their own ones: to the number that they
--- went to, or to where they came from when the last window closed in front of them.
+-- went to, or to where they came from when nothing is left to see.
 local function leave(stays)
   if stays then
     desktop("if t1omarchy then t1omarchy.moves = true end" .. PUT_AWAY .. "if t1omarchy then t1omarchy.moves = nil end")
@@ -395,8 +453,13 @@ local function look()
   ]]):match("^(.-)\t(%d+)\t(%a+)$")
   if name then describe_guests() end
   if name and is_empty(number) then
-    leave(number ~= shown)
-    name = nil
+    local other = number == shown and beside(tonumber(number))
+    if other then
+      number, follows = other, "false"
+    else
+      leave(number ~= shown)
+      name = nil
+    end
   end
   inside, monitor = name ~= nil, name or ""
   up = inside
@@ -533,7 +596,9 @@ end
 -- The workspace comes last, because a dialog may have no title, and nothing at the end would get lost.
 function screen.windows(agent)
   local lines = {}
-  for _, window in ipairs(hl.get_windows()) do
+  local all = hl.get_windows()
+  table.sort(all, function(a, b) return tonumber(a.stable_id, 16) < tonumber(b.stable_id, 16) end)
+  for _, window in ipairs(all) do
     if window.workspace and holder(window.workspace.name) == agent then
       lines[#lines + 1] = table.concat({ window.stable_id, window.class, (window.title:gsub("%c", " ")), window.workspace.name }, "\t")
     end
@@ -544,6 +609,24 @@ function screen.windows(agent)
   answer(table.concat(lines, "\n"))
 end
 
+-- The file of the `open` that started the program of a window.
+function screen.opened_by(agent, id)
+  local window = own(agent, id)
+  local file = not window.guest and io.open("/proc/" .. window.pid .. "/environ", "rb")
+  if not file then answer("") end
+  local environment = "\0" .. file:read("a")
+  file:close()
+  answer(environment:match("%zT1OMARCHY_OPEN=(%Z+)") or "")
+end
+
+function screen.others(agent)
+  local seen, count = {}, 0
+  for _, other in pairs(holders) do
+    if other ~= agent and not seen[other] and alive(other) then seen[other], count = true, count + 1 end
+  end
+  answer(tostring(count))
+end
+
 local links = {} -- what the apps of an agent asked to open in a browser, since it last heard
 
 -- An app that opens a link would start the browser of the person in front of them, so the agent hears the address and
@@ -551,7 +634,7 @@ local links = {} -- what the apps of an agent asked to open in a browser, since 
 -- opens for an app does not know its agent, and then it is the one that did something last.
 function screen.link(hex)
   local text = hex:gsub("%x%x", function(byte) return string.char(tonumber(byte, 16)) end)
-  local agent, address = text:match("^([%d:]*)\t(.*)$")
+  local agent, address = text:match("^([%w:]*)\t(.*)$")
   if not agent then return end
   if not alive(agent) then
     local last
@@ -960,6 +1043,19 @@ function screen.focus(agent, id)
   answer((window.guest or has_focus(id, window.pid)) and "ready" or "wait")
 end
 
+-- With the scrolling layout a window may be beside what its workspace shows. Hyprland does not draw it there, and a
+-- click would land on the output of another workspace. The focus brings the whole window back.
+local function is_in_view(window)
+  local monitor = window.monitor
+  return not monitor or (window.at.x >= monitor.x and window.at.x + window.size.x <= monitor.x + monitor.width
+    and window.at.y >= monitor.y and window.at.y + window.size.y <= monitor.y + monitor.height)
+end
+
+function screen.is_in_view(agent, id)
+  local window = own(agent, id)
+  answer(tostring(window.guest ~= nil or is_in_view(window)))
+end
+
 -- Gives a command, which `owner` names, the focus and the pointer until it is done, and says where the window is.
 -- Answers "wait" while another one has them. What types or points goes to the window in front, so it waits for a
 -- person who is there.
@@ -972,6 +1068,10 @@ function screen.take(agent, id, owner, follows_focus)
   act(window.workspace.name, id)
   if not is_free() then answer("wait") end
   take_turn(id, owner, follows_focus)
+  if not is_in_view(window) then
+    hl.dispatch(hl.dsp.focus({ window = "stableid:" .. id }))
+    window = hl.get_window("stableid:" .. id) or window
+  end
   answer(table.concat({ window.at.x, window.at.y, window.size.x, window.size.y }, "\t"))
 end
 
@@ -1138,7 +1238,7 @@ hl.on("window.open", function(window)
     if not file then return end
     local environment = "\0" .. file:read("a")
     file:close()
-    local agent = environment:match("%zT1OMARCHY_AGENT=([%d:]+)%z")
+    local agent = environment:match("%zT1OMARCHY_AGENT=([%w:]+)%z")
     local started_on = environment:match("%zT1OMARCHY_WORKSPACE=(%d+)%z")
     if not agent then return end
     target = holder(started_on) == agent and started_on or first_of(agent)
