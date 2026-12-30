@@ -202,7 +202,7 @@ priv fn work(running: screen.Screen, window: str, verb: str, options: Vec<str>) 
                 std.sys.Stdio.eprintln("The window does not show all of the text that was typed, as a sheet with narrow cells. A picture tells whether it is there.")
             }
         },
-        "key" => running.press_all_keys(window, [screen.named_shortcut(shortcut)? for shortcut in options])?,
+        "key" => running.press_all_keys(window, options.clone())?,
         "close" => if !running.close(window)? { fail .Failed("The window is still open. It may ask something, as about unsaved work.") },
         "press" | "click" | "drag" | "scroll" => {
             let words = options.clone()

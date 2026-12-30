@@ -534,8 +534,9 @@ for app in $(ask call org.a11y.atspi.Registry $root $at GetChildren | grep -o '"
 done
 exit 0"#
 
-/// Presses several shortcuts, as [[screen.shortcut]] gives them, one after the other.
-pub fn Screen.press_all_keys(screen: Screen, window: str, shortcuts: Vec<str>) needs { Machine } fails { Error } {
+/// Presses several shortcuts as an agent wrote them, one after the other. It presses none when one has a wrong name.
+pub fn Screen.press_all_keys(screen: Screen, window: str, combos: Vec<str>) needs { Machine } fails { Error } {
+    let shortcuts = [named_shortcut(combo)? for combo in combos]
     screen.refuse_behind_dialog(window)?
     let last = ""
     let keys = ""
@@ -553,7 +554,7 @@ pub fn Screen.press_all_keys(screen: Screen, window: str, shortcuts: Vec<str>) n
     }
     screen.press_keys(window, keys)?
     // A letter alone may be one of a password.
-    screen.show_act(window, "key", std.text.join([if shortcut.len() > 1 { shortcut.clone() } else { "…" } for shortcut in shortcuts], "  "), .None)
+    screen.show_act(window, "key", std.text.join([if combo.len() > 1 { combo.clone() } else { "…" } for combo in combos], "  "), .None)
 }
 
 /// Shows a person who watches what an agent just did, and does nothing when nobody does. An act that cannot be shown is

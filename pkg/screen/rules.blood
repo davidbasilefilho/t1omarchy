@@ -124,6 +124,13 @@ local guests = {}
 local GUESTS = [[
   hl.window_rule({ name = "t1omarchy-guest", match = { tag = "t1omarchy-guest" }, render_unfocused = true, focus_on_activate = false })
   hl.window_rule({ name = "t1omarchy-watched", match = { tag = "t1omarchy-watched" }, no_focus = true })
+  -- A layout that scrolls puts half a gap around every window, also at the edges. Inside the screen it does so again, so
+  -- the window of the screen has none, and what is in it begins where the person's own windows begin.
+  local function fit(is_screen)
+    local gap = is_screen and hl.get_config("general.layout") == "scrolling" and 0 or hl.get_config("general.gaps_in")
+    hl.workspace_rule({ workspace = "special:t1omarchy", gaps_in = gap })
+    hl.workspace_rule({ workspace = "special:t1omarchy-rest", gaps_in = gap })
+  end
   local function answer(text) error("=" .. text, 0) end
 ]]
 
@@ -240,9 +247,12 @@ local function place()
       end
     end
   ]] }
+  local alone = true
   for id, workspace in pairs(guests) do
+    alone = alone and workspace ~= shown
     code[#code + 1] = ("put_guest(%q, %q)"):format(id:sub(2), where(workspace == shown, "special:t1omarchy-apart"))
   end
+  code[#code + 1] = ("fit(%s)"):format(tostring(alone))
   -- What comes goes first, because the desktop puts a workspace away when its last window goes.
   local seen = shown and has_windows(shown)
   table.insert(code, up and seen and 4 or #code + 1, ("put_screen(%q)"):format(where(seen, "special:t1omarchy-rest")))

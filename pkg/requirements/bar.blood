@@ -195,7 +195,7 @@ BarWidget {
         anchors.centerIn: parent
         width: parent.width - Style.space(2)
         height: Math.min(parent.height, Style.space(20))
-        radius: Style.cornerRadius
+        radius: Math.max(Style.cornerRadius, Style.space(4))
         // An older Omarchy has no color for warnings.
         color: root.inside ? Commons.Color.urgent : root.waits ? Commons.Color.warning || Commons.Color.urgent : Commons.Color.accent
         visible: root.used || root.inside
@@ -321,10 +321,11 @@ PanelWindow {
   // The window where it works.
   Rectangle {
     visible: root.target !== undefined
-    x: visible ? root.target[0] * root.width : 0
-    y: visible ? root.target[1] * root.height : 0
-    width: visible ? root.target[2] * root.width : 0
-    height: visible ? root.target[3] * root.height : 0
+    // It lies on the border that Hyprland draws around the window.
+    x: visible ? root.target[0] * root.width - root.line : 0
+    y: visible ? root.target[1] * root.height - root.line : 0
+    width: visible ? root.target[2] * root.width + root.line * 2 : 0
+    height: visible ? root.target[3] * root.height + root.line * 2 : 0
     color: "transparent"
     radius: Style.cornerRadius
     border { width: root.line; color: root.accent }
@@ -390,7 +391,8 @@ PanelWindow {
       Round {
         stretch: 1 + (pointer.stretch - 1) / 4
         height: 32 * root.unit
-        color: Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)
+        // Dark inside, so that the dot shows on a white page too.
+        color: Qt.alpha(Qt.tint(Commons.Color.background, Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)), 0.85)
         border { width: 3 * root.unit; color: root.quiet }
       }
     }
@@ -462,7 +464,7 @@ PanelWindow {
     property real squash: 1
 
     function show(text, isKey) {
-      said = text
+      said = isKey ? text.replace(/(^|[+ ])([a-z])/g, (all, before, letter) => before + letter.toUpperCase()) : text
       for (const other of [leaves, comes, pressed]) other.stop()
       if (root.still) opacity = 1
       else if (opacity < 0.5) comes.start()
@@ -476,14 +478,14 @@ PanelWindow {
       else leaves.start()
     }
 
-    // It hangs below the pointer on its left, and goes to the other side where the monitor ends. It follows more slowly
+    // It hangs below the pointer on its right, and goes to the other side where the monitor ends. It follows more slowly
     // than the ring. Before the first place of the pointer it stands above the short notices of Omarchy.
     readonly property real away: 20 * root.unit
-    readonly property bool isRight: pointer.toX - away - width < root.gap
+    readonly property bool isLeft: pointer.toX > root.width * 0.85 || pointer.toX + away + width > root.width - root.gap
     readonly property bool isAbove: pointer.toY + away + height > root.height - root.gap
-    property real side: !pointer.known ? 0.5 : isRight ? 0 : 1
+    property real side: !pointer.known ? 0.5 : isLeft ? 1 : 0
     property real rise: pointer.known && !isAbove ? 0 : 1
-    property real alongX: !pointer.known ? root.width / 2 : pointer.toX + (isRight ? away : -away)
+    property real alongX: !pointer.known ? root.width / 2 : pointer.toX + (isLeft ? -away : away)
     property real alongY: !pointer.known ? root.height - Style.space(150) : pointer.toY + (isAbove ? -away : away)
     x: alongX - width * side
     y: alongY - height * rise + drop
