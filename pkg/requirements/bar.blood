@@ -259,21 +259,22 @@ PanelWindow {
 
   Timer { id: recent; interval: 2500; onTriggered: if (note.visible) note.leave() }
 
-  // The glow while the agent works: a line around the window of the screen in two colors of the theme, blurred, so that
-  // the corners are as soft as the sides. It fills the gap around that window, and only its soft end lies on the window.
-  // It comes in from outside, breathes, and goes out again. The blur is drawn once: only the finished picture is moved
-  // and dimmed.
+  // The glow while the agent works: a line at the edge of the monitor in two colors of the theme, blurred, so that the
+  // corners are as soft as the sides. It fills the gap around the window of the screen, and only its soft end lies on the
+  // window. It comes in from outside, breathes, and goes out again. The blur is drawn once: only the finished picture is
+  // moved and dimmed.
   Item {
     id: glow
     readonly property var place: root.act.screen || [0, 0, 1, 1]
-    readonly property real fromLeft: Math.max(0, place[0] * root.width - root.gap)
-    readonly property real fromTop: Math.max(0, place[1] * root.height - root.gap)
-    x: fromLeft
-    y: fromTop
-    width: Math.min(root.width, (place[0] + place[2]) * root.width + root.gap) - fromLeft
-    height: Math.min(root.height, (place[1] + place[3]) * root.height + root.gap) - fromTop
-    // Without gaps it has only the edge of the window.
-    readonly property real reach: Math.max(root.gap, Style.space(4))
+    // From the monitor to the window, on the left, right, top and bottom.
+    readonly property var spaces: [place[0] * root.width, (1 - place[0] - place[2]) * root.width,
+      place[1] * root.height, (1 - place[1] - place[3]) * root.height]
+    // What is wider than the gaps of two windows holds a bar, and there it begins after the bar.
+    readonly property var gaps: spaces.map(space => space > root.gap * 2 ? root.gap : Math.max(0, space))
+    x: spaces[0] - gaps[0]
+    y: spaces[2] - gaps[2]
+    width: root.width - x - spaces[1] + gaps[1]
+    height: root.height - y - spaces[3] + gaps[3]
     property real shown: root.works ? 1 : 0
     property real breath: 1
     visible: shown > 0
@@ -290,7 +291,7 @@ PanelWindow {
     layer.effect: MultiEffect {
       autoPaddingEnabled: false
       blurEnabled: true
-      blurMax: Math.min(64, Math.round(glow.reach * 4))
+      blurMax: Math.min(64, Math.round(Math.max(root.gap, Style.space(4)) * 4))
       blur: 1
       blurMultiplier: 0.15
     }
@@ -301,7 +302,8 @@ PanelWindow {
       Rectangle {
         required property int index
         readonly property bool lies: index < 2
-        readonly property real depth: glow.reach * 0.6
+        // Without gaps it has only the edge of the window.
+        readonly property real depth: Math.max(glow.gaps[[2, 3, 0, 1][index]], Style.space(4)) * 0.6
         x: index === 3 ? glow.width - depth : 0
         y: index === 1 ? glow.height - depth : 0
         width: lies ? glow.width : depth
