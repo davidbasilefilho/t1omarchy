@@ -39,6 +39,9 @@ local count = 10
 for n = 1, count do
   hl.workspace_rule({ workspace = tostring(n), monitor = "agent-" .. n, default = true, persistent = true })
 end
+-- A layout that scrolls puts half a gap around a window, also at the edges, and the desktop has put one around this
+-- screen already.
+hl.workspace_rule({ workspace = "w[t1]", gaps_in = 0 })
 
 local holders = {} -- the name of a workspace -> "<process>:<when it started>[:<conversation>]" of its agent
 local taken = {} -- the name of a workspace -> when its agent got it
@@ -441,16 +444,42 @@ local function leave(stays)
   notice("nobody")
 end
 
+-- What the agent does, for the person who watches: the plugin of the bar draws it over the screen from this file, so that
+-- no picture of an agent has it. The file is there only while they watch, and without it no command does anything for it.
+-- `host` is the part of the monitor that the screen covers.
+local ACTS = os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy-acts.json"
+local host, steps, pointed = {}, 0, nil
+
+local function write_act(parts)
+  steps = steps + 1
+  local file = io.open(ACTS, "w")
+  if not file then return end
+  local place = host.width and (',"screen":[%.5f,%.5f,%.5f,%.5f]'):format(host.x, host.y, host.width, host.height) or ""
+  file:write(('{"step":%d,"border":%d%s%s}'):format(steps, hl.get_config("general.border_size"), place, parts or ""))
+  file:close()
+end
+
+local function json(text)
+  return '"' .. text:gsub('[%c"\\]', function(letter) return ("\\u%04x"):format(letter:byte()) end) .. '"'
+end
+
 local function look()
-  local name, number, follows = desktop(GUESTS .. [[
+  local name, number, follows, place = desktop(GUESTS .. ("local process = %d"):format(process) .. [[
     for _, monitor in ipairs(hl.get_monitors()) do
       local up = monitor.active_special_workspace
       if up and up.name == "special:t1omarchy" then
-        answer(monitor.name .. "\t" .. (monitor.active_workspace.id - 1) % 10 + 1 .. "\t" .. tostring(t1omarchy ~= nil))
+        local place = ""
+        for _, window in ipairs(hl.get_workspace_windows("special:t1omarchy") or {}) do
+          if window.pid == process then
+            local width, height = monitor.width / monitor.scale, monitor.height / monitor.scale
+            place = ("%.5f %.5f %.5f %.5f"):format((window.at.x - monitor.x) / width, (window.at.y - monitor.y) / height, window.size.x / width, window.size.y / height)
+          end
+        end
+        answer(monitor.name .. "\t" .. (monitor.active_workspace.id - 1) % 10 + 1 .. "\t" .. tostring(t1omarchy ~= nil) .. "\t" .. place)
       end
     end
     answer("")
-  ]]):match("^(.-)\t(%d+)\t(%a+)$")
+  ]]):match("^(.-)\t(%d+)\t(%a+)\t(.*)$")
   if name then describe_guests() end
   if name and is_empty(number) then
     local other = number == shown and beside(tonumber(number))
@@ -461,7 +490,12 @@ local function look()
       name = nil
     end
   end
+  local was_inside = inside
   inside, monitor = name ~= nil, name or ""
+  local sides = {}
+  for side in (place or ""):gmatch("%S+") do sides[#sides + 1] = tonumber(side) end
+  host = { x = sides[1], y = sides[2], width = sides[3], height = sides[4] }
+  if inside and not was_inside then write_act() elseif was_inside and not inside then os.remove(ACTS) end
   up = inside
   if inside then
     show(number)
@@ -558,6 +592,29 @@ function screen.show(_, wanted)
   look()
   focus()
   tell()
+end
+
+-- `x` to `height` are the place of a control in its window. Without them it is where the last command pointed, and for a drag
+-- they are where it began.
+function screen.did(agent, id, kind, text, x, y, width, height)
+  local window = own(agent, id)
+  local monitor = window.monitor
+  if not inside or not host.width or not monitor or monitor.name ~= "WAYLAND-1" then answer("") end
+  local function part(left, top)
+    return host.x + (left - monitor.x) / monitor.width * host.width, host.y + (top - monitor.y) / monitor.height * host.height
+  end
+  local at = ""
+  if x then
+    local left, top = window.at.x + x + width / 2, window.at.y + y + height / 2
+    if left < window.at.x + window.size.x and top < window.at.y + window.size.y then at = (',"at":[%.5f,%.5f]'):format(part(left, top)) end
+  elseif (kind == "click" or kind == "scroll") and pointed then
+    at = (',"at":[%.5f,%.5f]'):format(part(pointed.x, pointed.y))
+  end
+  if kind == "drag" and pointed then at = at .. (',"to":[%.5f,%.5f]'):format(part(pointed.x, pointed.y)) end
+  local left, top = part(window.at.x, window.at.y)
+  local right, bottom = part(window.at.x + window.size.x, window.at.y + window.size.y)
+  write_act((',"kind":%s,"text":%s,"window":[%.5f,%.5f,%.5f,%.5f]%s'):format(json(kind), json(text), left, top, right - left, bottom - top, at))
+  answer("")
 end
 
 -- The desktop calls this when the person leaves, whatever way they do it, or goes to another workspace.
@@ -952,6 +1009,7 @@ local function give_back()
 end
 
 local function end_turn()
+  if turn.owner and inside then pointed = hl.get_cursor_pos() end
   local monitor = turn.pointer and inside and hl.get_monitor_at_cursor()
   if monitor and monitor.name ~= "WAYLAND-1" then hl.dispatch(hl.dsp.cursor.move({ x = turn.pointer.x, y = turn.pointer.y })) end
   if not turn.stopped then give_back() elseif inside then bring_back() end
@@ -1257,6 +1315,7 @@ end
 -- Omarchy ends its own agent desktop the same way.
 local function finish()
   os.remove(os.getenv("XDG_RUNTIME_DIR") .. "/t1omarchy-bar.json")
+  os.remove(ACTS)
   pcall(function()
     for id in pairs(describe_guests()) do close_guest(id) end
   end)

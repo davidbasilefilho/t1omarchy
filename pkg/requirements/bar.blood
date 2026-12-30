@@ -8,6 +8,7 @@ priv fn bar_files() -> Vec<(str, str)> {
         ("i18n/en.json", r#"{ "enter": "Screen of the agents: in use. Click to watch", "leave": "Leave", "leaveHint": "Go back to your own workspaces", "waits": "Screen of the agents: one waits for you. Click to go there", "left": "Screen of the agents: an agent left windows there. Click to see them", "empty": "Screen of the agents: nobody there now" }"#),
         ("i18n/pt-BR.json", r#"{ "enter": "Tela dos agentes: em uso. Clique para ver", "leave": "Sair", "leaveHint": "Voltar aos seus workspaces", "waits": "Tela dos agentes: um agente espera por você. Clique para ir até lá", "left": "Tela dos agentes: um agente deixou janelas lá. Clique para ver", "empty": "Tela dos agentes: ninguém lá agora" }"#),
         ("Workspaces.qml", BAR_WIDGET),
+        ("Acts.qml", ACTS),
     ]
 }
 
@@ -116,6 +117,27 @@ BarWidget {
     onLoadFailed: root.agents = root.nobody
   }
 
+  // What the agent does, over the screen while the person watches it. It takes no key and no click.
+  property var act: ({})
+  readonly property var workspace: agents.workspaces.find(function(other) { return other.number === root.agents.shown })
+  readonly property bool works: workspace !== undefined && workspace.works === true
+
+  FileView {
+    path: Quickshell.env("XDG_RUNTIME_DIR") + "/t1omarchy-acts.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: { try { root.act = JSON.parse(text()) } catch (error) {} }
+    onLoadFailed: root.act = ({})
+  }
+
+  Acts {
+    screen: root.QsWindow.window ? root.QsWindow.window.screen : null
+    visible: root.insideHere
+    act: root.act
+    works: root.works
+  }
+
   implicitWidth: grid.implicitWidth
   implicitHeight: grid.implicitHeight
 
@@ -177,6 +199,421 @@ BarWidget {
         // An older Omarchy has no color for warnings.
         color: root.inside ? Commons.Color.urgent : root.waits ? Commons.Color.warning || Commons.Color.urgent : Commons.Color.accent
         visible: root.used || root.inside
+      }
+    }
+  }
+}"#
+
+/// What the person sees of the agent. Its pointer is round and dimmed, because theirs stays as it is.
+priv const ACTS: str = r#"import QtQuick
+import QtQuick.Effects
+import Quickshell
+import Quickshell.Wayland
+import qs.Commons
+import qs.Commons as Commons
+
+PanelWindow {
+  id: root
+
+  // The last step of the agent. Places are parts of the monitor.
+  property var act: ({})
+  property bool works: false
+  readonly property var target: act.window
+  // Sizes come from the person's own settings: the gap and the corners of Hyprland, the borders of its windows, the size
+  // of their pointer, and the scale of the text of Omarchy, which keeps half of the gap.
+  readonly property real gap: Style.gapsOut * 2
+  readonly property int line: Math.max(1, act.border === undefined ? Style.space(2) : act.border)
+  readonly property real unit: (Number(Quickshell.env("XCURSOR_SIZE")) || 24) / 24
+  // An older Omarchy does not say it.
+  readonly property bool still: Style.reduceMotion === true
+  readonly property color accent: Commons.Color.accent
+  // Many pointers of a person have the accent of the theme, so the one of the agent has another color of it, dimmed.
+  readonly property color quiet: Qt.tint(Commons.Color.magenta, Qt.alpha(Commons.Color.background, 0.3))
+
+  anchors { top: true; bottom: true; left: true; right: true }
+  exclusionMode: ExclusionMode.Ignore
+  WlrLayershell.layer: WlrLayer.Overlay
+  WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+  WlrLayershell.namespace: "t1omarchy-acts"
+  color: "transparent"
+  mask: Region {}
+
+  onActChanged: {
+    if (!act.kind) return
+    recent.restart()
+    for (const other of [press, dragging, nod, beat]) other.stop()
+    if (act.at) {
+      pointer.come(act.at)
+      if (still) {
+        if (act.to) pointer.place = act.to
+      } else if (act.kind === "drag") dragging.start()
+      else if (act.kind === "scroll") nod.start()
+      else press.start()
+    } else if (pointer.isThere && !still) beat.start()
+    if (act.text) note.show(act.text, act.kind === "key")
+    else note.leave()
+  }
+  onWorksChanged: if (!works) {
+    pointer.leave()
+    note.leave()
+  }
+  // Nothing of the last visit is there when the person comes back.
+  onVisibleChanged: if (!visible) {
+    recent.stop()
+    pointer.reset()
+    note.reset()
+  }
+
+  Timer { id: recent; interval: 2500 }
+  // The pointer goes when the agent has not used it for a while, also while it writes, and the keys go by themselves too.
+  Timer { id: rests; interval: 3000; onTriggered: pointer.leave() }
+  Timer { id: quiets; interval: 2500; onTriggered: note.leave() }
+
+  // The glow while the agent works: a line at the edge of the monitor in two colors of the theme, blurred, so that the
+  // corners are as soft as the sides. It fills the gap around the window of the screen, and only its soft end lies on the
+  // window. It comes in from outside, breathes, and goes out again. The blur is drawn once: only the finished picture is
+  // moved and dimmed.
+  Item {
+    id: glow
+    readonly property var place: root.act.screen || [0, 0, 1, 1]
+    // From the monitor to the window, on the left, right, top and bottom.
+    readonly property var spaces: [place[0] * root.width, (1 - place[0] - place[2]) * root.width,
+      place[1] * root.height, (1 - place[1] - place[3]) * root.height]
+    // What is wider than the gaps of two windows holds a bar, and there it begins after the bar.
+    readonly property var gaps: spaces.map(space => space > root.gap * 2 ? root.gap : Math.max(0, space))
+    x: spaces[0] - gaps[0]
+    y: spaces[2] - gaps[2]
+    width: root.width - x - spaces[1] + gaps[1]
+    height: root.height - y - spaces[3] + gaps[3]
+    property real shown: root.works ? 1 : 0
+    property real breath: 1
+    visible: shown > 0
+    opacity: shown * breath
+    scale: 1 + (1 - shown) * 0.04
+    Behavior on shown { enabled: !root.still; NumberAnimation { duration: 700; easing.type: root.works ? Easing.OutCubic : Easing.InCubic } }
+    SequentialAnimation on breath {
+      running: glow.visible && root.visible && !root.still
+      loops: Animation.Infinite
+      NumberAnimation { to: 0.8; duration: 2200; easing.type: Easing.InOutSine }
+      NumberAnimation { to: 1; duration: 1500; easing.type: Easing.InOutSine }
+    }
+    layer.enabled: true
+    layer.effect: MultiEffect {
+      autoPaddingEnabled: false
+      blurEnabled: true
+      blurMax: Math.min(64, Math.round(Math.max(root.gap, Style.space(4)) * 4))
+      blur: 1
+      blurMultiplier: 0.15
+    }
+
+    Repeater {
+      model: 4
+
+      Rectangle {
+        required property int index
+        readonly property bool lies: index < 2
+        // Without gaps it has only the edge of the window.
+        readonly property real depth: Math.max(glow.gaps[[2, 3, 0, 1][index]], Style.space(4)) * 0.6
+        x: index === 3 ? glow.width - depth : 0
+        y: index === 1 ? glow.height - depth : 0
+        width: lies ? glow.width : depth
+        height: lies ? depth : glow.height
+        // The colors go around: each side ends with the one that the next begins with.
+        gradient: Gradient {
+          orientation: lies ? Gradient.Horizontal : Gradient.Vertical
+          GradientStop { position: 0; color: index % 2 ? root.quiet : root.accent }
+          GradientStop { position: 1; color: index % 2 ? root.accent : root.quiet }
+        }
+      }
+    }
+  }
+
+  // The window where it works.
+  Rectangle {
+    visible: root.target !== undefined
+    // It lies on the border that Hyprland draws around the window.
+    x: visible ? root.target[0] * root.width - root.line : 0
+    y: visible ? root.target[1] * root.height - root.line : 0
+    width: visible ? root.target[2] * root.width + root.line * 2 : 0
+    height: visible ? root.target[3] * root.height + root.line * 2 : 0
+    color: "transparent"
+    radius: Style.cornerRadius
+    border { width: root.line; color: root.accent }
+    opacity: recent.running ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: 300 } }
+  }
+
+  // The pointer of the agent: a dot that goes ahead in its ring, and the ring, which swings after it in an arc. The dot stretches on
+  // its way, and the ring a little. Both rise before they are pressed down, and stay down while they drag. While the agent writes, they beat.
+  Item {
+    id: pointer
+    property bool known: false
+    property var place: [0.5, 0.5]
+    property real dip: 0
+    property real size: 1
+    readonly property real toX: place[0] * root.width
+    readonly property real toY: place[1] * root.height + dip
+    readonly property bool drags: dragging.running
+    // How far the ring is behind says how fast they go.
+    readonly property real behindX: dot.x - ring.x
+    readonly property real behindY: dot.y - ring.y
+    readonly property real stretch: 1 + Math.min(Math.hypot(behindX, behindY) / (250 * root.unit), 0.5)
+    property real way: 0
+    onBehindXChanged: turn()
+    onBehindYChanged: turn()
+    function turn() { if (Math.hypot(behindX, behindY) > 2) way = Math.atan2(behindY, behindX) * 180 / Math.PI }
+
+    anchors.fill: parent
+    visible: opacity > 0
+    opacity: 0
+    property bool isThere: false
+
+    function come(to) {
+      goes.stop()
+      // It comes where it works, and not from where it was last.
+      if (!isThere) {
+        known = false
+        size = root.still ? 1 : 0.4
+      }
+      place = to
+      known = isThere = true
+      if (root.still) opacity = 1
+      else appears.start()
+      rests.restart()
+    }
+
+    function leave() {
+      if (!isThere) return
+      isThere = false
+      rests.stop()
+      for (const other of [appears, press, dragging, nod, beat]) other.stop()
+      if (root.still) opacity = 0
+      else goes.start()
+    }
+
+    function reset() {
+      for (const other of [appears, press, dragging, nod, beat, goes]) other.stop()
+      rests.stop()
+      known = isThere = false
+      opacity = dip = 0
+    }
+
+    NumberAnimation { id: appears; target: pointer; property: "opacity"; to: 1; duration: 150 }
+    // A small breath first, and then it shrinks away.
+    SequentialAnimation {
+      id: goes
+      NumberAnimation { target: pointer; property: "size"; to: 1.15; duration: 160; easing.type: Easing.OutQuad }
+      ParallelAnimation {
+        NumberAnimation { target: pointer; property: "size"; to: 0.3; duration: 260; easing.type: Easing.InQuad }
+        NumberAnimation { target: pointer; property: "opacity"; to: 0; duration: 260; easing.type: Easing.InQuad }
+      }
+    }
+
+    component Round: Rectangle {
+      property real stretch: 1
+      anchors.centerIn: parent
+      width: height
+      radius: height / 2
+      transform: [
+        Rotation { origin.x: width / 2; origin.y: height / 2; angle: -pointer.way },
+        Scale { origin.x: width / 2; origin.y: height / 2; xScale: pointer.size * stretch; yScale: pointer.size / stretch },
+        Rotation { origin.x: width / 2; origin.y: height / 2; angle: pointer.way }
+      ]
+    }
+
+    Item {
+      id: ring
+      x: pointer.toX
+      y: pointer.toY
+      Behavior on x { enabled: pointer.known && !root.still; SpringAnimation { spring: 5; damping: 0.32; epsilon: 0.5 } }
+      Behavior on y { enabled: pointer.known && !root.still; SpringAnimation { spring: 5; damping: 0.32; epsilon: 0.5 } }
+
+      Rectangle {
+        id: wave
+        anchors.centerIn: parent
+        width: 70 * root.unit
+        height: width
+        radius: width / 2
+        color: "transparent"
+        border { width: 3 * root.unit; color: root.quiet }
+        opacity: 0
+      }
+
+      Round {
+        stretch: 1 + (pointer.stretch - 1) / 4
+        height: 32 * root.unit
+        color: Qt.alpha(root.quiet, pointer.drags ? 0.8 : 0.6)
+        border { width: 3 * root.unit; color: root.quiet }
+      }
+    }
+
+    Item {
+      id: dot
+      x: pointer.toX
+      y: pointer.toY
+      Behavior on x { enabled: pointer.known && !root.still; NumberAnimation { duration: pointer.drags ? 300 : 150; easing.type: Easing.OutCubic } }
+      Behavior on y { enabled: pointer.known && !root.still; NumberAnimation { duration: pointer.drags ? 360 : 200; easing.type: Easing.InOutSine } }
+
+      // It leans on the side of the ring where they go, and never leaves it.
+      Round {
+        stretch: pointer.stretch
+        readonly property real far: Math.hypot(pointer.behindX, pointer.behindY)
+        readonly property real room: 7 * root.unit
+        readonly property real held: far > room ? 1 - room / far : 0
+        anchors.horizontalCenterOffset: -pointer.behindX * held
+        anchors.verticalCenterOffset: -pointer.behindY * held
+        height: 10 * root.unit
+        color: Commons.Color.foreground
+        // So that it shows on a white page too.
+        border { width: 1.5 * root.unit; color: root.quiet }
+      }
+    }
+
+    SequentialAnimation {
+      id: press
+      PauseAnimation { duration: 160 }
+      NumberAnimation { target: pointer; property: "size"; to: 1.2; duration: 100; easing.type: Easing.OutQuad }
+      NumberAnimation { target: pointer; property: "size"; to: 0.6; duration: 80; easing.type: Easing.InQuad }
+      ParallelAnimation {
+        NumberAnimation { target: pointer; property: "size"; to: 1; duration: 260; easing.type: Easing.OutBack; easing.overshoot: 3 }
+        NumberAnimation { target: wave; property: "scale"; from: 0.3; to: 1; duration: 380; easing.type: Easing.OutCubic }
+        NumberAnimation { target: wave; property: "opacity"; from: 1; to: 0; duration: 380 }
+      }
+    }
+
+    SequentialAnimation {
+      id: dragging
+      PauseAnimation { duration: 200 }
+      NumberAnimation { target: pointer; property: "size"; to: 0.7; duration: 100; easing.type: Easing.InQuad }
+      ScriptAction { script: if (root.act.to) pointer.place = root.act.to }
+      PauseAnimation { duration: 500 }
+      NumberAnimation { target: pointer; property: "size"; to: 1; duration: 260; easing.type: Easing.OutBack; easing.overshoot: 3 }
+    }
+
+    SequentialAnimation {
+      id: nod
+      NumberAnimation { target: pointer; property: "size"; to: 1; duration: 180 }
+      PropertyAction { target: pointer; property: "dip"; value: 18 * root.unit }
+      PauseAnimation { duration: 200 }
+      PropertyAction { target: pointer; property: "dip"; value: 0 }
+    }
+
+    SequentialAnimation {
+      id: beat
+      loops: 3
+      NumberAnimation { target: pointer; property: "size"; to: 0.85; duration: 110; easing.type: Easing.InOutSine }
+      NumberAnimation { target: pointer; property: "size"; to: 1; duration: 170; easing.type: Easing.InOutSine }
+    }
+  }
+
+  // What it pressed or wrote. It jumps up from below and lands, a key goes down as it is pressed, and at the end it takes a
+  // small run-up and falls.
+  Rectangle {
+    id: note
+    property string said: ""
+    property real drop: 0
+    // Over 1 it is wide and low, under 1 narrow and tall.
+    property real squash: 1
+
+    function show(text, isKey) {
+      said = isKey ? text.replace(/(^|[+ ])([a-z])/g, (all, before, letter) => before + letter.toUpperCase()) : text
+      for (const other of [leaves, comes, pressed]) other.stop()
+      quiets.restart()
+      if (root.still) opacity = 1
+      else if (opacity < 0.5) comes.start()
+      else if (isKey) pressed.start()
+      else { opacity = 1; drop = 0; squash = 1 }
+    }
+
+    function leave() {
+      quiets.stop()
+      if (opacity === 0 || leaves.running) return
+      for (const other of [comes, pressed]) other.stop()
+      if (root.still) opacity = 0
+      else leaves.start()
+    }
+
+    function reset() {
+      for (const other of [leaves, comes, pressed]) other.stop()
+      quiets.stop()
+      opacity = drop = 0
+      squash = 1
+    }
+
+    // It hangs below the pointer on its right, and goes to the other side where the monitor ends. It follows more slowly
+    // than the ring. Before the first place of the pointer it stands above the short notices of Omarchy.
+    readonly property real away: 20 * root.unit
+    readonly property bool isLeft: pointer.toX > root.width * 0.85 || pointer.toX + away + width > root.width - root.gap
+    readonly property bool isAbove: pointer.toY + away + height > root.height - root.gap
+    property real side: !pointer.known ? 0.5 : isLeft ? 1 : 0
+    property real rise: pointer.known && !isAbove ? 0 : 1
+    property real alongX: !pointer.known ? root.width / 2 : pointer.toX + (isLeft ? -away : away)
+    property real alongY: !pointer.known ? root.height - Style.space(150) : pointer.toY + (isAbove ? -away : away)
+    x: alongX - width * side
+    y: alongY - height * rise + drop
+    component Follow: SpringAnimation { spring: 3; damping: 0.3; epsilon: 0.5 }
+    Behavior on alongX { enabled: note.visible && !root.still; Follow {} }
+    Behavior on alongY { enabled: note.visible && !root.still; Follow {} }
+    Behavior on side { enabled: note.visible && !root.still; NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
+    Behavior on rise { enabled: note.visible && !root.still; NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
+    width: caption.width + Style.space(24)
+    height: caption.implicitHeight + Style.space(14)
+    radius: Style.cornerRadius
+    color: Commons.Color.background
+    border { width: root.line; color: root.accent }
+    // The box grows to a longer text, which waits inside it.
+    clip: true
+    visible: opacity > 0
+    opacity: 0
+    transform: Scale { origin.x: note.width / 2; origin.y: note.height; xScale: note.squash; yScale: 1 / note.squash }
+    Behavior on width { enabled: note.visible && !root.still; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+    Text {
+      id: caption
+      anchors.centerIn: parent
+      width: Math.min(implicitWidth, root.width * 0.7)
+      elide: Text.ElideRight
+      text: note.said
+      textFormat: Text.PlainText
+      color: Commons.Color.foreground
+      font { family: Style.fontFamily; pixelSize: Style.space(15) }
+    }
+
+    SequentialAnimation {
+      id: comes
+      PropertyAction { target: note; property: "drop"; value: Style.space(28) }
+      PropertyAction { target: note; property: "squash"; value: 0.88 }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "opacity"; to: 1; duration: 120 }
+        NumberAnimation { target: note; property: "drop"; to: -Style.space(6); duration: 170; easing.type: Easing.OutCubic }
+      }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "drop"; to: 0; duration: 90; easing.type: Easing.InQuad }
+        NumberAnimation { target: note; property: "squash"; to: 1.08; duration: 90; easing.type: Easing.InQuad }
+      }
+      NumberAnimation { target: note; property: "squash"; to: 1; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+    }
+
+    SequentialAnimation {
+      id: pressed
+      PropertyAction { target: note; property: "opacity"; value: 1 }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "drop"; to: Style.space(4); duration: 70; easing.type: Easing.OutQuad }
+        NumberAnimation { target: note; property: "squash"; to: 1.1; duration: 70; easing.type: Easing.OutQuad }
+      }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "drop"; to: 0; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+        NumberAnimation { target: note; property: "squash"; to: 1; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 2.5 }
+      }
+    }
+
+    SequentialAnimation {
+      id: leaves
+      NumberAnimation { target: note; property: "drop"; to: -Style.space(5); duration: 110; easing.type: Easing.OutQuad }
+      ParallelAnimation {
+        NumberAnimation { target: note; property: "drop"; to: Style.space(24); duration: 180; easing.type: Easing.InQuad }
+        NumberAnimation { target: note; property: "squash"; to: 0.92; duration: 180; easing.type: Easing.InQuad }
+        NumberAnimation { target: note; property: "opacity"; to: 0; duration: 180; easing.type: Easing.InQuad }
       }
     }
   }
