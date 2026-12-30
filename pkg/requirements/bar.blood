@@ -295,50 +295,64 @@ PanelWindow {
     Behavior on opacity { NumberAnimation { duration: 300 } }
   }
 
-  // The pointer of the agent. It grows on its way, is pressed down on what it presses, stays down while it drags, nods
-  // when it scrolls, and has a cursor in it for text.
+  // The pointer of the agent: a dot that goes ahead, and a ring that swings after it. The ring grows on its way, is pressed
+  // down on what it presses and stays down while it drags. The dot turns into a cursor for text.
   Item {
     id: pointer
     property bool known: false
     property var place: [0.5, 0.5]
-    readonly property bool moves: goesX.running || goesY.running
+    property real nod: 0
+    readonly property real toX: place[0] * root.width
+    readonly property real toY: place[1] * root.height + nod
     readonly property bool drags: dragging.running
+    anchors.fill: parent
     visible: known
-    x: place[0] * root.width
-    y: place[1] * root.height
     opacity: recent.running ? 1 : 0.45
     Behavior on opacity { NumberAnimation { duration: 400 } }
-    Behavior on x { enabled: pointer.known; NumberAnimation { id: goesX; duration: pointer.drags ? 350 : 180; easing.type: Easing.OutCubic } }
-    Behavior on y { enabled: pointer.known; NumberAnimation { id: goesY; duration: pointer.drags ? 350 : 180; easing.type: Easing.OutCubic } }
 
     SequentialAnimation {
       id: dragging
-      PauseAnimation { duration: 200 }
+      PauseAnimation { duration: 250 }
       ScriptAction { script: if (root.act.to) pointer.place = root.act.to }
-      PauseAnimation { duration: 400 }
+      PauseAnimation { duration: 500 }
     }
 
-    Rectangle {
-      id: circle
-      anchors.centerIn: parent
-      width: 70
-      height: 70
-      radius: 35
-      color: "transparent"
-      border { width: 3; color: root.quiet }
-      opacity: 0
-    }
-
-    Rectangle {
+    Item {
       id: body
-      anchors.centerIn: parent
-      width: 30
-      height: 30
-      radius: 15
-      color: Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)
-      border { width: 3; color: root.quiet }
-      scale: pointer.drags ? 0.75 : pointer.moves ? 1.2 : 1
-      Behavior on scale { NumberAnimation { duration: 120 } }
+      property real pressed: 1
+      x: pointer.toX
+      y: pointer.toY
+      Behavior on x { enabled: pointer.known; SpringAnimation { id: goesX; spring: 4; damping: 0.3; epsilon: 0.5 } }
+      Behavior on y { enabled: pointer.known; SpringAnimation { id: goesY; spring: 4; damping: 0.3; epsilon: 0.5 } }
+
+      Rectangle {
+        id: circle
+        anchors.centerIn: parent
+        width: 70
+        height: 70
+        radius: 35
+        color: "transparent"
+        border { width: 3; color: root.quiet }
+        opacity: 0
+      }
+
+      Rectangle {
+        anchors.centerIn: parent
+        width: 32
+        height: 32
+        radius: 16
+        color: Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)
+        border { width: 3; color: root.quiet }
+        scale: body.pressed * (pointer.drags ? 0.75 : goesX.running || goesY.running ? 1.2 : 1)
+        Behavior on scale { enabled: !press.running; NumberAnimation { duration: 120 } }
+      }
+    }
+
+    Item {
+      x: pointer.toX
+      y: pointer.toY
+      Behavior on x { enabled: pointer.known; NumberAnimation { duration: pointer.drags ? 300 : 130; easing.type: Easing.OutCubic } }
+      Behavior on y { enabled: pointer.known; NumberAnimation { duration: pointer.drags ? 300 : 130; easing.type: Easing.OutCubic } }
 
       Rectangle {
         readonly property bool writes: recent.running && root.act.kind === "type"
@@ -354,11 +368,11 @@ PanelWindow {
 
     SequentialAnimation {
       id: press
-      PauseAnimation { duration: 180 }
+      PauseAnimation { duration: 250 }
       ParallelAnimation {
         SequentialAnimation {
-          NumberAnimation { target: body; property: "scale"; to: 0.65; duration: 90 }
-          NumberAnimation { target: body; property: "scale"; to: 1; duration: 160; easing.type: Easing.OutBack }
+          NumberAnimation { target: body; property: "pressed"; to: 0.65; duration: 90 }
+          NumberAnimation { target: body; property: "pressed"; to: 1; duration: 160; easing.type: Easing.OutBack }
         }
         NumberAnimation { target: circle; property: "scale"; from: 0.3; to: 1; duration: 350; easing.type: Easing.OutCubic }
         NumberAnimation { target: circle; property: "opacity"; from: 1; to: 0; duration: 350 }
@@ -368,8 +382,9 @@ PanelWindow {
     SequentialAnimation {
       id: nod
       PauseAnimation { duration: 180 }
-      NumberAnimation { target: body; property: "anchors.verticalCenterOffset"; to: 12; duration: 120 }
-      NumberAnimation { target: body; property: "anchors.verticalCenterOffset"; to: 0; duration: 200; easing.type: Easing.OutCubic }
+      PropertyAction { target: pointer; property: "nod"; value: 16 }
+      PauseAnimation { duration: 180 }
+      PropertyAction { target: pointer; property: "nod"; value: 0 }
     }
   }
 
