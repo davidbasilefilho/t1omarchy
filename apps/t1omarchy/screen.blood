@@ -46,6 +46,8 @@ pub enum ScreenAction {
     Do {
         @cli.Command(positional: true, help: "The window where it starts. Without it, the first step opens one")
         window: Option<str>,
+        @cli.Command(help: "Do the program in place of the step that failed, and then the steps after it, which wait under this name", value_name: "NAME")
+        go_on: Option<str>,
     },
     @cli.Command(hidden: true, help: "One step of a program of `do`")
     Step {
@@ -157,13 +159,26 @@ priv fn say_opened(running: screen.Screen, window: screen.Window, seen: str) nee
     say(Opened { window: name_of(window), workspace: number(window.workspace), program: window.program.clone() })?
     if seen.is_empty() { say(Untitled { title: window.title.clone() })? } else { std.sys.Stdio.write_out(seen)? }
     // The window that welcomes, as of LibreOffice, comes a moment after the one it is in front of.
-    if !window.id.starts_with("p") { running.settle_to_look(.Some(window.id.clone()))? }
-    say_news(running, window.id, "", true)?
+    if !window.id.starts_with("p") { running.settle_started(window.id)? }
+    say_news(running, window.id, "", .None, true)?
+    say_known(window.program)?
 }
+
+@derive(std.Json)
+priv struct Known { known: Vec<screen.Dialog>, note: str }
+
+/// Says which dialogs of a program agents met before, so that the whole task can be written with them at once.
+priv fn say_known(program: str) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+    let known = screen.known_dialogs(program)?
+    if !known.is_empty() { say(Known { known, note: "Dialogs that this program showed before, with the names in them, for `do`. They are not open." })? }
+}
+
+/// A step that may open a dialog, and the window that it was for.
+priv struct Step { window: str, way: str }
 
 /// Says which windows came or went since the agent last heard, except the one that the answer names already, and what
 /// is in the new ones. So nobody misses a dialog, or waits and looks for one.
-priv fn say_news(running: screen.Screen, except: str, said: str, with_controls: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
+priv fn say_news(running: screen.Screen, except: str, said: str, step: Option<Step>, with_controls: bool) needs { screen.Machine, std.sys.Stdio } fails { screen.Error, std.sys.IoError } {
     let news = running.news()?
     if !news.links.is_empty() { say(Linking { links: news.links.clone(), note: LINKS })? }
     let closed = shown(news.closed.filter { window => window.id != except })
@@ -173,10 +188,17 @@ priv fn say_news(running: screen.Screen, except: str, said: str, with_controls: 
     say(Opening { opened: shown(opened) })?
     if !with_controls { return }
     for window in opened {
+        if step is .Some(from) { running.learn(window.id, from.window, from.way)? }
         // Omarchy's command lists a dialog itself when the press gave it the focus.
         if !window.title.is_empty() && said.contains("(another window)") && said.contains(window.title) { continue }
         std.sys.Stdio.write_out(running.look_into(window.id)?)?
     }
+}
+
+priv fn after(first: str, others: Vec<str>) -> Vec<str> {
+    let words = [first.clone()]
+    words.append_cloned(others)
+    words
 }
 
 /// On a machine that only agents use, its browser is theirs.
@@ -223,7 +245,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
         .Type { window, text } => {
             let arrival = running.type_text(id_of(window), text)?
             running.settle(id_of(window))?
-            say_news(running, "", "", true)?
+            say_news(running, "", "", .None, true)?
             match arrival {
                 .Whole => say(Note { note: "The text is in the window." })?,
                 .Untold => say(Note { note: "Typed, but the window does not tell whether the text arrived. `t1omarchy screen use $window screenshot` shows it." })?,
@@ -233,7 +255,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
         .Key { window, shortcuts } => {
             running.press_all_keys(id_of(window), [screen.named_shortcut(shortcut)? for shortcut in shortcuts])?
             running.settle(id_of(window))?
-            say_news(running, "", "", true)?
+            say_news(running, "", "", .Some(Step { window: id_of(window), way: way_of(after("key", shortcuts)) }), true)?
         },
         .Use { window, command } => {
             let options = command.clone()
@@ -245,7 +267,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             std.sys.Stdio.write_out(said)?
             let is_quiet = options.contains("--no-changes")
             if is_quiet { running.settle(id_of(window))? }
-            say_news(running, "", said, !is_quiet)?
+            say_news(running, "", said, .Some(Step { window: id_of(window), way: way_of(after("press", options)) }), !is_quiet)?
         },
         .Step { words } => take_step(running, words)?,
         .Do { .. } => {},
@@ -266,7 +288,7 @@ priv fn act(action: ScreenAction) needs { screen.Machine, std.sys.Stdio } fails 
             } else {
                 "The window is still open. It may ask something, as about unsaved work: `t1omarchy screen use $window screenshot` shows it."
             } })?
-            say_news(running, id_of(window), "", true)?
+            say_news(running, id_of(window), "", .None, true)?
         },
         .Ask { message, wait } => say(Note { note: ask(running, message, wait)? })?,
         .Show { workspace } => running.show(workspace)?,
@@ -307,7 +329,7 @@ priv fn use_screen(action: ScreenAction) -> u8 needs { screen.Machine, std.sys.S
     let code: u8 = 0
     try {
         act(action)?
-        if action is .Do { window } { code = do_steps(window)? }
+        if action is .Do { window, go_on } { code = do_steps(window, go_on)? }
     } catch {
         screen.Error.Refused(why) | screen.Error.Failed(why) => {
             std.sys.Stdio.eprintln(why)

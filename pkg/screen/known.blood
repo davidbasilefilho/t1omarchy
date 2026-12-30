@@ -1,0 +1,63 @@
+namespace screen
+
+/// A dialog that some agent met in a program before. Most of the time of a task on the screen goes to finding out what a
+/// dialog has, one after another, and whoever knows it before can write the whole task at once.
+@derive(std.Json, Eq, Show)
+pub struct Dialog { pub title: str, pub opens: str, pub fields: str, pub choices: str, pub tabs: str, pub buttons: str }
+
+/// The dialogs that agents met in a program, the ones of late first.
+pub fn known_dialogs(program: str) -> Vec<Dialog> needs { std.sys.Env, std.sys.Process } fails { Error } {
+    if program.is_empty() || program.contains("/") { return [] }
+    let script = r#"cd -- "$1" 2>/dev/null || exit 0; ls -t | head -12 | while IFS= read -r name; do cat -- "$name"; echo; done"#
+    let kept = run(["bash", "-c", script, "known", std.path.join(programs(), program)], [])?
+    [dialog for line in kept.stdout.lines() if (try { std.json.decode<Dialog>(line)? }.ok()) is .Some(dialog)]
+}
+
+priv fn programs() -> str needs { std.sys.Env } {
+    let state = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.local/state"
+    std.path.join(state, "t1omarchy/programs")
+}
+
+/// The names in a dialog by what an agent does with them. The lists in it, as of fonts or of files, are left out.
+priv fn described(title: str, way: str, controls: Vec<Control>) -> Dialog {
+    // Its folders are buttons too, and they are the person's.
+    let has_files = controls.any { control => control.role == "file chooser" }
+    let dialog = Dialog { title: title.clone(), opens: way.clone(), fields: "", choices: "", tabs: "", buttons: "" }
+    let fields: Vec<str> = []
+    let choices: Vec<str> = []
+    let tabs: Vec<str> = []
+    let buttons: Vec<str> = []
+    for control in controls {
+        let is_nameless = control.name.is_empty() && control.states.contains("editable")
+        let name = if is_nameless { "(no name)" } else { brief_name(control.name, 60) }
+        if name.is_empty() || name.contains("/") || name.contains("@") || name == "Help" { continue }
+        match control.role {
+            "entry" | "text" | "spin button" | "combo box" => if !fields.contains(name) { fields.push(name) },
+            "check box" | "radio button" | "toggle button" => if !has_files && !choices.contains(name) { choices.push(name) },
+            "page tab" => if !tabs.contains(name) { tabs.push(name) },
+            "button" => if !buttons.contains(name) { buttons.push(name) },
+            _ => {},
+        }
+    }
+    dialog.fields = in_line(fields)
+    dialog.choices = in_line(choices)
+    dialog.tabs = in_line(tabs)
+    dialog.buttons = in_line(buttons)
+    dialog
+}
+
+priv fn in_line(names: Vec<str>) -> str { std.text.join([name.clone() for name in names[0..std.num.min(names.len(), 20)]], " | ") }
+
+/// The start of a long name up to the end of a word. A press finds a control by a part of its name, so it stays one that
+/// can be pressed.
+priv fn brief_name(name: str, most: u64) -> str {
+    let lines = name.trim().lines()
+    let first = if lines.is_empty() { "" } else { lines[0].trim().clone() }
+    if first.len() <= most { return first }
+    let short = ""
+    for word in first.split(" ") {
+        if short.len() + word.len() + 1 > most { break }
+        short = if short.is_empty() { word.clone() } else { "$short $word" }
+    }
+    if short.is_empty() { first } else { short }
+}

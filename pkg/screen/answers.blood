@@ -41,8 +41,8 @@ priv fn unquoted(text: str) -> (str, str) {
 pub fn toon_of(json: str) -> str { "${toon.encode(toon.Value.from_json(json) ?? .Null)}\n" }
 
 /// What Omarchy's command said, as TOON: the title of the window, its controls as a table that leaves out what none
-/// of them has, and every other line as a note.
-priv fn in_toon(text: str) -> str {
+/// of them has, and every other line as a note. Unless `is_whole`, it leaves out what an agent cannot use.
+priv fn in_toon(text: str, is_whole: bool) -> str {
     let answer: Map<str, toon.Value> = Map.new()
     let controls: Vec<Control> = []
     let notes: Vec<toon.Value> = []
@@ -59,7 +59,12 @@ priv fn in_toon(text: str) -> str {
             notes.push(.Text(line.replace("\"", "'")))
         }
     }
-    if !controls.is_empty() { answer.insert("controls", table(controls)) }
+    let shown = if is_whole { controls.clone() } else { worth_reading(controls) }
+    if shown.len() < controls.len() {
+        notes.retain { note => !(note is .Text(words) && words.contains("pass --limit for more")) }
+        notes.push(.Text("Left out: ${controls.len() - shown.len()} disabled controls and items of long lists. `controls --find <TEXT>` finds them"))
+    }
+    if !shown.is_empty() { answer.insert("controls", table(shown)) }
     if !notes.is_empty() { answer.insert("notes", .Array(notes)) }
     "${toon.encode(.Object(answer))}\n"
 }
@@ -75,10 +80,40 @@ priv fn title_of(line: str) -> Option<(str, str)> {
     .Some((title, rest.replace(":", "").trim().clone()))
 }
 
-/// Some programs, as those made with GTK, give a button its whole help text as the name, with the name in the first line.
+/// Some programs, as those made with GTK, give a button its whole help text as the name, with the name in the first line. Others give a field a sentence or two.
 priv fn short_name(control: Control) -> str {
-    let lines = control.name.trim().lines()
-    if lines.is_empty() || !control.role.ends_with("button") { control.name.clone() } else { lines[0].trim().clone() }
+    if control.role.ends_with("button") || control.name.len() > 100 { brief_name(control.name, 100) } else { control.name.clone() }
+}
+
+/// The controls that an agent can use, once each. A window lists its menu bar twice when the system may draw it too, and
+/// a button that is off now does nothing.
+priv fn worth_reading(controls: Vec<Control>) -> Vec<Control> {
+    let kept: Vec<Control> = []
+    for control in without_lists(controls) {
+        let is_double = control.role == "menu" && (kept.any { other => other.role == "menu" && other.name == control.name && other.place == control.place })
+        let is_off = control.role.ends_with("button") && control.states.split(" ").contains("disabled")
+        let is_same_field = control.role == "combo box" && control.value.is_empty() && !kept.is_empty() && kept[kept.len() - 1].role == "text" && kept[kept.len() - 1].name == control.name
+        if !is_double && !is_off && !is_same_field && kept.len() < 150 { kept.push(control.clone()) }
+    }
+    kept
+}
+
+/// The controls with only the first items of a list that goes on and on, as every font of the machine, and the ones
+/// chosen in it. The buttons that come after the list are what an agent works with.
+priv fn without_lists(controls: Vec<Control>) -> Vec<Control> {
+    let kept: Vec<Control> = []
+    let at: u64 = 0
+    while at < controls.len() {
+        let role = controls[at].role.clone()
+        let end = at
+        while end < controls.len() && controls[end].role == role { end += 1 }
+        let is_long = end - at > 24 && match role { "table cell" | "list item" | "tree item" | "menu item" => true, _ => false }
+        for index in at..end {
+            if !is_long || index < at + 8 || controls[index].states.contains("selected") { kept.push(controls[index].clone()) }
+        }
+        at = end
+    }
+    kept
 }
 
 priv fn table(controls: Vec<Control>) -> toon.Value {

@@ -68,17 +68,23 @@ now chromium "Form \"2\"": 2 new or changed, 1 gone
 16 toggle button "Brush\nShortcut: B\n\nPaints."
 gone: button "Old"
 "#
-    assert in_toon(said) == r#"title: "Form \"2\""
+    assert in_toon(said, false) == r#"title: "Form \"2\""
 controls[3]{n,role,name,value,states}:
   14,entry,"City, state",Rio,focused editable
   15,check box,Tick,"",""
   16,toggle button,Brush,"",""
 notes[3]: "pressed button 'Go' [focused] via action:press","2 new or changed, 1 gone","gone: button 'Old'"
 "#
-    assert in_toon("/run/shot.png 10x20 (scale 1)\n") == "image: /run/shot.png\nnotes[1]: 10x20 (scale 1)\n"
+    assert in_toon("/run/shot.png 10x20 (scale 1)\n", false) == "image: /run/shot.png\nnotes[1]: 10x20 (scale 1)\n"
 }
 
 test "each control of a press has its own options" {
     assert steps_of(["City", "--text", "--role", "Go", "--role", "button", "--enter"]) == [["City", "--text", "--role"], ["Go", "--role", "button", "--enter"]]
     assert steps_of(["--no-changes", "Go"]) == [["--no-changes", "Go"]]
+}
+
+test "a press takes the one control that it can mean, and asks when there are two" {
+    let found = [control for line in ["1 button \"Format code\" [disabled]", "2 text \"The format code\" = \"x\" [editable]", "3 button \"Format code help\""] if read_control(line) is .Some(control)]
+    assert (meant(found, ["Format code", "--text", "y"]) ?? found[0].clone()).number == "2"
+    assert meant(found, ["Format code"]) == .None
 }
