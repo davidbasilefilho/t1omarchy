@@ -1396,9 +1396,22 @@ priv fn Screen.press_plainly(screen: Screen, target: Target, options: Vec<str>) 
     // The numbers are those of the last list, and a name may be new since then.
     let number: Option<u64> = try { std.num.parse_u64(named)? }
     if number.is_none() || role.is_some() { let _ = finished(screen.look(target, .Controls, [])?, target)? }
-    let words: Vec<str> = [named]
+    let words: Vec<str> = [named.clone()]
     if role is .Some(kind) { words.append_move(["--role", kind.clone()]) }
-    let .Some(said) = press_directly(screen, target, words) else { fail .Failed("The control took no press.") }
+    let pressed = press_once(screen, target, words)
+    // A page that a step before changed is drawn again, and its button is somewhere else than in the list for a moment. The
+    // number that an agent gave is of that list.
+    let timer = std.time.Timer.start()
+    while pressed is .Unsent && number.is_none() && timer.elapsed_ms() < 2000 {
+        std.time.sleep(std.time.millis(100))
+        let _ = screen.look(target, .Controls, [])?
+        pressed = press_once(screen, target, words)
+    }
+    let said = match pressed {
+        .Done(said) => said.clone(),
+        .Unsent => fail .Failed("Nothing was pressed: '$named' is not there, or takes no press now."),
+        .Refused => fail .Failed("The program did not say that it took the press of '$named'. Look before you press it again."),
+    }
     // What the button did takes a moment, and it may also close the window.
     std.time.sleep(std.time.millis(300))
     let after = screen.look(target, .Controls, [])?

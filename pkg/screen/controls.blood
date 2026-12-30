@@ -46,15 +46,29 @@ priv const BUTTONS: [str; 7] = ["button", "push button", "toggle button", "check
 /// Presses a control without the pointer or the keyboard, which other agents may use meanwhile. `.None` when it is not
 /// sure which one is meant, or when it takes no press now, and nothing was done then.
 priv fn press_directly(screen: Screen, target: Target, words: Vec<str>) -> Option<str> needs { Machine } {
+    if press_once(screen, target, words) is .Done(said) { .Some(said.clone()) } else { .None }
+}
+
+/// What came of a press. Only one that was not sent may be tried again, because a button may buy something.
+priv enum Pressed { Done(str), Unsent, Refused }
+
+priv fn press_once(screen: Screen, target: Target, words: Vec<str>) -> Pressed needs { Machine } {
     let left = words.filter { word => word != "--no-changes" && word != "--listed" }
     let role = take_option(mut left, "--role") ?? ""
-    if left.len() != 1 { return .None }
+    if left.len() != 1 { return .Unsent }
     let fits = meant_by(listed_before(target), left[0], role)
-    if fits.len() != 1 || !(BUTTONS.any { name => fits[0].role == name }) { return .None }
-    let .Some(bus) = bus_for(screen, target) else { return .None }
-    let is_done = if find_node(mut bus, target, fits[0]) is .Some((_, node)) { have_state(mut bus, [node.clone()], ENABLED)[0] && have_state(mut bus, [node.clone()], SHOWING)[0] && press_node(mut bus, node) } else { false }
+    if fits.len() != 1 || !(BUTTONS.any { name => fits[0].role == name }) { return .Unsent }
+    let .Some(bus) = bus_for(screen, target) else { return .Unsent }
+    let done: Option<bool> = .None
+    if find_node(mut bus, target, fits[0]) is .Some((_, node)) {
+        if have_state(mut bus, [node.clone()], ENABLED)[0] && have_state(mut bus, [node.clone()], SHOWING)[0] { done = .Some(press_node(mut bus, node)) }
+    }
     close_bus(move bus)
-    if is_done { .Some("pressed ${fits[0].role} '${fits[0].name}'\n") } else { .None }
+    match done {
+        .None => .Unsent,
+        .Some(true) => .Done("pressed ${fits[0].role} '${fits[0].name}'\n"),
+        .Some(false) => .Refused,
+    }
 }
 
 /// Whether a box is on, and `.None` when it is not sure which one is meant.
