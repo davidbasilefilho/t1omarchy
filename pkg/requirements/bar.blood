@@ -304,7 +304,7 @@ PanelWindow {
   }
 
   // The pointer of the agent: a dot that goes ahead in its ring, and the ring, which swings after it in an arc. The dot stretches on
-  // its way. Both rise before they are pressed down, and stay down while they drag. While the agent writes, they beat.
+  // its way, and the ring a little. Both rise before they are pressed down, and stay down while they drag. While the agent writes, they beat.
   Item {
     id: pointer
     property bool known: false
@@ -359,6 +359,7 @@ PanelWindow {
       }
 
       Round {
+        stretch: 1 + (pointer.stretch - 1) / 4
         height: 32
         color: Qt.alpha(root.quiet, pointer.drags ? 0.7 : 0.35)
         border { width: 3; color: root.quiet }
