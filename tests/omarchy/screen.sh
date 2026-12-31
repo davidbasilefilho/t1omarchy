@@ -331,6 +331,9 @@ END
 vm "cat >~/agent/shop.html" <<'END'
 <!doctype html><title>Shop</title><label>Name <input></label> <button onclick="document.title = 'Ordered by ' + document.querySelector('input').value">Place order</button>
 END
+vm "cat >~/agent/sends.html" <<'END'
+<!doctype html><title>Sends</title><input type=file id=file hidden onchange="document.title = 'Sends ' + files[0].name"> <button onclick="file.click()">Choose</button>
+END
 vm "cat >~/agent/page.html" <<'END'
 <!doctype html><meta charset=utf-8><title>Form</title>
 <label>City <input autofocus oninput="document.title = 'Form for ' + value"></label> <label>Code <input type=password></label>
@@ -405,6 +408,23 @@ if screen use "$window" controls >/dev/null 2>&1; then
   becomes "Ordered by Ana"
   screen use "$window" controls | grep "controls\[2\]"
 fi
+# The dialog for a file, which the portal of the desktop opens, is one more window of the agent and not in front of the person.
+sends=$(screen browser "file://$HOME/agent/sends.html" | ~/agent/the)
+if screen use "$sends" controls >/dev/null 2>&1; then
+  screen use "$sends" press Choose
+  for _ in {1..50}; do [[ $(screen windows | grep -c '^  p') == 3 ]] && break; sleep 0.2; done
+  hyprctl -j clients | jq -c '.[] | [.class, .title, .workspace.name, .tags]'
+  screen windows
+  [[ $(screen windows | grep -c '^  p') == 3 ]]
+  [[ $(hyprctl -j clients | jq '[.[] | select(.workspace.name == "special:t1omarchy-apart")] | length') == 3 ]]
+  [[ $(hyprctl -j activewindow | jq -r .class) == person ]]
+  dialog=$(screen windows | grep '^  p' | grep -v 'Sends\|Shop\|Ordered' | grep -oP '^  \Kp[0-9a-f]+')
+  screen key "$dialog" Escape
+  for _ in {1..50}; do [[ $(screen windows | grep -c '^  p') == 2 ]] && break; sleep 0.2; done
+  [[ $(screen windows | grep -c '^  p') == 2 ]]
+fi
+screen close "$sends"
+sleep 1
 # A page that comes late is there in the answer.
 cd ~/agent; python3 -c 'import http.server, time
 class Slow(http.server.SimpleHTTPRequestHandler):

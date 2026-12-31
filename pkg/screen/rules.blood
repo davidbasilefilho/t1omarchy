@@ -140,18 +140,68 @@ local function describe_guests()
   local text = desktop(GUESTS .. [[
     local lines = {}
     for _, window in ipairs(hl.get_windows()) do
-      lines[#lines + 1] = table.concat({ "p" .. window.stable_id, window.class, (window.title:gsub("%c", " ")), window.address, window.pid }, "\t")
+      local tags = type(window.tags) == "table" and table.concat(window.tags, " ") or tostring(window.tags)
+      lines[#lines + 1] = table.concat({ "p" .. window.stable_id, window.class, (window.title:gsub("%c", " ")), window.address, window.pid, tags:match("t1omarchy%-of%-(%x+)") or "" }, "\t")
     end
     answer(table.concat(lines, "\n"))
   ]])
   for line in text:gmatch("[^\n]+") do
-    local id, class, title, address, pid = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.-)$")
+    local id, class, title, address, pid, from = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.-)\t(.-)$")
+    guests[id] = guests[id] or guests["p" .. from]
     if guests[id] then found[id] = { class = class, title = title, address = address, pid = pid } end
   end
   for id in pairs(guests) do
     if not found[id] then guests[id] = nil end
   end
   return found
+end
+
+-- A page that wants a file or another choice asks the portal, whose dialog would come up in front of the person. So for
+-- a while after an agent did something in a guest, such a dialog opens beside the guest and becomes one too, by a tag
+-- with the number of the guest. The portal has the request under the name of the program that asked, which tells the
+-- dialogs of other programs apart. For one that the same browser asked for, the person has to be in the browser.
+local ASKED = [[
+  busctl --user --timeout=1 tree --list org.freedesktop.portal.Desktop | grep -oP "request/\\K[0-9_]+(?=/)" | sort -u | while read -r name; do
+    busctl --user --timeout=1 call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s ":${name/_/.}"
+  done 2>/dev/null
+]]
+local DIALOGS = [[
+  if t1omarchy_dialogs then t1omarchy_dialogs() end
+  local guest = hl.get_window("stableid:" .. id)
+  if not guest then answer("") end
+  local fresh, listener = true, nil
+  local function finish()
+    if listener then listener:remove() end
+    listener = nil
+    if t1omarchy_dialogs == finish then t1omarchy_dialogs = nil end
+  end
+  local function is_for_guest(window)
+    local file = io.open("/proc/" .. window.pid .. "/cgroup")
+    local service = file and file:read("a") or ""
+    if file then file:close() end
+    if not service:match("portal") then return false end
+    local active = hl.get_active_window()
+    if not fresh and active and active.pid == guest.pid then return false end
+    local pipe = io.popen(asked)
+    local found = pipe:read("a")
+    pipe:close()
+    return ("\n" .. found):find("\nu " .. guest.pid .. "\n", 1, true) ~= nil
+  end
+  -- It goes to the guest before it opens. Once it is open it has taken the focus, and Hyprland no longer draws it there.
+  listener = hl.on("window.open_early", function(window)
+    if not guest.workspace or not is_for_guest(window) then return end
+    local name = "stableid:" .. window.stable_id
+    hl.dispatch(hl.dsp.window.move({ workspace = guest.workspace.name, follow = false, window = name }))
+    for _, tag in ipairs({ "+t1omarchy-guest", "+t1omarchy-of-" .. id }) do hl.dispatch(hl.dsp.window.tag({ tag = tag, window = name })) end
+    finish()
+  end)
+  t1omarchy_dialogs = finish
+  hl.timer(function() fresh = false end, { type = "oneshot", timeout = 1500 })
+  hl.timer(finish, { type = "oneshot", timeout = 10000 })
+]]
+
+local function expect_dialogs(id)
+  desktop(GUESTS .. ("local id, asked = %q, %q\n"):format(id:sub(2), ASKED) .. DIALOGS)
 end
 
 -- Guests that closed count until the next describe_guests().
@@ -288,6 +338,7 @@ local function act(workspace, id)
   last[holder(workspace)], last_of_all = workspace, workspace
   asked[workspace] = nil
   refresh()
+  if guests[id] then expect_dialogs(id) end
 end
 
 -- Puts the person in the window where the agent stopped, so that they can type at once.
