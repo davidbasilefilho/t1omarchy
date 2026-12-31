@@ -419,9 +419,16 @@ if screen use "$sends" controls >/dev/null 2>&1; then
   [[ $(hyprctl -j clients | jq '[.[] | select(.workspace.name == "special:t1omarchy-apart")] | length') == 3 ]]
   [[ $(hyprctl -j activewindow | jq -r .class) == person ]]
   dialog=$(screen windows | grep '^  p' | grep -v 'Sends\|Ordered' | grep -oP '^  \Kp[0-9a-f]+')
+  screen use "$dialog" press Agent --no-changes
+  sleep 1
   screen type "$dialog" sends.html
-  sleep 2
-  screen key "$dialog" Return
+  # The search takes its time on a slow computer, and Return without a result does nothing.
+  for _ in {1..5}; do
+    sleep 3
+    screen key "$dialog" Return || true
+    becomes "Sends sends.html" && break
+  done
+  screen windows
   becomes "Sends sends.html"
   [[ $(screen windows | grep -c '^  p') == 2 ]]
 fi
