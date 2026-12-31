@@ -128,7 +128,13 @@ priv fn take_step(running: screen.Screen, words: Vec<str>) needs { screen.Machin
             let seconds: Option<u64> = .None
             let title = ""
             for option in options { if (try { std.num.parse_u64(option)? }.ok()) is .Some(most) { seconds = .Some(most) } else { title = option.clone() } }
-            let window = running.wait_for_new(place.known, place.windows, title, seconds)?
+            // The step before answered a dialog. Often another one comes, as whether to replace a file, but when none does the
+            // steps go on in the window behind it, where an agent that writes this means to be.
+            let has_closed = place.windows.len() < had && !place.windows.is_empty() && title.is_empty() && seconds.is_none()
+            let window = running.wait_for_new(place.known, place.windows, title, if has_closed { .Some(1) } else { seconds }) catch {
+                screen.Error.Failed(_) if has_closed => return save_place(file, Place { known: open, windows: place.windows.clone(), way: "", listed: "" })?,
+                _ => ?,
+            }
             let _ = running.first_look(window.id, .None)?
             // A step may open two windows, and a person has the last one in front and the other one after it.
             let came = running.windows()?.filter { other => !place.known.contains(other.id) && !place.windows.contains(other.id) }
