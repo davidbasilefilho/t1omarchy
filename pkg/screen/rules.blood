@@ -161,7 +161,7 @@ end
 -- with the number of the guest. The portal has the request under the name of the program that asked, which tells the
 -- dialogs of other programs apart. For one that the same browser asked for, the person has to be in the browser.
 local ASKED = [[
-  busctl --user --timeout=1 tree --list org.freedesktop.portal.Desktop | grep -oP "request/\\K[0-9_]+(?=/)" | sort -u | while read -r name; do
+  busctl --user --timeout=1 tree --list org.freedesktop.portal.Desktop | grep -oP "request/\\K[0-9_]+(?=/)" | while read -r name; do
     busctl --user --timeout=1 call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s ":${name/_/.}"
   done 2>/dev/null
 ]]
@@ -169,10 +169,17 @@ local DIALOGS = [[
   if t1omarchy_dialogs then t1omarchy_dialogs() end
   local guest = hl.get_window("stableid:" .. id)
   if not guest then answer("") end
-  local fresh, listener = true, nil
+  if not guest.workspace then answer("") end
+  local fresh, listeners, person, dialog = true, {}, nil, nil
+  -- Hyprland draws a window that nobody sees, and gives it no focus, only when a rule sent it there before it came. So the
+  -- rule is for all that is called as the dialogs of portals, and one that is for the person comes back at once.
+  local rule = hl.window_rule({ name = "t1omarchy-dialogs", match = { class = "(?i).*(portal|chooser).*" },
+    workspace = guest.workspace.name .. " silent", no_initial_focus = true, focus_on_activate = false, render_unfocused = true })
+  rule:set_enabled(true)
   local function finish()
-    if listener then listener:remove() end
-    listener = nil
+    for _, listener in ipairs(listeners) do listener:remove() end
+    listeners = {}
+    rule:set_enabled(false)
     if t1omarchy_dialogs == finish then t1omarchy_dialogs = nil end
   end
   local function is_for_guest(window)
@@ -185,15 +192,32 @@ local DIALOGS = [[
     local pipe = io.popen(asked)
     local found = pipe:read("a")
     pipe:close()
-    return ("\n" .. found):find("\nu " .. guest.pid .. "\n", 1, true) ~= nil
+    -- A dialog that is still open has its request too, so a new one needs one more.
+    local asks = 0
+    for pid in found:gmatch("%d+") do if tonumber(pid) == guest.pid then asks = asks + 1 end end
+    for _, other in ipairs(hl.get_windows()) do
+      local of = table.concat(type(other.tags) == "table" and other.tags or {}, " "):match("t1omarchy%-of%-(%x+)")
+      local from = of and hl.get_window("stableid:" .. of)
+      if from and from.pid == guest.pid then asks = asks - 1 end
+    end
+    return asks > 0
   end
-  -- It goes to the guest before it opens. Once it is open it has taken the focus, and Hyprland no longer draws it there.
-  listener = hl.on("window.open_early", function(window)
-    if not guest.workspace or not is_for_guest(window) then return end
-    local name = "stableid:" .. window.stable_id
-    hl.dispatch(hl.dsp.window.move({ workspace = guest.workspace.name, follow = false, window = name }))
-    for _, tag in ipairs({ "+t1omarchy-guest", "+t1omarchy-of-" .. id }) do hl.dispatch(hl.dsp.window.tag({ tag = tag, window = name })) end
-    finish()
+  -- Before it opens, because one that no rule knew has the focus then.
+  listeners[1] = hl.on("window.open_early", function(window)
+    person = hl.get_active_window()
+    if is_for_guest(window) then dialog = window.stable_id end
+  end)
+  listeners[2] = hl.on("window.open", function(window)
+    local name, there = "stableid:" .. window.stable_id, guest.workspace.name
+    if window.stable_id == dialog then
+      for _, tag in ipairs({ "+t1omarchy-guest", "+t1omarchy-of-" .. id }) do hl.dispatch(hl.dsp.window.tag({ tag = tag, window = name })) end
+      if window.workspace.name ~= there then hl.dispatch(hl.dsp.window.move({ workspace = there, follow = false, window = name })) end
+      finish()
+    elseif window.workspace.name == there and (window.class:lower():match("portal") or window.class:lower():match("chooser")) then
+      local here = person and person.workspace and person.workspace.name or tostring(hl.get_active_monitor().active_workspace.id)
+      hl.dispatch(hl.dsp.window.move({ workspace = here, follow = false, window = name }))
+      hl.dispatch(hl.dsp.focus({ window = name }))
+    end
   end)
   t1omarchy_dialogs = finish
   hl.timer(function() fresh = false end, { type = "oneshot", timeout = 1500 })

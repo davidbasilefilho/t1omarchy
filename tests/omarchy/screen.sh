@@ -418,9 +418,11 @@ if screen use "$sends" controls >/dev/null 2>&1; then
   [[ $(screen windows | grep -c '^  p') == 3 ]]
   [[ $(hyprctl -j clients | jq '[.[] | select(.workspace.name == "special:t1omarchy-apart")] | length') == 3 ]]
   [[ $(hyprctl -j activewindow | jq -r .class) == person ]]
-  dialog=$(screen windows | grep '^  p' | grep -v 'Sends\|Shop\|Ordered' | grep -oP '^  \Kp[0-9a-f]+')
-  screen key "$dialog" Escape
-  for _ in {1..50}; do [[ $(screen windows | grep -c '^  p') == 2 ]] && break; sleep 0.2; done
+  dialog=$(screen windows | grep '^  p' | grep -v 'Sends\|Ordered' | grep -oP '^  \Kp[0-9a-f]+')
+  screen type "$dialog" sends.html
+  sleep 2
+  screen key "$dialog" Return
+  becomes "Sends sends.html"
   [[ $(screen windows | grep -c '^  p') == 2 ]]
 fi
 screen close "$sends"
