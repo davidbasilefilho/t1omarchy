@@ -430,12 +430,12 @@ pub fn Screen.settle_started(screen: Screen, window: Window) needs { Machine } f
     let terminal = std.path.join(folder()?, "text-${target.process}")
     if (try { std.sys.Fs.exists(terminal)? }.ok()) == .Some(true) { return }
     // An app may take its own name only after its window came, as LibreOffice.
-    let window = screen.windows()?.find { other => other.id == window.id } ?? window
-    let can_remember = !window.program.is_empty() && !window.program.contains("/")
-    let alone = std.path.join(std.path.join(programs(), window.program), ".alone")
+    let named = screen.windows()?.find { other => other.id == window.id } ?? window
+    let can_remember = !named.program.is_empty() && !named.program.contains("/")
+    let alone = std.path.join(std.path.join(programs(), named.program), ".alone")
     let was_alone = can_remember && (try { std.sys.Fs.exists(alone)? }.ok()) == .Some(true)
-    let known = known_dialogs(window.program)?
-    let most: u64 = if can_remember && has_welcomed(window.program)? { if was_alone { 500 } else { 1500 } } else if was_alone { 100 } else if known.is_empty() { 1200 } else { 350 }
+    let known = known_dialogs(named.program)?
+    let most: u64 = if can_remember && has_welcomed(named.program)? { if was_alone { 500 } else { 1500 } } else if was_alone { 100 } else if known.is_empty() { 1200 } else { 350 }
     let has_guest = screen.settle_before_guests(window.id, most)?
     if !can_remember || has_guest != was_alone { return }
     // Without this it is only slower the next time.
