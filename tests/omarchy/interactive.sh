@@ -38,10 +38,10 @@ before=$(state)
 vm 'mkdir -p ~/.t3/userdata && echo "{\"pid\":$$}" >~/.t3/userdata/server-runtime.json; ./t1omarchy setup interactive --add t3-code --no-snapshot' &&
   fail "the service was set up beside the window of T3 Code"
 expect interactive missing t3-code
-vm ./t1omarchy setup interactive --add temporary-files,claude-code,agent-sudo,t3-code,screen-skill
+vm ./t1omarchy setup interactive --add temporary-files,disk-room,claude-code,agent-sudo,t3-code,screen-skill
 vm curl -fsS --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:3773/ || fail "T3 Code does not answer"
 expect_agent_sudo yes
-expect interactive ready agent-sudo claude-code codex linger t3-code screen-skill
+expect interactive ready agent-sudo claude-code codex disk-room linger t3-code screen-skill
 vm 'grep -q "^## Sudo" ~/.agents/AGENTS.md && grep -q "^name: omarchydive-computer-use" ~/.claude/skills/omarchydive-computer-use/SKILL.md' || fail "the agents have no instructions"
 # As with an update of Omarchy.
 vm '! command -v omarchy-agent-skills-link >/dev/null || omarchy-agent-skills-link /usr/share/omarchy'

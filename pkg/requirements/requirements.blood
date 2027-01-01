@@ -135,6 +135,17 @@ pub fn all() -> Vec<Requirement> {
             })
         },
         Requirement {
+            id: "disk-room"
+            title: "The disk keeps room for new blocks"
+            why: "programs wait for seconds to save a file while others write a lot"
+            interactive: .Optional
+            check: .Succeeds(["bash", "-c", disk_room(.Check)])
+            setup: .Some(Setup {
+                run: disk_room(.Run)
+                undo: disk_room(.Undo)
+            })
+        },
+        Requirement {
             id: "agent-sudo"
             title: "Agents use sudo without the password"
             why: "an agent stops at a password that it must never get"
@@ -244,6 +255,31 @@ pub fn all() -> Vec<Requirement> {
 priv fn passwordless_login(action: Action) -> str {
     let (newer, stable) = if action == .Undo { ("--disable", "--disable") } else { ("", "always") }
     "if command -v omarchy-security-passwordless-login >/dev/null; then omarchy-security-passwordless-login $newer; else omarchy-setup-security-passwordless-login $stable; fi"
+}
+
+/// Btrfs gives out the disk in large blocks, and a disk with free space in old blocks but none left to give out makes
+/// every small write wait. The kernel can empty old blocks by itself once few are left, but only when told to. What is
+/// already crowded is emptied here in small steps, the emptiest blocks first, because a balance of everything would
+/// write the whole disk again. Another file system, or a kernel without this, needs nothing.
+priv fn disk_room(action: Action) -> str {
+    r#"[[ $(findmnt -no FSTYPE /) == btrfs ]] && cd "/sys/fs/btrfs/$(findmnt -no UUID /)" && [[ -e allocation/data/dynamic_reclaim ]] || exit 0
+file=/etc/tmpfiles.d/t1omarchy-btrfs.conf
+# Less than 5 GiB to give out, with more than 10 GiB free in blocks that are in use.
+is_crowded() {
+  local sectors=$(cat devices/*/size | paste -sd+) given=$(cat allocation/{data,metadata,system}/disk_total | paste -sd+)
+  ((($sectors) * 512 - ($given) < 5 << 30 && $(<allocation/data/disk_total) - $(<allocation/data/bytes_used) > 10 << 30))
+}
+case @ACTION@ in
+  check) [[ $(<allocation/data/dynamic_reclaim) == 1 ]] && grep -qrs '^w.*/data/dynamic_reclaim' /etc/tmpfiles.d && ! is_crowded ;;
+  run)
+    echo 'w /sys/fs/btrfs/*-*/allocation/data/dynamic_reclaim - - - - 1' | sudo tee "$file" >/dev/null && sudo systemd-tmpfiles --create "$file" || exit 1
+    for used in 5 15 30 60,limit=20; do
+      is_crowded || break
+      sudo btrfs balance start "-dusage=$used" / || exit 1
+    done
+    ;;
+  undo) [[ ! -e $file ]] || { sudo rm "$file" && echo 0 | sudo tee /sys/fs/btrfs/*-*/allocation/data/dynamic_reclaim >/dev/null; } ;;
+esac"#.replace("@ACTION@", word_of(action))
 }
 
 /// Omarchy asks for a password in a window when it has no terminal, and over SSH there is no window.

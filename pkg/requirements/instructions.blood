@@ -90,13 +90,13 @@ priv const SUDO_NOTE: str = r#"<!-- t1omarchy: sudo -->
 
 ## Sudo
 
-`t1omarchy` runs coding-agent `sudo` and `sudo -n` without a password; run needed commands yourself rather than handing them to the person. Commands started elsewhere (`systemd-run`, `cron`, services, detached terminal multiplexers) are not the agent and are refused. If `sudo` asks for a password, setup is off (`t1omarchy check`): say so; never ask for, look for, type, or work around it.
+`t1omarchy` runs coding-agent `sudo` and `sudo -n` without a password; run needed commands yourself, and never plan or describe a step as one the person must do or type a password for. Commands started elsewhere (`systemd-run`, `cron`, services, detached terminal multiplexers) are not the agent and are refused. If `sudo` asks for a password, setup is off (`t1omarchy check`): say so; never ask for, look for, type, or work around it.
 <!-- end of t1omarchy: sudo -->"#
 
 priv fn skill() -> str {
     r#"---
 name: omarchydive-computer-use
-description: "Computer use and browser use of the whole computer: any app, site, browser, or window. Use for anything that must be seen, watched, heard, read on a page no other tool opens, clicked, filled in, signed in to, or done in a desktop app."
+description: "Computer use and browser use of the whole computer: any app, site, browser, or window. Use for anything that must be seen, watched, heard, read on a page no other tool opens, clicked, filled in, signed in to, or done in a desktop app, and before a command, script or test that may open a window."
 agent-screen: t1omarchy screen
 ---
 
@@ -125,9 +125,9 @@ Use every sense that adds something: look at what is shown, listen if you can he
 
 ## Opening
 
-`t1omarchy screen browser <ADDRESS>` opens a hidden window of the person's own browser. Its sign-ins open pages that refuse other tools, and you act there as them. If the command says they have not allowed agents, read the web another way. `t1omarchy screen browser --window <W> <ADDRESS>` reuses a window.
+`t1omarchy screen browser <ADDRESS>` opens a hidden window of the person's own browser. Its sign-ins open pages that refuse other tools, and you act there as them. If the command says they have not allowed agents, read the web another way. `t1omarchy screen browser --window <W> <ADDRESS>` reuses a window. When a page asks for a file, `new` goes to the dialog, where `type` with the name of the file finds it and `key` Return sends it.
 
-`t1omarchy screen open <PROGRAM> [ARGS...]` or `open <FILE>` starts a desktop app, which its bare name in a shell would put on the person's desktop.
+`t1omarchy screen open <PROGRAM> [ARGS...]` or `open <FILE>` starts a desktop app, which its bare name in a shell would put on the person's desktop. Start a script or test that opens windows the same way, and every window of its programs stays hidden too.
 
 Both answer once it is ready, with the window name and numbered controls. `open` also gives `known`, the dialogs agents met there before, with the step that opens each and the names inside, so even a dialog of several pages fits into one program. `(no name)` there is a field for `press --text`. If `numbers` appears, type decimals that way.
 

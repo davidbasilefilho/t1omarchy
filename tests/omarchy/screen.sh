@@ -100,7 +100,11 @@ set -ex
 # What the desktop starts for an app, as its portal, takes the same way.
 ~/t1omarchy screen open foot sh -c 'xdg-open "https://example.org/one?a=1&b=]])"; gio open https://example.org/two
   busctl --user call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.OpenURI OpenURI "ssa{sv}" "" https://example.org/three 0; $(command -v chromium || echo google-chrome-stable) https://example.org/five; sleep 60' >~/agent/heard
-for _ in {1..50}; do ~/t1omarchy screen windows >>~/agent/heard; grep -q /five ~/agent/heard && break; sleep 0.2; done
+for _ in {1..50}; do
+  ~/t1omarchy screen windows >>~/agent/heard
+  grep -q /two ~/agent/heard && grep -q /three ~/agent/heard && grep -q /five ~/agent/heard && break
+  sleep 0.2
+done
 cat ~/agent/heard
 for address in "one?a=1&b=]])" two three five; do grep -F "https://example.org/$address" ~/agent/heard; done
 ! pgrep -a chrom | grep "example.org" || exit 1
@@ -331,6 +335,9 @@ END
 vm "cat >~/agent/shop.html" <<'END'
 <!doctype html><title>Shop</title><label>Name <input></label> <button onclick="document.title = 'Ordered by ' + document.querySelector('input').value">Place order</button>
 END
+vm "cat >~/agent/sends.html" <<'END'
+<!doctype html><title>Sends</title><input type=file id=file hidden onchange="document.title = 'Sends ' + files[0].name"> <button onclick="file.click()">Choose</button>
+END
 vm "cat >~/agent/page.html" <<'END'
 <!doctype html><meta charset=utf-8><title>Form</title>
 <label>City <input autofocus oninput="document.title = 'Form for ' + value"></label> <label>Code <input type=password></label>
@@ -405,6 +412,32 @@ if screen use "$window" controls >/dev/null 2>&1; then
   becomes "Ordered by Ana"
   screen use "$window" controls | grep "controls\[2\]"
 fi
+# The dialog for a file, which the portal of the desktop opens, is one more window of the agent and not in front of the person.
+sends=$(screen browser "file://$HOME/agent/sends.html" | ~/agent/the)
+if screen use "$sends" controls >/dev/null 2>&1; then
+  screen use "$sends" press Choose
+  for _ in {1..50}; do [[ $(screen windows | grep -c '^  p') == 3 ]] && break; sleep 0.2; done
+  hyprctl -j clients | jq -c '.[] | [.class, .title, .workspace.name, .tags]'
+  screen windows
+  [[ $(screen windows | grep -c '^  p') == 3 ]]
+  [[ $(hyprctl -j clients | jq '[.[] | select(.workspace.name == "special:t1omarchy-apart")] | length') == 3 ]]
+  [[ $(hyprctl -j activewindow | jq -r .class) == person ]]
+  dialog=$(screen windows | grep '^  p' | grep -v 'Sends\|Ordered' | grep -oP '^  \Kp[0-9a-f]+')
+  screen use "$dialog" press Agent --no-changes
+  sleep 1
+  screen type "$dialog" sends.html
+  # The search takes its time on a slow computer, and Return without a result does nothing.
+  for _ in {1..5}; do
+    sleep 3
+    screen key "$dialog" Return || true
+    becomes "Sends sends.html" && break
+  done
+  screen windows
+  becomes "Sends sends.html"
+  [[ $(screen windows | grep -c '^  p') == 2 ]]
+fi
+screen close "$sends"
+sleep 1
 # A page that comes late is there in the answer.
 cd ~/agent; python3 -c 'import http.server, time
 class Slow(http.server.SimpleHTTPRequestHandler):
@@ -652,6 +685,30 @@ sleep 2
 becomes true
 (setsid --fork bash -c '~/t1omarchy screen toggle &')
 becomes false
+# The screen ends, or is killed, in front of the person, also right after something closed: they are back where they came
+# from, and see their window.
+under() { hyprctl -j monitors | jq -r '.[0].activeWorkspace.name'; }
+home=$(under)
+other=$((home % 10 + 1))
+hyprctl dispatch 'hl.dsp.exec_cmd([[foot --app-id returns]])'
+for _ in {1..50}; do hyprctl -j clients | grep -q returns && break; sleep 0.1; done
+for way in stop kill; do
+  ~/t1omarchy screen claim "$other"
+  ~/t1omarchy screen open --workspace "$other" foot
+  ~/t1omarchy screen show "$other"
+  becomes true
+  [[ $(under) != "$home" && $(hyprctl getprop class:returns opacity) == 0 ]]
+  hyprctl eval 't1omarchy.closes = 1'
+  if [[ $way == stop ]]; then ~/t1omarchy screen stop; else kill -KILL "$(hyprctl -j clients | jq -r '.[] | select(.class == "aquamarine") | .pid')"; fi
+  becomes false
+  for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
+  sleep 0.5
+  hyprctl -j activewindow | jq -c '{class, workspace}'
+  [[ $(up) == false && $(under) == "$home" && $(hyprctl getprop class:returns opacity) == 1 ]]
+  hyprctl eval 't1omarchy.closes = nil'
+done
+pkill -f 'app-id returns'
+~/t1omarchy screen open foot
 END
 vm 'cd ~/agent && ./claude opens' || fail "the button opened an empty screen, or none"
 
