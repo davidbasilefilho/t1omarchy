@@ -4,7 +4,7 @@ How to write: plain, calm US English in Markdown that a person also enjoys readi
 
 Header (YAML front matter), exactly:
 name: omarchydive-computer-use
-description: "Computer use and browser use of the whole computer: any app, site, browser, or window. Use for anything that must be seen, watched, heard, read on a page no other tool opens, clicked, filled in, signed in to, or done in a desktop app."
+description: "Computer use and browser use of the whole computer: any app, site, browser, or window. Use for anything that must be seen, watched, heard, read on a page no other tool opens, clicked, filled in, signed in to, or done in a desktop app, and before a command, script or test that may open a window."
 agent-screen: t1omarchy screen
 
 Aim: the person asks for a result in ordinary words and never names a tool. The agent finds the way that gives what the task needs, does it right, in as few commands and as little time as possible, without disturbing the person. Most of the time of a task goes to the agent's own turns, about five seconds each, and little to the commands, most of which take well under a second. So what makes a task fast is fewer turns and less to write: the whole task, or as much of it as is known, goes into one program for `t1omarchy screen do`, and nothing is looked at that an answer already said. The skill leads with this way of working, because agents otherwise go one command at a time.
@@ -33,7 +33,7 @@ Facts, a whole task in one command:
 - Every step waits by itself until the program is done, so the program needs no `sleep`. At the end comes one short answer with the open windows, and the controls of a dialog that was left open.
 - `open` also gives `known`: the dialogs that agents met in this program before, with the step that opens each and the names in it. They are not open. With them the whole task can be written in one program, without looking at each dialog first. A dialog that asks page by page has one entry for each page, whose `opens` names the button and the page before it, so all its pages are filled in one program too: `press Poster "Next >"`, then the fields of the next page, up to the button that ends it. `(no name)` there is a field for `press --text`.
 - `open` also gives `numbers` when the programs of this computer write a decimal with a comma, as in 4,2 cm. Numbers are then typed that way.
-- A program with a window is started with `t1omarchy screen open`, or `open` inside `do`, and never by its own name in a shell, because there it would open on the person's own desktop.
+- A program with a window is started with `t1omarchy screen open`, or `open` inside `do`, and never by its own name in a shell, because there it would open on the person's own desktop. The same goes for a script or test that starts such a program: with `open`, every window that it or its children show later stays hidden too, as the progress window of a plugin, and hiding one window by a rule does not do that.
 - What the agent does not know yet, such as the names in an unknown dialog, is shown by one program that ends with that dialog open, or decided inside the program with `controls --find` or `text`. Names in common dialogs are known well enough to try, because a wrong one costs nothing but the line.
 - Example, to be given in the skill as it stands:
 ```sh
