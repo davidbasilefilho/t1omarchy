@@ -685,11 +685,13 @@ becomes false
 # from, and see their window.
 under() { hyprctl -j monitors | jq -r '.[0].activeWorkspace.name'; }
 home=$(under)
+other=$((home % 10 + 1))
 hyprctl dispatch 'hl.dsp.exec_cmd([[foot --app-id returns]])'
 for _ in {1..50}; do hyprctl -j clients | grep -q returns && break; sleep 0.1; done
 for way in stop kill; do
-  ~/t1omarchy screen open --workspace $((home % 10 + 1)) foot
-  ~/t1omarchy screen show $((home % 10 + 1))
+  ~/t1omarchy screen claim "$other"
+  ~/t1omarchy screen open --workspace "$other" foot
+  ~/t1omarchy screen show "$other"
   becomes true
   [[ $(under) != "$home" && $(hyprctl getprop class:returns opacity) == 0 ]]
   hyprctl eval 't1omarchy.closes = 1'
@@ -699,6 +701,7 @@ for way in stop kill; do
   sleep 0.5
   hyprctl -j activewindow | jq -c '{class, workspace}'
   [[ $(up) == false && $(under) == "$home" && $(hyprctl getprop class:returns opacity) == 1 ]]
+  hyprctl eval 't1omarchy.closes = nil'
 done
 pkill -f 'app-id returns'
 ~/t1omarchy screen open foot

@@ -433,10 +433,22 @@ local FOLLOW = [[
       t1omarchy[what] = left > 0 and left or nil
     end, { type = "oneshot", timeout = timeout })
   end
+  local function leave()
+    if #t1omarchy.listeners == 0 then return end
+    stop()
+    hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
+    t1omarchy.hides = nil
+    -- One step that also changed the workspace led to a window of the person, and they stay with it.
+    if not t1omarchy.moves then focus(t1omarchy.home) end
+    tell("screen.look()")
+  end
   -- The person stays when only the focus went elsewhere.
   local function stay()
     hl.timer(function()
-      if t1omarchy.ends then return end
+      if t1omarchy.ends then
+        if not is_up(monitor) then leave() end
+        return
+      end
       focus(block + t1omarchy.shown)
       if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
     end, { type = "oneshot", timeout = 1 })
@@ -455,12 +467,7 @@ local FOLLOW = [[
       hl.on("workspace.special_active", function(_, on)
         if not on or on.name ~= name or is_up(on) then return end
         if (t1omarchy.closes or t1omarchy.emptied) and not t1omarchy.leaves and not t1omarchy.moves and not t1omarchy.ends then return stay() end
-        stop()
-        hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
-        t1omarchy.hides = nil
-        -- One step that also changed the workspace led to a window of the person, and they stay with it.
-        if not t1omarchy.moves then focus(t1omarchy.home) end
-        tell("screen.look()")
+        leave()
       end),
       -- What covered the screen for a moment, as what takes a picture of it, gives the focus back when it closes. Hyprland
       -- may give it to a window beneath or on another workspace and put the screen away for that, and the person did not
