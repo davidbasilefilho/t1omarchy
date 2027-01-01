@@ -186,7 +186,8 @@ local DIALOGS = [[
     local file = io.open("/proc/" .. window.pid .. "/cgroup")
     local service = file and file:read("a") or ""
     if file then file:close() end
-    if not service:match("portal") then return false end
+    -- What shares the screen of the person, or takes a picture of it, is theirs to allow, whoever asked.
+    if not service:match("portal") or service:match("portal%-hyprland") or service:match("portal%-wlr") then return false end
     local active = hl.get_active_window()
     if not fresh and active and active.pid == guest.pid then return false end
     local pipe = io.popen(asked)
