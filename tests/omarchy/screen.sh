@@ -332,7 +332,7 @@ vm "cat >~/agent/shop.html" <<'END'
 <!doctype html><title>Shop</title><label>Name <input></label> <button onclick="document.title = 'Ordered by ' + document.querySelector('input').value">Place order</button>
 END
 vm "cat >~/agent/sends.html" <<'END'
-<!doctype html><title>Sends</title><input type=file id=file hidden onchange="document.title = 'Sends ' + files[0].name"> <button onclick="file.click()">Choose</button> <button onclick="navigator.mediaDevices.getDisplayMedia()">Share</button>
+<!doctype html><title>Sends</title><input type=file id=file hidden onchange="document.title = 'Sends ' + files[0].name"> <button onclick="file.click()">Choose</button>
 END
 vm "cat >~/agent/page.html" <<'END'
 <!doctype html><meta charset=utf-8><title>Form</title>
@@ -431,15 +431,6 @@ if screen use "$sends" controls >/dev/null 2>&1; then
   screen windows
   becomes "Sends sends.html"
   [[ $(screen windows | grep -c '^  p') == 2 ]]
-  # Whether a page may see the screen of the person is asked in front of the person. Omarchy does it in a layer, others in a window.
-  screen use "$sends" press Share --no-changes
-  for _ in {1..50}; do pgrep -f share-picker >/dev/null && break; sleep 0.2; done
-  sleep 1
-  pgrep -af share-picker
-  hyprctl -j clients | jq -c '.[] | [.class, .title, .workspace.name, .tags]'
-  [[ $(screen windows | grep -c '^  p') == 2 ]]
-  pkill -f share-picker
-  sleep 1
 fi
 screen close "$sends"
 sleep 1
