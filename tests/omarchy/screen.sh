@@ -681,6 +681,27 @@ sleep 2
 becomes true
 (setsid --fork bash -c '~/t1omarchy screen toggle &')
 becomes false
+# The screen ends, or is killed, in front of the person, also right after something closed: they are back where they came
+# from, and see their window.
+under() { hyprctl -j monitors | jq -r '.[0].activeWorkspace.name'; }
+home=$(under)
+hyprctl dispatch 'hl.dsp.exec_cmd([[foot --app-id returns]])'
+for _ in {1..50}; do hyprctl -j clients | grep -q returns && break; sleep 0.1; done
+for way in stop kill; do
+  ~/t1omarchy screen open --workspace $((home % 10 + 1)) foot
+  ~/t1omarchy screen show $((home % 10 + 1))
+  becomes true
+  [[ $(under) != "$home" && $(hyprctl getprop class:returns opacity) == 0 ]]
+  hyprctl eval 't1omarchy.closes = 1'
+  if [[ $way == stop ]]; then ~/t1omarchy screen stop; else kill -KILL "$(hyprctl -j clients | jq -r '.[] | select(.class == "aquamarine") | .pid')"; fi
+  becomes false
+  for _ in {1..50}; do systemctl --user is-active --quiet t1omarchy-screen.scope || break; sleep 0.2; done
+  sleep 0.5
+  hyprctl -j activewindow | jq -c '{class, workspace}'
+  [[ $(up) == false && $(under) == "$home" && $(hyprctl getprop class:returns opacity) == 1 ]]
+done
+pkill -f 'app-id returns'
+~/t1omarchy screen open foot
 END
 vm 'cd ~/agent && ./claude opens' || fail "the button opened an empty screen, or none"
 

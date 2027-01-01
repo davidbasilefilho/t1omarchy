@@ -422,7 +422,7 @@ local FOLLOW = [[
       opacity = "0 override 0 override 0 override", border_color = "rgba(00000000)", no_shadow = true, no_blur = true })
     t1omarchy.behind:set_enabled(true)
   end
-  t1omarchy.shown = shown
+  t1omarchy.shown, t1omarchy.ends = shown, nil
   local block = math.floor((t1omarchy.home - 1) / 10) * 10
   focus(block + shown)
   -- Counted, because a second one may come before the first is over.
@@ -436,6 +436,7 @@ local FOLLOW = [[
   -- The person stays when only the focus went elsewhere.
   local function stay()
     hl.timer(function()
+      if t1omarchy.ends then return end
       focus(block + t1omarchy.shown)
       if not is_up(monitor) then hl.dispatch(hl.dsp.workspace.toggle_special("t1omarchy")) end
     end, { type = "oneshot", timeout = 1 })
@@ -446,14 +447,14 @@ local FOLLOW = [[
         if not workspace or workspace.id < 1 or not workspace.monitor or workspace.monitor.name ~= name then return end
         local number = (workspace.id - 1) % 10 + 1
         if number == t1omarchy.shown then return end
-        if t1omarchy.closes and not t1omarchy.leaves then return stay() end
+        if t1omarchy.closes and not t1omarchy.leaves and not t1omarchy.ends then return stay() end
         t1omarchy.shown = number
         for_a_while("moves", 1)
         tell("screen.look()")
       end),
       hl.on("workspace.special_active", function(_, on)
         if not on or on.name ~= name or is_up(on) then return end
-        if (t1omarchy.closes or t1omarchy.emptied) and not t1omarchy.leaves and not t1omarchy.moves then return stay() end
+        if (t1omarchy.closes or t1omarchy.emptied) and not t1omarchy.leaves and not t1omarchy.moves and not t1omarchy.ends then return stay() end
         stop()
         hl.config({ binds = { hide_special_on_workspace_change = t1omarchy.hides } })
         t1omarchy.hides = nil
@@ -467,7 +468,9 @@ local FOLLOW = [[
       hl.on("layer.closed", function() for_a_while("closes", 50) end),
       -- The last window of an agent in the browser of the person may close here, and Hyprland puts away what is empty.
       -- The screen looks where the person goes on, once the window is gone.
+      -- With the screen itself gone there is nothing to stay at, and the windows of the person would stay unseen behind it.
       hl.on("window.close", function(window)
+        if window and window.pid == process then t1omarchy.ends = true end
         if not window or window.pid == process or not window.workspace or window.workspace.name ~= "special:t1omarchy" then return end
         for_a_while("emptied", 1000)
       end),
@@ -1532,6 +1535,7 @@ function screen.stop(agent)
     local is_idle = is_empty(workspace) and os.time() - (taken[workspace] or 0) > 60 and not (alive(other) and has_programs(other))
     if other ~= agent and alive(other) and not is_idle then answer("used") end
   end
+  desktop(PUT_AWAY)
   soon()
 end
 
