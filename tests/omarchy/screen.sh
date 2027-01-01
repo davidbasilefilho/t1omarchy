@@ -100,7 +100,11 @@ set -ex
 # What the desktop starts for an app, as its portal, takes the same way.
 ~/t1omarchy screen open foot sh -c 'xdg-open "https://example.org/one?a=1&b=]])"; gio open https://example.org/two
   busctl --user call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.OpenURI OpenURI "ssa{sv}" "" https://example.org/three 0; $(command -v chromium || echo google-chrome-stable) https://example.org/five; sleep 60' >~/agent/heard
-for _ in {1..50}; do ~/t1omarchy screen windows >>~/agent/heard; grep -q /five ~/agent/heard && break; sleep 0.2; done
+for _ in {1..50}; do
+  ~/t1omarchy screen windows >>~/agent/heard
+  grep -q /two ~/agent/heard && grep -q /three ~/agent/heard && grep -q /five ~/agent/heard && break
+  sleep 0.2
+done
 cat ~/agent/heard
 for address in "one?a=1&b=]])" two three five; do grep -F "https://example.org/$address" ~/agent/heard; done
 ! pgrep -a chrom | grep "example.org" || exit 1
