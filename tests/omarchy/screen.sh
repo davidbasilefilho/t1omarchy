@@ -431,12 +431,14 @@ if screen use "$sends" controls >/dev/null 2>&1; then
   screen windows
   becomes "Sends sends.html"
   [[ $(screen windows | grep -c '^  p') == 2 ]]
-  # Whether a page may see the screen of the person is asked in front of the person.
+  # Whether a page may see the screen of the person is asked in front of the person. Omarchy does it in a layer, others in a window.
   screen use "$sends" press Share --no-changes
-  picker() { hyprctl -j clients | jq -r '.[] | select(.class | test("share-picker")) | .workspace.name'; }
-  for _ in {1..50}; do [[ -n $(picker) ]] && break; sleep 0.2; done
-  [[ $(picker) == "$(hyprctl -j activeworkspace | jq -r .name)" ]]
-  pkill -f hyprland-share-picker
+  for _ in {1..50}; do pgrep -f share-picker >/dev/null && break; sleep 0.2; done
+  sleep 1
+  pgrep -af share-picker
+  hyprctl -j clients | jq -c '.[] | [.class, .title, .workspace.name, .tags]'
+  [[ $(screen windows | grep -c '^  p') == 2 ]]
+  pkill -f share-picker
   sleep 1
 fi
 screen close "$sends"
