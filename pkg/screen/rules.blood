@@ -424,6 +424,14 @@ local FOLLOW = [[
   t1omarchy.shown = shown
   local block = math.floor((t1omarchy.home - 1) / 10) * 10
   focus(block + shown)
+  -- Counted, because a second one may come before the first is over.
+  local function for_a_while(what, timeout)
+    t1omarchy[what] = (t1omarchy[what] or 0) + 1
+    hl.timer(function()
+      local left = (t1omarchy[what] or 1) - 1
+      t1omarchy[what] = left > 0 and left or nil
+    end, { type = "oneshot", timeout = timeout })
+  end
   -- The person stays when only the focus went elsewhere.
   local function stay()
     hl.timer(function()
@@ -439,8 +447,7 @@ local FOLLOW = [[
         if number == t1omarchy.shown then return end
         if t1omarchy.closes and not t1omarchy.leaves then return stay() end
         t1omarchy.shown = number
-        t1omarchy.moves = true
-        hl.timer(function() t1omarchy.moves = nil end, { type = "oneshot", timeout = 1 })
+        for_a_while("moves", 1)
         tell("screen.look()")
       end),
       hl.on("workspace.special_active", function(_, on)
@@ -456,16 +463,12 @@ local FOLLOW = [[
       -- What covered the screen for a moment, as what takes a picture of it, gives the focus back when it closes. Hyprland
       -- may give it to a window beneath or on another workspace and put the screen away for that, and the person did not
       -- ask to leave.
-      hl.on("layer.closed", function()
-        t1omarchy.closes = true
-        hl.timer(function() t1omarchy.closes = nil end, { type = "oneshot", timeout = 50 })
-      end),
+      hl.on("layer.closed", function() for_a_while("closes", 50) end),
       -- The last window of an agent in the browser of the person may close here, and Hyprland puts away what is empty.
       -- The screen looks where the person goes on, once the window is gone.
       hl.on("window.close", function(window)
         if not window or window.pid == process or not window.workspace or window.workspace.name ~= "special:t1omarchy" then return end
-        t1omarchy.emptied = true
-        hl.timer(function() t1omarchy.emptied = nil end, { type = "oneshot", timeout = 1000 })
+        for_a_while("emptied", 1000)
       end),
       hl.on("window.destroy", function() if t1omarchy.emptied then hl.timer(function() tell("screen.look()") end, { type = "oneshot", timeout = 20 }) end end),
       -- What the person opens here is theirs. Agents cannot reach it, and it would take half of their screen. So it goes
