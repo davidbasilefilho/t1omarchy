@@ -1,0 +1,21 @@
+{
+  "id": "intent-0my8hgs91-csjc",
+  "slug": "agents-on-the-screen-get-firefox-toon",
+  "objective": "Agents on the screen get Firefox, TOON and sound of their own, and what the 0.3.0 review left open is closed",
+  "requirements": [
+    "Browsers based on Firefox work as those based on Chromium do, tested with Zen.",
+    "Every output meant for agents uses TOON, from the package of its own repository. What a person reads stays plain text.",
+    "The install stick is prepared here too.",
+    "A program that an agent starts directly, as a benchmark, also comes up on the screen of the agents and never in front of the person.",
+    "A model that understands sound or video can take in both: sound for each agent apart, and video of a window. Try listen with such a model.",
+    "The button of the bar and the notices speak more languages than English and Portuguese, with Omarchy's own methods.",
+    "Close what the 0.3.0 readings left: press --confirm holds the keyboard of all agents; key says nothing when the person's key ended its turn; Omarchy's command may outlive a killed t1omarchy; Super alone counts as use; the person's wheel is held back while a stopped command ends; a click of the person does not stop a command that types (bind the buttons to wl_pointer only).",
+    "Weigh what agents asked for: type tells when the app changed the text, waiting for a window, several presses in one command, a repeat count for keys, feedback of click and drag.",
+    "Browsers based on Firefox come first after 0.3.3, because the default browser of a person is not always one based on Chromium. Tried with Firefox and Zen."
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "0.3.0 is published. Two things of it were never seen with a real person: typing on the screen while an agent works there, and the keyboard coming back after an agent points elsewhere; both passed with a simulated person in the virtual machine. The documentation of commit 54ce461 and the small fixes moved to Intents of their own, from 0.3.1 on. This work comes after them.",
+  "ship": "future",
+  "createdAt": "2026-12-29T09:07:55.525Z"
+}

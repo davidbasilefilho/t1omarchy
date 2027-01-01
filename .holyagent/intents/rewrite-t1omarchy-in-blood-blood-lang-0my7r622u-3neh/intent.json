@@ -1,0 +1,18 @@
+{
+  "id": "intent-0my7r622u-3neh",
+  "slug": "rewrite-t1omarchy-in-blood-blood-lang",
+  "objective": "Rewrite t1omarchy in Blood (blood-lang.org, anomalyco/blood), so the installed program is one native binary and needs no Bun on the machine",
+  "requirements": [
+    "Decided on 2026-12-28: rewrite t1omarchy in Blood now. This replaces the earlier note that it was only a direction for later.",
+    "What it brings here: no Bun to install before a check, and the checks and setup steps can be tested against files in memory, without touching the real system, because Blood names in each function what it may use (files, clock, processes).",
+    "Findings on Blood of 2026-12-28 (v0.0.26, a release almost every day), to check again before starting: it is an early pre-alpha with no backward compatibility before 1.0; its ownership checker has known gaps; its TLS and cryptography are not audited and its authors say not to use them in production, so downloads go through curl or OpenSSL and logins stay with the system. Linux x64 with glibc 2.27 or later is supported.",
+    "The program is still small, about 300 lines in src, so the later the move the more it costs; weigh that against the changes Blood still makes to itself.",
+    "Use mise for Blood, hk and the other tools of the repository, as in worker-app.",
+    "A monorepo if possible. Read as: this repository is one Blood workspace with a package for each part (the program, the requirements, later the setup, the agent screens and the stick)."
+  ],
+  "revision": 1,
+  "state": "Closed",
+  "closeReason": "Done: t1omarchy runs in Blood 0.0.25, merged into dev as 83a813d by pull request 8, with mise, hk, the Blood skill and a workspace of packages. Verified by running: the four forms of the check print the same as the old program on a real computer, and verify passed in CI on 9990ddd.",
+  "ship": "0.2.0",
+  "createdAt": "2026-12-28T20:51:45.030Z"
+}

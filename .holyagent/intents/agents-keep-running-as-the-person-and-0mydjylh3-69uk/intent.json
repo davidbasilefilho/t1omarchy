@@ -1,0 +1,16 @@
+{
+  "id": "intent-0mydjylh3-69uk",
+  "slug": "agents-keep-running-as-the-person-and",
+  "objective": "Agents keep running as the person and use sudo through an identity of their own, with a random password that neither the person nor an agent ever sees",
+  "requirements": [
+    "The person's words of 1 January 2027: agents run in the person's own user, and the separate user is used only to run sudo",
+    "Files, browser and sign-ins of the person stay as they are for agents, and nobody has to release access",
+    "Told to the person: whoever may use the separate identity still has to be recognised, and a program of the same account can pretend to be an agent; say what the design does against it",
+    "The person's aim, 1 January 2027: agents do whatever they need with sudo without friction and without running over the person's side, and with a better way to recognise them if there is one"
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "Nothing built. Proposed, from reading and not tried: recognise agents by where they were born instead of by their name. The system starts the app that runs them (T3 Code) in a control group owned by root, as the person's user; a program of the same account cannot move itself into that group, and the PAM check reads the group of the caller. An agent started by hand in a terminal is let in once per session with the person's password. What stays open: a program that alters the agents' own files or gives orders to T3 Code. Try it in the VM first.",
+  "ship": "future",
+  "createdAt": "2027-01-01T22:16:36.663Z"
+}

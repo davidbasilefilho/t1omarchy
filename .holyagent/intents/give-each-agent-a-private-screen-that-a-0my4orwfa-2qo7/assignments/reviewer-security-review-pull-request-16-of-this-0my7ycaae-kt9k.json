@@ -1,0 +1,71 @@
+{
+  "id": "assignment-0my7ycaae-kt9k",
+  "intentId": "intent-0my4orwfa-2qo7",
+  "intentRevision": 14,
+  "roleTask": "Reviewer.security",
+  "role": {
+    "name": "security reviewer",
+    "kind": "reader",
+    "focus": "the sudo rule of agents"
+  },
+  "slug": "review-pull-request-16-of-this",
+  "objective": "Review pull request 16 of this repository (commit 6066477, function let_agents_use_sudo in pkg/requirements/requirements.blood, and its undo). It installs a PAM service, a sudoers line and a root-run Bash helper so that sudo needs no password when an ancestor process is a coding agent, and asks everyone else as before. Accepted and written in docs/proposal.md: another program of the same user can pretend to be an agent. Look for anything worse than that: another user or a remote peer gaining root, control over the root helper (environment, /proc contents, PID reuse, ptrace, Bash tricks), lockout of sudo at any moment of setup, undo or a cut-short run, faillock or account checks weakened, sudo -n handling, use of sudo's cached credentials by a person's terminal, interaction with sudo -i, -A, -u and other users.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Read only. Never run sudo, change /etc or start a virtual machine: read sources and man pages, and run the helper only as an ordinary user."
+  ],
+  "criteria": [
+    {
+      "text": "No way to root for anyone but programs that already run as the user who ran the setup",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "sudo with the password keeps working for the person during and after setup, a cut-short setup and undo",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Each finding names the line, the exact steps and the smallest fix",
+      "blocking": false,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A29d58ea3-f101-441f-90d6-7994b97f5ffc%3Adelegate-task%3A9d7b4c12-f1a0-4c51-9a39-7e6339e806b3",
+    "model": "opus",
+    "effort": "medium",
+    "tier": "heavy",
+    "kind": "reader",
+    "dispatchedTier": "heavy",
+    "startedAt": "2026-12-29T00:12:32.918Z",
+    "finishedAt": "2026-12-29T00:18:20.772Z"
+  },
+  "result": "result: **Do not merge yet.** Two findings need fixing first. One is code execution as root inside the helper, which goes past what sudoers allows and past the log. The other is a setup that, if it stops halfway, leaves `sudo` refusing everyone, including the password. Both fixes are small. I found no way to root for another user or a remote peer.\n\nReviewed at 6066477. The branch head moved to 2d06f5b during the review, and its tree is identical. All line numbers are in `pkg/requirements/requirements.blood`.\n\n**1. HIGH, fix before merge: the root helper runs a command chosen by an ancestor process (line 252, `pid=$value`, evaluated by `((pid > 1))`)**\n- **Cause:** Bash reads `/proc/PID/status` in several steps. An ancestor that keeps renaming itself shifts the text between two reads, so part of its own name can be read as a `PPid:` line. Bash arithmetic then runs any command substitution in that value.\n- **Steps:**\n  1. A process switches its name between an empty one and ``xPPid: a[`./x`]``, which is exactly 15 characters.\n  2. It starts `sudo` from a folder that holds an executable `x`.\n  3. The helper runs `./x`. Under PAM the helper is root.\n- **Tried:** I ran the unmodified helper as an ordinary user, with no sudo. `x` ran on the first attempt, and in 13 of 50 in a second run.\n- **Why it is worse than the accepted risk:** a program that pretends to be an agent still gets only what sudoers allows, and `sudo` logs the command. Here `x` runs during authentication, so:\n  - `sudo` never logs `x` as a command.\n  - It works even if sudoers denies the user, for example after leaving `wheel`. `check_user` runs before the denial (sudo 1.9.17p2, `sudoers.c` 480–486, read only).\n  - It breaks the promise in `docs/proposal.md` that `sudo` writes each command to the journal.\n- **Fix:** add `[[ $value =~ ^[0-9]+$ ]] || exit 1` before `pid=$value`. With that line there were no hits in 400 runs.\n\n**2. HIGH, blocks criterion 2: a cut-short setup locks `sudo` (lines 215–226, cause at line 218)**\n- **Cause:** the sudoers rule is installed before the helper. While the helper is missing, `pam_exec` returns an error and the `requisite` line ends authentication before the password is asked.\n- **Steps:** any of these after the second `sudo install` and before the third finishes:\n  - Ctrl-C, a lost SSH connection or a power cut.\n  - A failed write to `/usr/local/lib`.\n  - `timestamp_timeout=0`. The third `sudo` must then authenticate again and fails, so setup locks itself out every time.\n- **Result:** once the cached sign-in ends, neither the person nor an agent can use `sudo`. `t1omarchy undo` and a second setup both need `sudo`, so they cannot repair it. Root is then reachable only another way, such as `su`. Deleting or breaking the helper later has the same effect.\n- **Tried:** real libpam with a private configuration folder and no helper gave `System error`, although the included `sudo` service would have accepted.\n- **Why the tests miss it:** they set `timestamp_type=global,timestamp_timeout=60` and never cut setup short.\n- **Fix:** turn the second check around, so that a missing helper means \"ask\". Replace line 218 with these two lines, and make the option exit 0 for `sudo -n` and 1 otherwise:\n  ```\n  auth [success=ignore default=1] pam_exec.so quiet quiet_log seteuid /usr/local/lib/t1omarchy/agent-sudo --must-not-ask\n  auth requisite pam_exec.so quiet quiet_log /usr/bin/false\n  ```\n  In the same libpam trial, a missing helper and \"may ask\" both went on to the password, and \"must not ask\" was refused.\n- **Also needed:** on a second run after a cut-short one, `install` replaces the live PAM file. If that file is missing or empty, everyone is denied. Write it under a temporary name in `/etc/pam.d` and `mv` it into place.\n\n**3. MEDIUM, not blocking: an agent's `sudo` can open the person's terminal for a few minutes (line 224)**\n- **Cause:** a success through the helper updates sudo's cached sign-in like a typed password does (`check.c`, read only). The default record belongs to the terminal and its session.\n- **Steps:** in one terminal, start an agent that runs its commands in the same session, let it use `sudo`, then quit it. The person's shell, and any script there, has `sudo` without a password until the timeout (sudo's default is 5 minutes). With `timestamp_type=global`, this covers every terminal of the user.\n- **Limit:** Claude Code under T3 Code runs commands in a separate session, so it is not affected. I did not check other agents.\n- **Fix:** the smallest is to correct the README and proposal, which say the person's own terminal still asks. A real fix is `timestamp_timeout=0` for this user, but then the person types the password every time. It also needs finding 2 fixed first.\n\n**4. LOW: some forms of `sudo -n` are not recognised (lines 234–239)**\n- **Steps:** `sudo --user root -n true`, `sudo FOO=1 -n true` and `sudo --non-int true` all returned \"may ask\". Each then counts as a wrong password, and ten lock the account for two minutes. Stock `sudo -n` never counts.\n- **Opposite case:** `sudo -- -n` is refused although it is interactive, which is harmless.\n- **Fix:** match `--non*`, skip `NAME=value` words, skip the value after long options such as `--user`, `--group`, `--prompt`, `--host` and `--chdir`, and stop at `--`.\n\n**5. LOW: the check does not see whose rule it is (lines 132 and 224)**\n- **Steps:** user A runs setup, then user B does. B is told \"ready\", but the rule names only A.\n- **Fix:** put the user's name in a readable marker, or document one user per machine.\n\n**Looked at and found sound**\n- **Environment:** the helper gets only PAM's variables, and `bash -p` ignores `BASH_ENV` and exported functions.\n- **Signals and ptrace:** the helper runs as root in its own session, so the user cannot signal or trace it. A killed helper counts as failure.\n- **PID reuse:** it could at most let the person's own command through. Another user does not choose that command.\n- **`sudo -i`, `-A`, `-u` and other users:** the three PAM services cover them, and `Defaults:user` applies only to the user who ran setup.\n- **Account checks:** they still run for agents. Agents skip the wrong-password lock and do not reset its counter.\n- **Undo:** it removes the rule first, so cutting it short leaves `sudo` working.\n\nchanged: none\n\nchecks:\n- `/security-review`: loaded. I did its analysis myself and started no sub-agents.\n- Helper with a renaming ancestor, as an ordinary user: original hit on attempt 1 and in 13 of 50, fixed 0 of 400.\n- Second check with 18 `sudo` argument forms, using a stand-in for `sudo`: three `-n` forms missed.\n- libpam 1.7.4 trial with a private configuration: exit 0, results as in finding 2.\n- `gh pr checks 16`: verify passes on Omarchy stable and edge, and release is skipped.\n- `git status --short`: clean. My temporary files are removed.\n\nblockers: none\n\nquestions: For finding 3, should the documents say that the terminal stays open for a few minutes after an agent used `sudo`, or should the person type the password every time? I recommend correcting the documents.\n\nnotes:\n- I never ran `sudo` or the full PAM service as root here. That the injected command runs as root follows from `seteuid` in the `pam_exec` source.\n- The walk does not check that the agent process belongs to the same user. I found no practical attack from that.\n- A refused `sudo -n` returns a PAM \"System error\" where stock says a password is required. Scripts that match that text may behave differently (read only).\n- A cut-short setup and a user with `timestamp_timeout=0` deserve a case in the virtual machine test, because finding 2 passed CI.\n\nevidence:\n1: No path found for another user or a remote peer. `Defaults:$(id -un)` (line 224) limits the rule to the user who ran setup. Finding 1 (line 252) still lets that user's programs run commands as root outside sudoers and the log, reproduced in 13 of 50 runs without root, so it must be fixed.\n2: NOT MET. After a setup cut short between lines 224 and 226, line 218 refuses everyone. The libpam trial with the helper missing returned `System error`, and with the proposed lines it returned `Success`. After a full setup and after undo the password works, as `expect_agent_sudo` tests in the passing CI jobs.\n3: Findings 1 to 5 each name the line, the steps and the smallest fix.\n",
+  "acceptance": {
+    "revision": 15,
+    "carriedFrom": 14,
+    "rationale": "Its findings were handled in pull request 16 before 0.2.0, and the rule for sudo did not change since.",
+    "criteria": [
+      {
+        "criterion": "No way to root for anyone but programs that already run as the user who ran the setup",
+        "support": "No path found for another user or a remote peer. `Defaults:$(id -un)` (line 224) limits the rule to the user who ran setup. Finding 1 (line 252) still lets that user's programs run commands as root outside sudoers and the log, reproduced in 13 of 50 runs without root, so it must be fixed."
+      },
+      {
+        "criterion": "sudo with the password keeps working for the person during and after setup, a cut-short setup and undo",
+        "support": "NOT MET. After a setup cut short between lines 224 and 226, line 218 refuses everyone. The libpam trial with the helper missing returned `System error`, and with the proposed lines it returned `Success`. After a full setup and after undo the password works, as `expect_agent_sudo` tests in the passing CI jobs."
+      },
+      {
+        "criterion": "Each finding names the line, the exact steps and the smallest fix",
+        "support": "Findings 1 to 5 each name the line, the steps and the smallest fix."
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-29T00:12:32.918Z"
+}

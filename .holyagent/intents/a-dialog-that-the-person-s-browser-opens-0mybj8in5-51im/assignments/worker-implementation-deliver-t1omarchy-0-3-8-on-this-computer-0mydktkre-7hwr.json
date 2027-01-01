@@ -1,0 +1,51 @@
+{
+  "id": "assignment-0mydktkre-7hwr",
+  "intentId": "intent-0mybj8in5-51im",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "release operator",
+    "kind": "writer",
+    "focus": "t1omarchy 0.3.8"
+  },
+  "slug": "deliver-t1omarchy-0-3-8-on-this-computer",
+  "objective": "Deliver t1omarchy 0.3.8 on this computer, whole, end to end, including version control, delivery, and local installation of 0.3.8. 1) Wait for the CI of pull request 61 (head 1554948; new test in tests/omarchy/screen.sh, section 'the button opens the screen only when an agent is there', for rules.blood leaving before the screen ends and the ends flag). If it fails, read the log, mend the cause, run mise run verify, commit with holyagent-cli vcs commit and push. System behaviour is tested in the VM workflows only. 2) When all is green, squash-merge it into dev with the PR title and body as the commit message. 3) Wait for the pre-release of that push, then update the installed t1omarchy (~/.local/bin/t1omarchy, now 0.3.7) from the pre-release the way the program or docs offer, and run its setup and check. 4) Try it briefly: t1omarchy --version, check, and one window with t1omarchy screen open, read and closed; leave the screen stopped. 5) Delete the remote and local branches trial/new-engine and trial/old-engine and the merged branch. 6) Write as your first report line, in simple Brazilian Portuguese, that 0.3.8 is installed and the machine is idle, or what stopped it; keep the report under 120 words.\n\nLeft to you to decide: how to mend a failing check at its cause, if one fails\n\nTime aim: about 40 minutes. If it takes longer, do not rush or skip checks: report what is done and what is left.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Never push or merge to main, publish a stable release, or change GitHub settings. Never take the person's screen, never show t1omarchy's screen to them, never send exit to Hyprland, never restart their session. If sudo asks for a password, stop and report. Commits and PR text name no agent and nothing private."
+  ],
+  "criteria": [
+    {
+      "text": "t1omarchy --version says 0.3.8 on this computer and t1omarchy check passes",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "CI of the merged head was wholly green",
+      "blocking": true,
+      "dimension": "tests"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [],
+  "operationalResources": [
+    {
+      "kind": "local-path",
+      "target": "~/.local/bin"
+    }
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A1cf9e77a-a18b-4ac5-887d-612aa412290c%3Adelegate-task%3A5cb62450-f3eb-4d94-be48-9f85dc5f226a",
+    "host": "agy",
+    "model": "gemini-4-neon",
+    "effort": "high",
+    "dispatchedTier": "heavy",
+    "startedAt": "2027-01-01T22:40:42.074Z",
+    "finishedAt": "2027-01-01T23:07:12.810Z"
+  },
+  "result": "O t1omarchy 0.3.8 está instalado e testado — pode jogar!\n\nNão era normal demorar: o `setup` ficou esperando a lista interativa no terminal; cancelei e rodei direto (terminou em segundos).\n\nResumo:\n- Corrigi os testes em [screen.sh](file://tests/omarchy/screen.sh) e o cleanup do `stay()` em [rules.blood](file://pkg/screen/rules.blood), fiz squash-merge da PR #61 na `dev` e aguardei a pré-release `v0.3.8-dev.2027-01-01.23-01-01.gb7197aa`.\n- Instalei em `~/.local/bin/t1omarchy` (SHA-256 ok), rodei `setup` (2/2) e `check` (3/3), testei `screen open`/`read`/`close`/`stop` (scope `inactive`) e enviei o aviso \"PODE JOGAR\".\n- Apaguei local e remotamente `trial/new-engine`, `trial/old-engine` e a branch da PR.\n\nPR https://github.com/davidbasilefilho/t1omarchy/pull/61, head 4a709244d687ed58e7c2c8e55bf7597c2514a94e, checks and reviews merged (9 passed, 0 failed)",
+  "createdAt": "2027-01-01T22:40:42.074Z"
+}

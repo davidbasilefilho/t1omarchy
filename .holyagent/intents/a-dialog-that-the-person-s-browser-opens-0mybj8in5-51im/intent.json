@@ -1,0 +1,15 @@
+{
+  "id": "intent-0mybj8in5-51im",
+  "slug": "a-dialog-that-the-person-s-browser-opens",
+  "objective": "A dialog that the person's browser opens for an agent stays off the person's desktop, and a btrfs disk keeps room for new blocks",
+  "requirements": [
+    "A file dialog that a page asks for while an agent works in the person's browser opens hidden and is a window of that agent; a dialog that the person asked for stays theirs",
+    "check and setup know disk-room: btrfs dynamic_reclaim for data, with a small balance only when under 5 GiB is unallocated, and undo",
+    "Not taken: no-write-workqueue, which Omarchy 4.6 sets itself (migration 1798080259); kswapd-awake, which serves one program and is not for everyone; the memory drop-ins, which belong to T3 Code and HolyAgent"
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "0.3.8 is in dev (PR 61 squashed, CI green), published as pre-release v0.3.8-dev.2027-01-01.23-01-01.gb7197aa; installed on a real computer, setup and check pass (3 of 3). Open, each needs a yes: stable release by merging dev into main (recommended after some use), GitHub immutable releases and attestation. Known and left: t3 installed by an unpinned script; for 1.5 s after an agent acts in the browser a file dialog opened there by the person may go to the agent.",
+  "ship": "whenever",
+  "createdAt": "2026-12-31T12:20:47.585Z"
+}

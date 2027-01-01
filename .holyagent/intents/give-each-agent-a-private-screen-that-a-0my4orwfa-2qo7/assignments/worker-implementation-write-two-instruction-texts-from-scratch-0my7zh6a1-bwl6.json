@@ -1,0 +1,74 @@
+{
+  "id": "assignment-0my7zh6a1-bwl6",
+  "intentId": "intent-0my4orwfa-2qo7",
+  "intentRevision": 15,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "instruction writer",
+    "kind": "writer",
+    "focus": "this repository, in a clean room"
+  },
+  "slug": "write-two-instruction-texts-from-scratch",
+  "objective": "Write two instruction texts from scratch. (1) AGENTS.md at the root of the repository, read by every coding agent that works on it at each step, so each sentence has to earn its place. (2) In README.md, the block that says PROMPT TO WRITE: a person pastes it into their own agent to have t1omarchy installed. The earlier versions were removed on purpose: write from the facts below and from the code, not from an older text.\nFacts for AGENTS.md:\n- docs/proposal.md holds what the project is, its decisions and the order of the work.\n- Everything is written in Blood, a young language that changes with each release. The skill named blood in .agents/skills teaches the pinned version; mise.toml pins it; 'mise run skill' refreshes the skill after an upgrade.\n- Code is written in the way of Blood itself, and nothing translates JavaScript or TypeScript. What went wrong once: states kept as text instead of enums, which compiled and passed the lint; a type of ours named Result, which hid the one of the standard library; hand-written loops for what any, count, filter and comprehensions do. 'blood guide style' and 'blood guide naming' are the reference, and the lint does not catch these.\n- One Blood workspace: programs in apps/, shared or independent parts in pkg/. pkg/requirements is the list of what each mode promises, with a check for each; a check only reads the machine.\n- It is a layer on the stock Omarchy: its own commands ('omarchy commands' lists them) come before new ones, and files owned by its packages are never edited.\n- Parts taken from t3os keep its MIT notice.\n- No disk password or key may enter the repository, a log or the output of a command.\n- 'mise run verify' is the gate. Anything that changes a system is tried in the virtual machine of tests/omarchy, which the workflows start, not on the computer of the developer.\n- The version is in package.json and apps/t1omarchy/main.blood, and a test compares them.\n- Branches: release/0.Y.Z/version starts a version, then release/0.Y.Z/<type>/<change>. Pull requests go to dev and are squashed; the title is '<emoji> <type>(<scope>): <summary>' with :tada: for feat, perf, release, :wrench: for fix, :blue_book: for docs, :broom: for chore, refactor, test, ci, build, style, revert, scope optional; a check enforces it; the description of the pull request becomes the commit message.\nFacts for the prompt in README.md:\n- Repository https://github.com/davidbasilefilho/t1omarchy; the release files are t1omarchy-linux-x86_64.tar.gz and SHA256SUMS; take the newest stable release, or a pre-release if there is none; the program belongs in ~/.local/bin.\n- It needs an Omarchy that is already installed. Two modes: headless for a machine that only agents use, interactive for one that a person uses too; only the person knows which.\n- 'check <mode> --json' only reads; 'setup <mode> --dry-run' prints what would run; 'setup <mode>' takes a snapshot and changes the system; in interactive the optional things are chosen with --add <ids separated by commas>; 'undo' takes back only what setup added.\n- One option, agent-sudo, lets agents use sudo without the password; it is always part of headless and a choice in interactive, and docs/proposal.md says what it does not protect against.\n- Setup asks for the password of sudo in the terminal; an agent must not ask for it in a chat. The person says yes before setup runs. A restart finishes a headless setup.\nRun 'mise exec -- blood guide style' and look at the code if you need more.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Clean room: do not look for an older AGENTS.md or prompt in the history of Git, in other checkouts, branches, releases or on GitHub. Follow the holyagent instruction-writing skill. Do not commit."
+  ],
+  "criteria": [
+    {
+      "text": "An agent in the middle of a task, or one that got a rough short message, does the right thing from AGENTS.md alone, and every fact above that applies is there once",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The prompt leads an ordinary agent from nothing to an installed t1omarchy, with the choices left to the person and no password in the chat",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Only AGENTS.md and the prompt block of README.md change; plain US English; AGENTS.md not longer than about 350 words; lines of the prompt at most 72 characters",
+      "blocking": true,
+      "dimension": "scope"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [
+    "AGENTS.md",
+    "README.md"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A669e6e05-f3be-448e-ab69-a63c31e3b0d3%3Adelegate-task%3A52592a58-8607-4f14-8735-c1eed65c730a",
+    "host": "agy",
+    "model": "gemini-4-neon",
+    "effort": "high",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-29T00:44:20.617Z",
+    "finishedAt": "2026-12-29T00:48:06.238Z"
+  },
+  "result": "result: Wrote AGENTS.md and the installation prompt block in README.md from scratch following the instruction-writing skill and repository facts.\nchanged: AGENTS.md, README.md\nchecks: `wc -w AGENTS.md` (exit 0: 303 words); Python line-length check on README.md prompt block (exit 0: 34 lines, max 70 chars, 0 lines over 72); `git status --short && git diff --stat` (exit 0: only AGENTS.md untracked and README.md modified with +34/-1 lines in the prompt block); `nice -n 19 mise run verify` (exit 0: blood check ok, 0 lint findings, arbitre ok, 6/6 tests passed, built dist/t1omarchy).\nblockers: none\nquestions: none\nnotes: Clean-room constraint observed (no git history, other branches, releases, or GitHub inspected). Live agent execution of the README prompt and the `tests/omarchy` VM workflows were not run here and remain for review/CI.\nevidence:\n1: AGENTS.md:1-34 covers every applicable fact once (docs/proposal.md, pinned Blood version in mise.toml and .agents/skills/blood with `mise run skill`, idiomatic Blood guides and lint-missed pitfalls, workspace layout and read-only `pkg/requirements` checks, Omarchy layering and t3os MIT notice, secret boundary, `mise run verify` and `tests/omarchy` VM, version sync, branch/PR/squash/emoji title rules).\n2: README.md:20-53 leads an ordinary agent from verifying Omarchy and downloading/verifying the release archive into `~/.local/bin`, through asking the person's mode, running read-only `check <mode> --json`, letting the person choose interactive `--add <ids>`, explaining `agent-sudo` and what it does not protect against, previewing with `--dry-run`, waiting for approval before `setup` (noting snapshot and `undo`), forbidding passwords in chat with terminal handoff fallback, and reminding to restart after headless setup.\n3: `git status --short && git diff --stat` (exit 0) shows only AGENTS.md and README.md (+34/-1 replacing only `PROMPT TO WRITE`); `wc -w AGENTS.md` (exit 0) is 303 words; Python prompt line-length check (exit 0) reports max 70 characters across all 34 lines (0 over 72).\n",
+  "acceptance": {
+    "revision": 15,
+    "rationale": "Its result was read, applied and merged to dev with passing checks.",
+    "criteria": [
+      {
+        "criterion": "An agent in the middle of a task, or one that got a rough short message, does the right thing from AGENTS.md alone, and every fact above that applies is there once",
+        "support": "AGENTS.md:1-34 covers every applicable fact once (docs/proposal.md, pinned Blood version in mise.toml and .agents/skills/blood with `mise run skill`, idiomatic Blood guides and lint-missed pitfalls, workspace layout and read-only `pkg/requirements` checks, Omarchy layering and t3os MIT notice, secret boundary, `mise run verify` and `tests/omarchy` VM, version sync, branch/PR/squash/emoji title rules)."
+      },
+      {
+        "criterion": "The prompt leads an ordinary agent from nothing to an installed t1omarchy, with the choices left to the person and no password in the chat",
+        "support": "README.md:20-53 leads an ordinary agent from verifying Omarchy and downloading/verifying the release archive into `~/.local/bin`, through asking the person's mode, running read-only `check <mode> --json`, letting the person choose interactive `--add <ids>`, explaining `agent-sudo` and what it does not protect against, previewing with `--dry-run`, waiting for approval before `setup` (noting snapshot and `undo`), forbidding passwords in chat with terminal handoff fallback, and reminding to restart after headless setup."
+      },
+      {
+        "criterion": "Only AGENTS.md and the prompt block of README.md change; plain US English; AGENTS.md not longer than about 350 words; lines of the prompt at most 72 characters",
+        "support": "`git status --short && git diff --stat` (exit 0) shows only AGENTS.md and README.md (+34/-1 replacing only `PROMPT TO WRITE`); `wc -w AGENTS.md` (exit 0) is 303 words; Python prompt line-length check (exit 0) reports max 70 characters across all 34 lines (0 over 72)."
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-29T00:44:20.617Z"
+}

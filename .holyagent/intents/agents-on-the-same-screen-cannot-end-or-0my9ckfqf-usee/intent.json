@@ -1,0 +1,25 @@
+{
+  "id": "intent-0my9ckfqf-usee",
+  "slug": "agents-on-the-same-screen-cannot-end-or",
+  "objective": "Agents on the same screen cannot end or slow each other by accident",
+  "requirements": [
+    "The systemd unit of the screen refuses a stop from outside; its own end still works and leaves nothing. A stop ended the work of another agent once.",
+    "The instructions say to end only one's own windows, never the screen by its process or unit.",
+    "An agent can see that others use the screen, so that it does not measure or do heavy work beside them unknowingly.",
+    "A menu path opens the last item once. In the Calc sheet one path through File, Export As opened two export windows, because pressing 'Export As' runs it instead of only showing its submenu.",
+    "A press on the picture behind a waiting dialog says that the dialog is in front, as keys and typing already do; it answered Done.",
+    "The answer to ctrl+s or a menu item names the save window it opened; two rounds learned it only from the next command.",
+    "The commands of the screen stay fast when every core is busy. Measured with all 16 cores full: press from 178 to 541 ms, reading and screenshots from about 180 to 275 ms, typing from 114 to 132 ms, nothing failed. A share of the processor for the scope is one lever to try.",
+    "The screen's own parts use about 190 MB before any program: Hyprland 106, desktop portal 30, Xwayland 28, Folio 17. Find whether the portal, Xwayland and Folio can start only when a program needs them. At rest it uses 0.1 % of a core, no disk and no graphics card.",
+    "Two programs that one agent opens at the same moment each get their own window. Seen on 0.3.4: a spreadsheet and two browsers opened at once all answered with the same window.",
+    "With eight agents all three browsers had no controls for their whole life (41 of 75 commands failed); with two agents 59 commands had no failure. Three browsers at once, and all cores full, do not cause it. The start beside three LibreOffice is under trial.",
+    "A text field without a name can be filled in one command. Both Calc rounds spent 2 or 3 turns on the file name of a save window, first asking for its number.",
+    "The first command after a start is not lost to a welcome window that comes late. Both Calc rounds lost their first long command to it.",
+    "A Calc sheet takes fewer turns than the 21 and 24 of 0.3.4. Commands took about 54 and 44 s of 145 and 146 s; the rest was the agent between commands, so each turn saved is worth 4 to 6 s."
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "The unit of the screen refuses a stop from outside (RefuseManualStop, in 0.3.6; read in the code). The other points were not compared with the published code; do that first after the pause, from 2 January.",
+  "ship": "whenever",
+  "createdAt": "2026-12-29T23:38:34.023Z"
+}

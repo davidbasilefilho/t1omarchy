@@ -1,0 +1,20 @@
+{
+  "id": "intent-0my4orwt9-qq6p",
+  "slug": "set-up-a-headless-omarchy-so-that-every",
+  "objective": "Set up a headless Omarchy so that every check of t1omarchy passes",
+  "requirements": [
+    "The project is a fork of t3os for Omarchy that joins the best of t3os with the best of the Omarchy ISO.",
+    "Follow docs/proposal.md (on dev): a layer on the stock Omarchy ISO, with parts of t3os ported and their MIT notice kept.",
+    "Take a snapshot first, change nothing on a second run, and offer a way back.",
+    "Use Omarchy's own commands where they exist, and ask no question in the headless profile.",
+    "What the project is for: take the essence of t3os into Omarchy, for headless use by agents.",
+    "Follow 'What Omarchy already does' in docs/proposal.md: do nothing where Omarchy has it by default, run Omarchy's command where there is one, and add only what the third table lists as missing.",
+    "Build the steps that both modes use once, for the headless and the interactive mode.",
+    "Find out first what Omarchy already does by default."
+  ],
+  "revision": 6,
+  "state": "Closed",
+  "closeReason": "Published in 0.2.0, with the agents' screen in 0.3.0. tests/omarchy/headless.sh expects every requirement ready after a restart, a second run without changes and undo; it passed on stable and edge for dev at 0be05fd (run in the virtual machines of GitHub). Never run: turning on disk unlock and SSH where they are off, because the images have both on.",
+  "ship": "0.2.0",
+  "createdAt": "2026-12-26T17:21:27.262Z"
+}

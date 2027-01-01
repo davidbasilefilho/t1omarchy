@@ -1,0 +1,18 @@
+{
+  "id": "intent-0my7o3z8p-pxc8",
+  "slug": "use-the-ready-made-actions-of-worker-app",
+  "objective": "Use the ready-made actions of Worker App (davidbasilefilho/worker-app) for the routine work of this repository",
+  "requirements": [
+    "Use the actions of Worker App where they fit this repository.",
+    "Now only check-pull-request, in one pull request into dev. The other actions are later steps.",
+    "Publishing on main, deleting anything and changing a GitHub setting need the approval of the owner.",
+    "Pin the actions to a full commit; for v0.4.0 it is 44c4ccc6c900217279a1d56ca27a03b53875ba20.",
+    "Decided on 2026-12-28: put everything that can run in CI there, pre-releases from dev included. Only publishing on main needs approval. Worker App can be used where it helps.",
+    "Test the headless mode, the interactive mode and the interactive mode on an Omarchy already in use, on the stable and the development Omarchy, with as few steps and as little time in CI as possible. Done in pull requests 10 and 11."
+  ],
+  "revision": 1,
+  "state": "Closed",
+  "closeReason": "check-pull-request, validation with pre-releases, repository settings and squash-reconcile of Worker App are in .github/workflows on dev. Reconcile ran with success after the 0.3.0 release and after pull requests 49 and 50.",
+  "ship": "whenever",
+  "createdAt": "2026-12-28T19:26:09.193Z"
+}

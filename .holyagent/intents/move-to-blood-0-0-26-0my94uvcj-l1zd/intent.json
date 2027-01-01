@@ -1,0 +1,13 @@
+{
+  "id": "intent-0my94uvcj-l1zd",
+  "slug": "move-to-blood-0-0-26",
+  "objective": "Move to Blood 0.0.26",
+  "requirements": [
+    "Update mise.toml, mise.lock and the Blood skill. 0.0.26 refuses an app that uses a package it does not list in deps."
+  ],
+  "revision": 1,
+  "state": "Closed",
+  "closeReason": "Merged: the project is on Blood 0.0.28",
+  "ship": "whenever",
+  "createdAt": "2026-12-29T20:02:43.891Z"
+}

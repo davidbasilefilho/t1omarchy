@@ -1,0 +1,17 @@
+{
+  "id": "intent-0my94uvb7-6784",
+  "slug": "agents-can-always-use-the-person-s",
+  "objective": "Agents can always use the person's browser, and check finds what competes with the screen",
+  "requirements": [
+    "own-browser is no longer a choice of its own: the screen for agents brings it, the setup says in one line that agents act as the person there, and installed machines get it with an update. The refusal, the omarchy-browser fallback in the skill, the README and docs/proposal.md follow.",
+    "check finds other skills and MCP servers for a desktop or a browser in Claude, Codex, agy and Pi and offers to turn them off. Browser extensions are only reported.",
+    "This changes the decision written in docs/proposal.md with 54ce461 that nothing looks for them.",
+    "The check also finds the browser that T3 Code gives its agents, whose instructions send browser work to its own panel without the sign-ins of the person.",
+    "Setup turns off the access of agents to the browser of T3 Code through its own setting (enableAgentBrowserAccess), as part of the choice for the person's browser, and undo brings back what was there."
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "Setup with own-browser turns off the agent browser of T3 Code, and undo brings it back: published in 0.3.4 (pull request 53). Not started: the browser without a choice of its own, and what else competes with the screen. Paused until 2 January.",
+  "ship": "whenever",
+  "createdAt": "2026-12-29T20:02:43.843Z"
+}

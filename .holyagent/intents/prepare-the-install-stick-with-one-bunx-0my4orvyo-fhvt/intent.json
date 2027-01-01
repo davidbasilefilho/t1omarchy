@@ -1,0 +1,23 @@
+{
+  "id": "intent-0my4orvyo-fhvt",
+  "slug": "prepare-the-install-stick-with-one-bunx",
+  "objective": "Prepare the install stick with one bunx command",
+  "requirements": [
+    "The project is a fork of t3os for Omarchy that joins the best of t3os with the best of the Omarchy ISO.",
+    "Follow docs/proposal.md (on dev): a layer on the stock Omarchy ISO, with parts of t3os ported and their MIT notice kept.",
+    "A bunx command that saves credentials and choices on the install media (Ventoy).",
+    "Say that the stick holds the disk password and keys, and offer to erase them after the install."
+  ],
+  "revision": 3,
+  "state": "Open",
+  "status": "The code is Blood (pull request 8, 83a813d on dev): program in apps/t1omarchy, promises in pkg/requirements, tools through mise, hooks through hk.\nNot started, on purpose; docs/proposal.md is accepted. Pull request 1 (0.1.0) is merged into dev as a2a8d52. First action: try a cidata partition on a Ventoy stick image in a virtual machine; omarchy-iso has bin/omarchy-iso-test-ventoy-disk to build one. The stock installer copies only user_configuration.json, user_credentials.json, defer-provisioning, authorized_keys and tailscale_authkey, so the rest of the setup runs over SSH after the first start.\n",
+  "ship": "whenever",
+  "goal": {
+    "criteria": [],
+    "issued": 0,
+    "assumptions": [
+      "The stock installer finds a partition labelled cidata on a Ventoy stick; not tried yet."
+    ]
+  },
+  "createdAt": "2026-12-26T17:21:26.160Z"
+}

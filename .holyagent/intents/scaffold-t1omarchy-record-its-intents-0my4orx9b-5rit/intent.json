@@ -1,0 +1,26 @@
+{
+  "id": "intent-0my4orx9b-5rit",
+  "slug": "scaffold-t1omarchy-record-its-intents",
+  "objective": "Scaffold t1omarchy, record its Intents and propose the project",
+  "requirements": [
+    "The project becomes t1omarchy, a fork of t3os for Omarchy that joins the best of t3os with the best of the Omarchy ISO.",
+    "Scaffold the project, record its Intents and propose the project, after research on both projects and on the videos of Theo and Nerd Snipe about them.",
+    "For videos, always use the transcript and the images, never only one of them.",
+    "What the project is for: the essence of t3os in Omarchy, for headless use by agents.",
+    "Headless and interactive modes are in focus from the start, or at least in an early part, because both are used, each on a different computer.",
+    "Find out what Omarchy already does by default, and research both projects well."
+  ],
+  "revision": 4,
+  "state": "Closed",
+  "closeReason": "Delivered: proposal accepted and pull request 1 merged into dev as a2a8d52. What it left open and its methods are in the status of the headless Intent of 0.2.0.",
+  "ship": "0.1.0",
+  "goal": {
+    "criteria": [],
+    "issued": 0,
+    "assumptions": [
+      "\"Fork of t3os\" is read as a port on top of the stock Omarchy, not as a GitHub fork of pingdotgg/t3os.",
+      "The repository omarchy-setup becomes t1omarchy; renamed on 2026-12-26."
+    ]
+  },
+  "createdAt": "2026-12-26T17:21:27.840Z"
+}

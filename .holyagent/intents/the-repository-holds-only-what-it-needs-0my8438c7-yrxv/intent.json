@@ -1,0 +1,50 @@
+{
+  "id": "intent-0my8438c7-yrxv",
+  "slug": "the-repository-holds-only-what-it-needs",
+  "objective": "The repository holds only what it needs, written as idiomatic Blood, and does exactly what it did before.",
+  "requirements": [
+    "Run the saved hillclimb cleanup (revision 1) as its skill hillclimb-cleanup defines it."
+  ],
+  "revision": 1,
+  "state": "Closed",
+  "closeReason": "Findings of a fresh reader applied in PR 34 (about 150 lines less, behaviour kept); the gate and both Omarchy versions in the VM passed there and in PRs 35, 36 and 37 on top of it.",
+  "goal": {
+    "criteria": [
+      {
+        "id": "c1",
+        "text": "The code is cleaned up, and anything that is not needed is removed",
+        "source": "user",
+        "kind": "metric"
+      },
+      {
+        "id": "c2",
+        "text": "What stays reads clearly: one way to do each thing, names that say what is meant, and comments only where the reason is not visible",
+        "source": "user",
+        "kind": "rubric"
+      },
+      {
+        "id": "c3",
+        "text": "What t1omarchy does stays the same, from the commands to the setup and its undo",
+        "source": "addition",
+        "why": "guardrail",
+        "kind": "check"
+      },
+      {
+        "id": "c4",
+        "text": "No test goes away unless another one catches the same failure",
+        "source": "addition",
+        "why": "guardrail",
+        "kind": "check"
+      }
+    ],
+    "issued": 4,
+    "assumptions": [],
+    "baseline": {
+      "summary": "On release/0.3.0/feat/agent-instructions (bdfe861), run: k1 about 3970 lines in all; k2 no dead definition; k5 mise run verify passes; k6 the last pull request (32) passed on both Omarchys. k3, k4 and k7 are judged by a fresh reader, assignment-0my843rvd-79pn.",
+      "evidence": "docs/proposal.md",
+      "revision": 1,
+      "at": "2026-12-29T02:54:03.212Z"
+    }
+  },
+  "createdAt": "2026-12-29T02:53:28.183Z"
+}

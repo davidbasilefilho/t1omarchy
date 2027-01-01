@@ -1,0 +1,10 @@
+{
+  "id": "pull-0my7xmeke-zaym",
+  "intentId": "intent-0my4orwfa-2qo7",
+  "number": 13,
+  "url": "https://github.com/davidbasilefilho/t1omarchy/pull/13",
+  "branch": "release/0.2.0/fix/keep-sudo-password",
+  "base": "dev",
+  "created": true,
+  "recordedAt": "2026-12-28T23:52:25.406Z"
+}

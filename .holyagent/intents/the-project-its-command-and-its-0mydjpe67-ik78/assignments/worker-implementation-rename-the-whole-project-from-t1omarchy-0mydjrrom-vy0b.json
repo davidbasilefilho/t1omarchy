@@ -1,0 +1,46 @@
+{
+  "id": "assignment-0mydjrrom-vy0b",
+  "intentId": "intent-0mydjpe67-ik78",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "implementer",
+    "kind": "writer",
+    "focus": "the rename to omarchydive"
+  },
+  "slug": "rename-the-whole-project-from-t1omarchy",
+  "objective": "Rename the whole project from t1omarchy to omarchydive. The owner decided it, so that the program has the same name as its skill, which stays omarchydive-computer-use. Everything a person, an agent or the system sees takes the new name: the command, packages and folders, Lua and shell names, environment variables, systemd units, sudoers and PAM files, sysctl file, state and data folders, release files, workflows, tests, docs, the brief and the text of the skill (header line agent-screen included). Version 0.4.0. What matters most is who has t1omarchy installed now: after `omarchydive setup` nothing of the old name is left behind or active twice (sudo rule, PAM, sysctl, units, Hyprland rules, bar plugin, skill links, the note between the `t1omarchy: sudo` markers in ~/.agents/AGENTS.md), and what they chose and what was learned (state `added`, `mode`, `programs`, `usage`) moves over. Sudo must work at every moment of the move: new rule in place and valid before the old one goes. Running agent sessions still call `t1omarchy screen` from instructions they have read, so the old command stays as a link to the new program in this version. Updating from an old release must reach the new one: look at how the program updates itself and what file names a release has. Links to github.com/davidbasilefilho/t1omarchy become .../omarchydive, since the repository is renamed at the release and GitHub forwards the old address. Keep licences and the notices on parts of t3os. Read AGENTS.md of the repository first; the blood skill is in .agents/skills.\n\nNever run setup, undo or the screen of this build on this computer, and change nothing outside the work tree: the owner uses it. Do not push. Another agent edits docs/skill/brief.md and the skill text in the main checkout for 0.3.8, so keep the changes there to the name alone. Leave the work uncommitted.\n\nLeft to you to decide: how the move of an installed t1omarchy is done so that it is safe when interrupted, and which of its steps belong in setup",
+  "state": "Cancelled",
+  "scope": [],
+  "constraints": [],
+  "criteria": [
+    {
+      "text": "mise run verify passes in the work tree, and no t1omarchy is left outside the move from the old name, history and licences",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "tests/omarchy/interactive.sh installs the state of an old t1omarchy and shows that setup moves it, keeps sudo working and leaves nothing of the old name but the link of the command",
+      "blocking": true,
+      "dimension": "regressions"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [],
+  "operationalResources": [
+    {
+      "kind": "local-path",
+      "target": "~/dev/omarchydive-rename"
+    }
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "host": "agy",
+    "dispatchedTier": "heavy",
+    "startedAt": "2027-01-01T22:11:18.118Z",
+    "finishedAt": "2027-01-01T22:11:26.351Z"
+  },
+  "result": "interrupted",
+  "createdAt": "2027-01-01T22:11:18.118Z"
+}

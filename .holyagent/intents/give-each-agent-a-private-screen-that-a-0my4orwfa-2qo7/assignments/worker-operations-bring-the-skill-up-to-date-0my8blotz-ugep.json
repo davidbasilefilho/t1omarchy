@@ -1,0 +1,65 @@
+{
+  "id": "assignment-0my8blotz-ugep",
+  "intentId": "intent-0my4orwfa-2qo7",
+  "intentRevision": 15,
+  "roleTask": "Worker.operations",
+  "role": {
+    "name": "writer of agent instructions",
+    "kind": "writer"
+  },
+  "slug": "bring-the-skill-up-to-date",
+  "objective": "Bring the skill in SKILL.md up to date with the new facts in new-facts.md, so that an agent that has never seen the screen does a task on the first try. Edit only that file. Clean room: use only these two files, and open no other text about computer use. Keep everything that is still true word for word, keep the text as short as it can be, and take out what is false now.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [],
+  "criteria": [
+    {
+      "text": "Every new fact that an agent needs is in the skill once, at the place where the agent looks for it, and nothing in the skill contradicts new-facts.md",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The front matter and the sentences that are still true are unchanged, and the file grows by at most 1200 characters",
+      "blocking": true,
+      "dimension": "scope"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [],
+  "operationalResources": [
+    {
+      "kind": "local-path",
+      "target": "SKILL.md"
+    }
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3Aedc44a35-d45d-4cec-b952-76699d3bd313%3Adelegate-task%3A3fc818ea-247d-4b42-b1cf-14b492879139",
+    "host": "agy",
+    "model": "gemini-4-neon",
+    "effort": "high",
+    "tier": "light",
+    "kind": "writer",
+    "dispatchedTier": "light",
+    "startedAt": "2026-12-29T06:23:46.679Z",
+    "finishedAt": "2026-12-29T06:27:30.905Z"
+  },
+  "result": "result: Updated SKILL.md with all five new facts from new-facts.md while preserving front matter and all still-true sentences word for word (+1117 characters).\nchanged: SKILL.md\nchecks: `wc -m -c -l SKILL.md` before edit (exit 0: 59 lines, 6069 chars, 6073 bytes) and after edit (exit 0: 60 lines, 7186 chars, 7190 bytes; +1117 chars).\nblockers: none\nquestions: none\nnotes: Clean room observed: only SKILL.md and new-facts.md were read, and only SKILL.md was edited; no repository files were read or modified.\nevidence:\n1: SKILL.md lines 21 (chaining independent steps with `;`), 34 (`press 9 --role button` for numeric control names), 36 (`use <W> click`, `drag`, `scroll` pointer verbs, pixel coordinates from `screenshot`, `Done.`, prefer `press`), 38 (slow `ctrl+s` dialog in large apps like LibreOffice listed by `windows`), 52 (replaced old false Limits line with `browser`-only refusal of `click`/`drag`/`scroll`), and 58 (committing buttons refused by `press`, `--confirm` desktop prompt/wait, no keyboard/pointer bypass).\n2: Front matter (SKILL.md lines 1-4) and all still-true sentences left verbatim; only the false unnamed-elements line (former line 51) was replaced; `wc -m` grew from 6069 to 7186 characters (+1117 <= 1200).\n",
+  "acceptance": {
+    "revision": 15,
+    "rationale": "Every new fact is in the skill once and in its place; compared line by line with new-facts.md, true sentences unchanged, 1117 characters more",
+    "criteria": [
+      {
+        "criterion": "Every new fact that an agent needs is in the skill once, at the place where the agent looks for it, and nothing in the skill contradicts new-facts.md",
+        "support": "SKILL.md lines 21 (chaining independent steps with `;`), 34 (`press 9 --role button` for numeric control names), 36 (`use <W> click`, `drag`, `scroll` pointer verbs, pixel coordinates from `screenshot`, `Done.`, prefer `press`), 38 (slow `ctrl+s` dialog in large apps like LibreOffice listed by `windows`), 52 (replaced old false Limits line with `browser`-only refusal of `click`/`drag`/`scroll`), and 58 (committing buttons refused by `press`, `--confirm` desktop prompt/wait, no keyboard/pointer bypass)."
+      },
+      {
+        "criterion": "The front matter and the sentences that are still true are unchanged, and the file grows by at most 1200 characters",
+        "support": "Front matter (SKILL.md lines 1-4) and all still-true sentences left verbatim; only the false unnamed-elements line (former line 51) was replaced; `wc -m` grew from 6069 to 7186 characters (+1117 <= 1200)."
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-29T06:23:46.679Z"
+}

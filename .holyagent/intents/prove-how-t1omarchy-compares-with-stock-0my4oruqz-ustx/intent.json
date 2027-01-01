@@ -1,0 +1,22 @@
+{
+  "id": "intent-0my4oruqz-ustx",
+  "slug": "prove-how-t1omarchy-compares-with-stock",
+  "objective": "Prove how t1omarchy compares with stock Omarchy and t3os for headless agent work",
+  "requirements": [
+    "The project is a fork of t3os for Omarchy that joins the best of t3os with the best of the Omarchy ISO.",
+    "Follow docs/proposal.md (on dev): a layer on the stock Omarchy ISO, with parts of t3os ported and their MIT notice kept.",
+    "Run the same agent tasks on the three systems on the same hardware and publish the numbers, including where t1omarchy loses."
+  ],
+  "revision": 2,
+  "state": "Open",
+  "status": "The code is Blood (pull request 8, 83a813d on dev): program in apps/t1omarchy, promises in pkg/requirements, tools through mise, hooks through hk.\nNot started, on purpose; docs/proposal.md is accepted. Pull request 1 (0.1.0) is merged into dev as a2a8d52. Needs 0.2.0 and 0.3.0. First action: choose the tasks, with computer use and headless browser tests among them.\nThe problems listed in the status of the 0.3.0 Intent are candidates for test tasks.\n",
+  "ship": "whenever",
+  "goal": {
+    "criteria": [],
+    "issued": 0,
+    "assumptions": [
+      "The published comparison of t3os from December used different machines and work, so it does not answer this."
+    ]
+  },
+  "createdAt": "2026-12-26T17:21:24.588Z"
+}

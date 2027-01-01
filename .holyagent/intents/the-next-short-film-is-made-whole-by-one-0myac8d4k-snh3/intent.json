@@ -1,0 +1,30 @@
+{
+  "id": "intent-0myac8d4k-snh3",
+  "slug": "the-next-short-film-is-made-whole-by-one",
+  "objective": "The next short film is made whole by one agent through omarchydive, better and faster than the first one",
+  "requirements": [
+    "The final result lasts 5 to 10 minutes (root recommends 5: at 2.6 s a frame, 5 min in 1080p is about 5.2 h of render), 24 fps, HDR.",
+    "All sound is made by the agent itself, procedurally, with no recordings of others; agy with a model that hears only judges it. So the description needs no sound credits.",
+    "Geometry nodes and procedural materials. Every element has the same level of material and of polygons for how near the camera sees it. In the first film 17 or so materials were flat (2 nodes) beside others of 97 to 116 nodes; the shark had 145,814 faces and the hull 5,664.",
+    "The shark becomes a hammerhead.",
+    "The agent looks up, when it starts, which features of the Blender version of that day help the result, and uses them.",
+    "The timelapse is longer, includes the edit in FilmCraft, shows the effects of omarchydive (perhaps without the glow) so that they do not disturb it, and hides the top bar of the person. Modelling has to happen in the window, so that it can be seen growing.",
+    "The agent alone finds and sets the best render and export settings, uses the GPU and the encoder of the PC, and puts in the metadata for 4K24 HDR on YouTube. It checks the GPU first. The Blender package brings kernels for gfx1200 and hip-runtime-amd is in the repositories, not installed: Cycles on the GPU was never tried, the root wrongly wrote that it was impossible.",
+    "The agent does everything through omarchydive, the upload included; the root only waits.",
+    "Before it starts, the root updates what the task depends on. On 2026-12-30 Blender 5.3.1 and FilmCraft 0.21.1 had no newer package.",
+    "A human is optional. If there is one, the light inside is much darker and the face is partly out of it, as Brando's in Apocalypse Now.",
+    "Ray tracing for reflections, shadows, light and global illumination, compared on one frame between Cycles on the GPU and EEVEE with probes. The first film used EEVEE that traces only what is on the screen, at half resolution, without light probes."
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "Paused until explicitly started. Pending architecture work in intent-0my94uvak-haiw and 3d-design skill updates; then test Cycles with hip-runtime-amd against EEVEE on one frame before rendering.",
+  "ship": "whenever",
+  "goal": {
+    "criteria": [],
+    "issued": 0,
+    "assumptions": [
+      "Starts after the architecture work of 2 January and measures it, unless the owner says to start sooner."
+    ]
+  },
+  "createdAt": "2026-12-30T16:16:56.948Z"
+}

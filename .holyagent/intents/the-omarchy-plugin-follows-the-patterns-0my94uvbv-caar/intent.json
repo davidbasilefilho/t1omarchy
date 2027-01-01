@@ -1,0 +1,22 @@
+{
+  "id": "intent-0my94uvbv-caar",
+  "slug": "the-omarchy-plugin-follows-the-patterns",
+  "objective": "The Omarchy plugin follows the patterns of Omarchy in every state",
+  "requirements": [
+    "It uses the shell components, theme, motion, bar widget and tooltip conventions of Omarchy in place of code of its own.",
+    "Walk through each state: no agent, agent working, asking, finished, screen open, and a test window of an agent. The short notices stay.",
+    "Everything that a person reads follows the language of Omarchy, with its own methods. The button, its tooltips, the short notices and the title of the notification do for English and Portuguese; what setup and check print, and the name of the button in the settings of the bar, are only in English.",
+    "Every command speaks the language of the person: setup, check, undo, the screen commands, their errors, -h and --help, -v and --version. A command that an agent runs stays in English, which the skill teaches; the program already knows when an agent calls it. Find out first whether the cli package of Blood lets the words of the help be replaced.",
+    "-v prints the version, as -V and --version do; today it is refused.",
+    "While the person watches the screen, they see what the agent does: a pointer of the agent that goes to what it presses, the window it works in marked as the one in use, and the keys and text it sends in a small overlay that fades. It is drawn over the screen for the person only, so it never enters the pictures the agent takes, never takes focus, hides text for password fields, and costs nothing while nobody watches.",
+    "With that view, a soft glow at the edges of the screen, as Skydive has, says that an agent is working there. Look at how Skydive does it first.",
+    "The glow, the pointer, the border and the overlay take their colors from the theme of Omarchy in use and follow a change of it at once.",
+    "The pointer of the agent cannot be mistaken for the one of the person: another shape and color, without any name beside it, and the person's own pointer stays as it is. Focus and keys need no such difference.",
+    "The screen of the agents looks like the person's own desktop: their gaps, column widths and borders stay, their wallpaper shows in what is left free, and the wallpaper is not rendered twice"
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "Two reports of the person on 0.3.7, both open and for the next version. (1) With two windows the person takes the strips between and beside them for their own window under the screen. It is the background of the screen itself, seen by painting it red. The person refused both windows that fill the whole width and a still picture of the wallpaper, because theirs moves: the one wallpaper that already runs has to be seen through a really transparent screen. Alpha 0 in background_color comes out black now, probably because the output of the nested Hyprland has a format without alpha (a guess, look in aquamarine). The rule t1omarchy-behind already hides the person's windows under it. (2) The glow stays 20 s after the last command (AGENT_WORKS in pkg/screen/rules.blood), and the person expects none when nobody works. Recommended: about 12 s, as the longest pause in the runs of 2026-12-30, and off at once when the agent releases, closes its last window, or ends its turn if that can be known.",
+  "ship": "whenever",
+  "createdAt": "2026-12-29T20:02:43.867Z"
+}

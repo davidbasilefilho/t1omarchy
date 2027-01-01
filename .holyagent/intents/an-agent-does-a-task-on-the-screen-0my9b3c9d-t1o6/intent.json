@@ -1,0 +1,19 @@
+{
+  "id": "intent-0my9b3c9d-t1o6",
+  "slug": "an-agent-does-a-task-on-the-screen",
+  "objective": "An agent does a task on the screen without searching menus, filling a field twice or copying pictures",
+  "requirements": [
+    "A value filled with press --text counts in the program, or the answer says that it did not. In LibreOffice the width of a column in a spin field was filled and ignored.",
+    "press --text chooses an option of a list that has not been opened yet, and the options can be read. 'Outside' for the labels of a chart took clicks on a picture.",
+    "One command goes through a menu by its names, as Format, Columns, Width, also when the program lists its menus twice.",
+    "A picture can be read in the same turn that takes it, from a short path known before. Agents copied each one to a path of their own, 16 times in one task.",
+    "A dialog that a program opens late, as the one that saves a file, is named by the command that asked for it, without a wait for every other command.",
+    "open says first when a dialog has to be answered before the window works.",
+    "Each change is measured on the budget sheet in LibreOffice Calc. Before: 149 s and 194 s, 0.90 and 1.02 dollars, 25 and 37 turns, all right."
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "v0.3.4 is published as stable (2026-12-30 00:15 UTC), main is back in dev, and it runs on the owner's PC with a real page and a program tried. Calc sheet with 0.3.4: 144.9 and 146.2 s, 0.75 and 0.95 dollars, both right (0.3.3: 149, 175, 194 s). What the trials left open is in intent-0my9ckfqf-usee, for the next version.",
+  "ship": "whenever",
+  "createdAt": "2026-12-29T22:57:16.753Z"
+}

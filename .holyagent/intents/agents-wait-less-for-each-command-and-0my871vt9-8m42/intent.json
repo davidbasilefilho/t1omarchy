@@ -1,0 +1,51 @@
+{
+  "id": "intent-0my871vt9-8m42",
+  "slug": "agents-wait-less-for-each-command-and",
+  "objective": "Agents wait less for each command and the machine of the person carries less, both through better code inside the present architecture and through changes of the architecture itself.",
+  "requirements": [
+    "Run the saved hillclimb speed (revision 1) as its skill hillclimb-speed defines it."
+  ],
+  "revision": 1,
+  "state": "Closed",
+  "closeReason": "Two parts merged in PRs 38 and 39, reviewed, passed on both Omarchy versions: start 556 to 381 ms, windows 11 to 1.2, type 28-41 to 17-27, at rest 3.4 to 0.5 % of a core. What is left is a wait on purpose or Omarchy's own command.",
+  "goal": {
+    "criteria": [
+      {
+        "id": "c1",
+        "text": "What t1omarchy does gets faster and lighter through better code within the architecture that it has",
+        "source": "user",
+        "kind": "metric"
+      },
+      {
+        "id": "c2",
+        "text": "Gains that only a change of the architecture can bring are looked for and tried too, in the same run",
+        "source": "user",
+        "kind": "rubric"
+      },
+      {
+        "id": "c3",
+        "text": "Every promise of the screen still holds: no text in a wrong window, no workspace with two agents, and the focus, pointer and keyboard of the person untouched",
+        "source": "addition",
+        "why": "guardrail",
+        "kind": "check"
+      },
+      {
+        "id": "c4",
+        "text": "The code does not get harder to read or larger without a gain that pays for it",
+        "source": "addition",
+        "why": "guardrail",
+        "kind": "rubric"
+      }
+    ],
+    "issued": 4,
+    "assumptions": [],
+    "baseline": {
+      "summary": "On one computer, hidden desktop, 20 rounds, two runs: start 556-562 ms, list windows 10.6-11.2, press a key 64-67, type a line 28, type accents 41, names of a page 42, key in the browser 80 ms, at rest 3.4-3.5 % of a core, memory 121-127 MiB, program 1281 KiB",
+      "evidence": "tests/speed.sh run, not read",
+      "sha": "7440766",
+      "revision": 1,
+      "at": "2026-12-29T04:30:16.514Z"
+    }
+  },
+  "createdAt": "2026-12-29T04:16:24.141Z"
+}

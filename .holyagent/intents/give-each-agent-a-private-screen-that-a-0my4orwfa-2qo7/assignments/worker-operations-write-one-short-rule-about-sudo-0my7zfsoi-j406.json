@@ -1,0 +1,68 @@
+{
+  "id": "assignment-0my7zfsoi-j406",
+  "intentId": "intent-0my4orwfa-2qo7",
+  "intentRevision": 15,
+  "roleTask": "Worker.operations",
+  "role": {
+    "name": "instruction writer",
+    "kind": "writer",
+    "focus": "the global rules of every agent"
+  },
+  "slug": "write-one-short-rule-about-sudo",
+  "objective": "Write one short rule in ~/.agents/AGENTS.md, the file that Omarchy links into every coding agent (its comment header stays), so that every new agent session knows that it can use sudo by itself where t1omarchy set it up. Without it agents stop and ask for a password, or tell the person to run the command. Facts: sudo recognizes a coding agent among the processes that started it and goes on without a password, also with sudo -n; the person's own terminal and other programs still need the password; a command that was started outside the agent (systemd-run, cron, a service, a detached multiplexer server) does not count as the agent and is refused; agents never ask for, look for or type the password; the whole system can be changed this way, so what cannot be undone still needs the person's yes; t1omarchy check interactive shows whether it is on (line 'Agents use sudo without the password'), and if sudo asks for a password it is off, so say so and do not work around it.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Follow the holyagent instruction-writing skill. Do not run sudo for anything but sudo -n true."
+  ],
+  "criteria": [
+    {
+      "text": "An agent that reads only this rule runs sudo directly when its task needs it, never asks for the password, and still asks before something that cannot be undone",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Only that file changes, the header comment stays as it is, and the rule is at most five plain sentences in US English that also read well to a person",
+      "blocking": true,
+      "dimension": "scope"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [],
+  "operationalResources": [
+    {
+      "kind": "local-path",
+      "target": "~/.agents/AGENTS.md"
+    }
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A669e6e05-f3be-448e-ab69-a63c31e3b0d3%3Adelegate-task%3A428a6769-66d8-4c51-a034-0adc695a3b9b",
+    "host": "agy",
+    "model": "gemini-4-neon",
+    "effort": "high",
+    "tier": "light",
+    "kind": "writer",
+    "dispatchedTier": "light",
+    "startedAt": "2026-12-29T00:43:16.339Z",
+    "finishedAt": "2026-12-29T00:45:05.943Z"
+  },
+  "result": "result: Added a five-sentence Sudo rule to ~/.agents/AGENTS.md so every coding agent knows it can run sudo directly without a password while keeping the password and irreversible-action boundaries clear.\nchanged: ~/.agents/AGENTS.md\nchecks: git rev-parse --show-toplevel (exit 0: confirmed work tree); sudo -n true (exit 0); t1omarchy check interactive (exit 0: printed \"ready    Agents use sudo without the password\" and \"3 of 3 needed are ready.\"); git status --short (exit 0: empty, no repo changes)\nblockers: none\nquestions: none\nnotes: Followed the holyagent instruction-writing skill; did not run sudo for anything other than sudo -n true, and no repo build or test suite applied because only ~/.agents/AGENTS.md changed.\nevidence:\n1: ~/.agents/AGENTS.md:3-5 instructs agents to run sudo directly when a task needs it, never ask for, look for, or type the password (reporting when sudo prompts instead of working around it), notes outside-agent commands are refused and how t1omarchy check interactive reports status, and requires asking the person before anything that cannot be undone; verified live with sudo -n true (exit 0) and t1omarchy check interactive (exit 0, line \"ready    Agents use sudo without the password\").\n2: git status --short (exit 0, empty) confirms only ~/.agents/AGENTS.md changed; ~/.agents/AGENTS.md:1 keeps the existing HTML comment header verbatim; ~/.agents/AGENTS.md:3-5 adds a short \"## Sudo\" heading and five plain US English sentences.\n",
+  "acceptance": {
+    "revision": 15,
+    "rationale": "Its result was read, applied and merged to dev with passing checks.",
+    "criteria": [
+      {
+        "criterion": "An agent that reads only this rule runs sudo directly when its task needs it, never asks for the password, and still asks before something that cannot be undone",
+        "support": "~/.agents/AGENTS.md:3-5 instructs agents to run sudo directly when a task needs it, never ask for, look for, or type the password (reporting when sudo prompts instead of working around it), notes outside-agent commands are refused and how t1omarchy check interactive reports status, and requires asking the person before anything that cannot be undone; verified live with sudo -n true (exit 0) and t1omarchy check interactive (exit 0, line \"ready    Agents use sudo without the password\")."
+      },
+      {
+        "criterion": "Only that file changes, the header comment stays as it is, and the rule is at most five plain sentences in US English that also read well to a person",
+        "support": "git status --short (exit 0, empty) confirms only ~/.agents/AGENTS.md changed; ~/.agents/AGENTS.md:1 keeps the existing HTML comment header verbatim; ~/.agents/AGENTS.md:3-5 adds a short \"## Sudo\" heading and five plain US English sentences."
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-29T00:43:16.339Z"
+}

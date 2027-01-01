@@ -1,0 +1,14 @@
+{
+  "id": "intent-0mydjpe67-ik78",
+  "slug": "the-project-its-command-and-its",
+  "objective": "The project, its command and its repository are called omarchydive, and who has t1omarchy installed moves over by updating",
+  "requirements": [
+    "Decided: t1omarchy becomes omarchydive, the name its skill already has",
+    "The skill stays omarchydive-computer-use: recommended over omarchydive-cua because the plain words tell an agent when to open it"
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "Deferred until after 0.3.8; nothing started. Plan: version 0.4.0; setup moves an installed t1omarchy (sudo rule, PAM, sysctl, units, Hyprland rules, bar plugin, skill links, AGENTS.md note, state folder) with sudo working at every moment, and the old command stays as a link for one version because running sessions call it. Also touches: HolyAgent, which calls t1omarchy screen in pkg/core/src/setup/screen.ts and its docs, and the name of the repository on GitHub, a setting that the person has to confirm.",
+  "ship": "future",
+  "createdAt": "2027-01-01T22:09:27.295Z"
+}

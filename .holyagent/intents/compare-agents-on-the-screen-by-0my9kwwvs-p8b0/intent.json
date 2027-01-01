@@ -1,0 +1,20 @@
+{
+  "id": "intent-0my9kwwvs-p8b0",
+  "slug": "compare-agents-on-the-screen-by",
+  "objective": "Record an agent doing the Calc sheet and then a complete underwater scene in Blender, and edit it into one video with the finished film",
+  "requirements": [
+    "One recorded run by Opus 5.6 at low effort with HolyAgent on, through the screen of the agents: the travel budget in Calc first, then straight on to one underwater scene in Blender, until it is ready to render.",
+    "The scene is a short film without any speech: a story with title and end card, about 90 to 150 s, in the deep ocean, with quiet unease and no monster or attack. Wide, close and steadicam shots. Realistic enough, not ultra-realistic, and refined well.",
+    "Submarine, jellyfish, sharks, shoals and several kinds of fish, and huge whales far in the background. The first shark was refused and is modelled again; fish and submarine were approved and stay.",
+    "The same agent then edits in the window of FilmCraft: timelapse of both tasks, the short film, API-equivalent cost and time. The sound is checked by a model that hears.",
+    "The finished video is delivered to the cloud folder of the person.",
+    "The whole video in HDR and AV1 is uploaded unlisted to the person's YouTube with description and credits (allowed by the person), in place of the cloud folder; afterwards the computer is turned off.",
+    "The video holds no Calc: a 25 to 30 s timelapse of the 3D work, then the finished film; it is real HDR (PQ, BT.2020), AV1 from the person's GPU at constant quality, with the metadata and LUT that make YouTube's SDR version look right.",
+    "The SDR recording must not look strange inside the HDR video; root decides from the check."
+  ],
+  "revision": 1,
+  "state": "Closed",
+  "closeReason": "Published unlisted; YouTube now offers 2160p24 HDR (vp9.2, format 337), checked with yt-dlp on 2026-12-30 after 13:12, and the owner sees 4K HDR and likes the short film. The next version has its own Intent.",
+  "ship": "whenever",
+  "createdAt": "2026-12-30T03:32:13.048Z"
+}

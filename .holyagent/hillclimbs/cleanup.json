@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "name": "cleanup",
+  "title": "Clean and small t1omarchy",
+  "trigger": "Before a version is published, or after several features went in and the code, tests or documents grew.",
+  "objective": "The repository holds only what it needs, written as idiomatic Blood, and does exactly what it did before.",
+  "criteria": [
+    {
+      "text": "The code is cleaned up, and anything that is not needed is removed",
+      "source": "user",
+      "kind": "metric",
+      "checks": [
+        "k1",
+        "k2",
+        "k3"
+      ]
+    },
+    {
+      "text": "What stays reads clearly: one way to do each thing, names that say what is meant, and comments only where the reason is not visible",
+      "source": "user",
+      "kind": "rubric",
+      "checks": [
+        "k4"
+      ]
+    },
+    {
+      "text": "Security stays at least as strong, above all where t1omarchy uses sudo, checks which process asks, or drives a signed-in browser: every protection is still there, or the change shows where the same protection now is.",
+      "source": "user",
+      "kind": "rubric",
+      "checks": [
+        "k8"
+      ]
+    },
+    {
+      "text": "What t1omarchy does stays the same, from the commands to the setup and its undo",
+      "source": "addition",
+      "why": "guardrail",
+      "kind": "check",
+      "checks": [
+        "k5",
+        "k6"
+      ]
+    },
+    {
+      "text": "No test goes away unless another one catches the same failure",
+      "source": "addition",
+      "why": "guardrail",
+      "kind": "check",
+      "checks": [
+        "k7"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "k1",
+      "judges": "Lines of code, tests, scripts, workflows and documents",
+      "how": "command",
+      "command": "git ls-files -- '*.blood' '*.sh' '*.yml' '*.toml' '*.pkl' '*.md' ':!.agents' | xargs wc -l",
+      "cost": "seconds"
+    },
+    {
+      "id": "k2",
+      "judges": "Definitions that nothing reaches",
+      "how": "command",
+      "command": "mise x -- blood lint --dead --entry t1omarchy.main",
+      "cost": "seconds"
+    },
+    {
+      "id": "k3",
+      "judges": "Each file, setting, workflow step, dependency and requirement has a use that can be named, and what the proposal says about old trials is still needed to understand a decision",
+      "how": "rubric"
+    },
+    {
+      "id": "k4",
+      "judges": "Someone who did not write the code reads the difference and finds nothing said twice, no layer without a use and nothing translated from another language, as blood guide style and blood guide naming ask",
+      "how": "rubric"
+    },
+    {
+      "id": "k5",
+      "judges": "The gate of the project passes",
+      "how": "command",
+      "command": "mise run verify",
+      "cost": "one minute"
+    },
+    {
+      "id": "k6",
+      "judges": "The tests in the virtual machine pass on the stable and the development version of Omarchy",
+      "how": "observation",
+      "cost": "three minutes in CI"
+    },
+    {
+      "id": "k7",
+      "judges": "For each test that was removed, the change names the test that catches the same failure",
+      "how": "rubric"
+    },
+    {
+      "id": "k8",
+      "judges": "Someone who did not make the change reviews the diff for a protection removed, loosened, or skipped for speed, starting with sudo, the setup and its undo, and what separates one agent from another and from the person.",
+      "how": "rubric"
+    }
+  ],
+  "levers": [
+    "Code that nothing calls, settings that nothing reads and files that nothing opens",
+    "Two parts that do the same, and functions with one caller that say nothing by themselves",
+    "Workarounds for versions of Omarchy, Hyprland or Blood that are not supported any more",
+    "Shell scripts that Blood or a command of Omarchy does better",
+    "Documents that tell the history instead of the present"
+  ],
+  "frozen": [
+    "The commands, what they print and their exit codes",
+    "The notice of the MIT license on parts taken from t3os",
+    "What the tests check"
+  ],
+  "stop": {
+    "noGain": 3
+  },
+  "record": "docs/proposal.md",
+  "revision": 2,
+  "createdAt": "2026-12-29T02:08:12.778Z",
+  "updatedAt": "2026-12-29T18:05:48.994Z"
+}

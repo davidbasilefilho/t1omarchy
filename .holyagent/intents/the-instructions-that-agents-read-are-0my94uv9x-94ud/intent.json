@@ -1,0 +1,20 @@
+{
+  "id": "intent-0my94uv9x-94ud",
+  "slug": "the-instructions-that-agents-read-are",
+  "objective": "The instructions that agents read are written again from the facts, and are short and right",
+  "requirements": [
+    "First a list of what goes and what stays in the skill, AGENTS.md and the note about sudo; then a writer that cannot see the present text writes from the facts; then the same cases run with the new text. No patches on the old text.",
+    "The skill is renamed to omarchydive-computer-use. Its description opens by saying that it is for computer use and browser use of the whole computer, and names reading a page that no other tool opens. An update removes the old links.",
+    "The header of the skill has the line 'agent-screen: t1omarchy screen'. HolyAgent reads it.",
+    "The documentation goes through the same method after the instructions.",
+    "AGENTS.md names whom a change serves: UX is the person who uses the machine, AX the agent that uses it, and DX whoever develops the project, a person or an agent alike. A change that helps one and hurts another says so.",
+    "DX is HDX and ADX together, the human and the agent who develop the project; this replaces the wording of DX above.",
+    "The whole project was read against the style and naming guides of Blood. The branch release/0.3.2/refactor/blood-idioms holds the few changes, which keep the behavior and wait for 0.3.1.",
+    "The change was looked at for UX (the person who uses it), AX (the agent who uses it) and DX (the human and the agent who develop it), with the result of each."
+  ],
+  "revision": 1,
+  "state": "Closed",
+  "closeReason": "Published in v0.3.3 on 2026-12-29, after its checks passed on stable and edge.",
+  "ship": "0.3.2",
+  "createdAt": "2026-12-29T20:02:43.797Z"
+}

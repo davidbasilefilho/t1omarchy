@@ -1,0 +1,15 @@
+{
+  "id": "intent-0myal4gr2-yuk9",
+  "slug": "everything-that-t1omarchy-says-to-a",
+  "objective": "Everything that t1omarchy says to a person is in the person's language, with Omarchy's own means",
+  "requirements": [
+    "Help, version, errors, setup, check and usage are in the person's language, and in English for an agent",
+    "The caption of what an agent does is in the person's language too: key names such as Return and Delete, and every word of ours; the names of buttons, menus and fields stay as the app shows them",
+    "The name of the bar button in the settings of the bar is in the person's language"
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "Not begun. Seen on 2026-12-30: the caption said 'open libreoffice' on a Brazilian desktop, where it should say 'abrir'. Whether it begins with a capital is decided with the person by looking at both on the screen when this is made; the recommendation is a capital and the name of the app as its launcher entry gives it, as in 'Abrir LibreOffice'.",
+  "ship": "whenever",
+  "createdAt": "2026-12-30T20:25:51.566Z"
+}

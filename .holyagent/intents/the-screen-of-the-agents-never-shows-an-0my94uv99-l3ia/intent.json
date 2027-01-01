@@ -1,0 +1,32 @@
+{
+  "id": "intent-0my94uv99-l3ia",
+  "slug": "the-screen-of-the-agents-never-shows-an",
+  "objective": "The screen of the agents never shows an empty window, and what needs a yes is asked in the conversation",
+  "requirements": [
+    "The window of the nested Hyprland (class aquamarine) never shows while it holds no window: not on a workspace of the person, and not beside a window of the person's browser on the screen of the agents. A browser window has the whole space.",
+    "screen browser with the person's browser closed leaves no empty new-tab window on a workspace of the person, and no window stays after close. Windows that the browser brings back stay untouched. Cause: Screen.start_browser in pkg/screen/browser.blood.",
+    "With no agent on the screen, the button of the bar, the shortcut, show and toggle open nothing and say so with the short notice (OSD). When the last window of an agent goes while the person watches, the person goes back to their desktop.",
+    "While an agent uses the screen, the button of the bar is highlighted as the leave button is. Its tooltip says what it is and its state.",
+    "The screen has no confirmation of its own. The agent does what the person asked. For what was not asked and cannot be undone, it asks with the question tool of the conversation, at the end. The desktop notification is only a fallback, stays until answered, and never expires. An agent can tell no answer from a no. The Approval part of the skill says so.",
+    "The README says to turn off other skills and MCP servers for a desktop or a browser (commit 54ce461).",
+    "The colors of the button of the bar: the accent of the theme while an agent works, red to leave the screen, the color for warnings when an agent waits for the person. This replaces the highlight that was the same as that of leaving."
+  ],
+  "revision": 1,
+  "state": "Closed",
+  "closeReason": "Published in v0.3.3 on 2026-12-29, after its checks passed on stable and edge.",
+  "ship": "0.3.1",
+  "goal": {
+    "criteria": [
+      {
+        "id": "c1",
+        "text": "Tests in the virtual machine cover each of the four, on stable and edge",
+        "source": "addition",
+        "why": "checkable",
+        "kind": "check"
+      }
+    ],
+    "issued": 1,
+    "assumptions": []
+  },
+  "createdAt": "2026-12-29T20:02:43.773Z"
+}

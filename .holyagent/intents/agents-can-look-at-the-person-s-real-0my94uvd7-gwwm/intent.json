@@ -1,0 +1,13 @@
+{
+  "id": "intent-0my94uvd7-gwwm",
+  "slug": "agents-can-look-at-the-person-s-real",
+  "objective": "Agents can look at the person's real desktop when the person asks",
+  "requirements": [
+    "On top of Omarchy's command and under a name of its own, never on the agent's initiative, and without taking the keyboard, pointer, focus or workspace. In Omarchy 4.6 windows, read, controls, screenshot, point and press by name are quiet; type, key, press --text --enter, click, move, scroll, drag and launch are not, so they need another way or a refusal.",
+    "Weigh how a person can mark a point of a page in a window of the screen so that the agent gets it."
+  ],
+  "revision": 1,
+  "state": "Open",
+  "ship": "future",
+  "createdAt": "2026-12-29T20:02:43.915Z"
+}

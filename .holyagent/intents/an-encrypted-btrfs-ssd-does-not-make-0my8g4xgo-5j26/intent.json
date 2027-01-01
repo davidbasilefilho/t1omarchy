@@ -1,0 +1,21 @@
+{
+  "id": "intent-0my8g4xgo-5j26",
+  "slug": "an-encrypted-btrfs-ssd-does-not-make",
+  "objective": "An encrypted btrfs SSD does not make programs wait for seconds under a load of writes",
+  "requirements": [
+    "Set no-write-workqueue beside no-read-workqueue for the encrypted disk (cryptdevice= and rd.luks.options=, then omarchy-boot-rebuild).",
+    "Set dynamic_reclaim=1 for the data block groups of btrfs, live in /sys/fs/btrfs/<uuid>/allocation/data and at boot through tmpfiles.d, so that btrfs keeps unallocated space.",
+    "t1omarchy check warns when btrfs has less than about 5 GiB unallocated, also when df shows free space. The repair is a balance with a filter, in small steps (-dusage=5, 15, 30, then 60 with a limit); never one without a filter, which rewrites the whole disk."
+  ],
+  "revision": 1,
+  "state": "Open",
+  "ship": "future",
+  "goal": {
+    "criteria": [],
+    "issued": 0,
+    "assumptions": [
+      "Measured on one machine only: with almost no unallocated space the median wait of a small synced write was 145 ms, and 2 to 3 ms with 6 GB unallocated. The worst case stayed at 1 to 8 s, so it is better and not solved."
+    ]
+  },
+  "createdAt": "2026-12-29T08:30:42.792Z"
+}

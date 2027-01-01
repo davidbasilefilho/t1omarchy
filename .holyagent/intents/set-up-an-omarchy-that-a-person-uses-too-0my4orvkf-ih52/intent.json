@@ -1,0 +1,19 @@
+{
+  "id": "intent-0my4orvkf-ih52",
+  "slug": "set-up-an-omarchy-that-a-person-uses-too",
+  "objective": "Set up an Omarchy that a person uses while agents work on it, through an interactive mode",
+  "requirements": [
+    "The project is a fork of t3os for Omarchy that joins the best of t3os with the best of the Omarchy ISO.",
+    "Follow docs/proposal.md (on dev): a layer on the stock Omarchy ISO, with parts of t3os ported and their MIT notice kept.",
+    "An interactive parent script to run after installing Omarchy with the latest ISO, with a default variant and a headless one for agentic use.",
+    "Part of the HolyAgent stack: Bun 1.5 and OpenTUI with Solid.",
+    "The headless and the interactive mode are in focus from the start, or at least in an early part, because both are used, each on a different computer.",
+    "This mode exists only if it is beneficial. It keeps the sudo password and the disk password, and leaves the agents' access as the person already has it; see 'What each mode does' in docs/proposal.md.",
+    "t1omarchy can be installed on top of an Omarchy that is already there and in use, if possible. The setup must not assume a fresh install, the stock kernel or the release packages: the development packages (omarchy-dev) and a CachyOS kernel are such a case."
+  ],
+  "revision": 5,
+  "state": "Closed",
+  "closeReason": "Published in 0.2.0. Setup, second run and undo pass in the virtual machines of GitHub on stable and edge, and setup interactive was run on a computer in use with the development packages of Omarchy. What still changes in this mode has Intents of its own, 0.3.4 and 0.3.5.",
+  "ship": "0.2.0",
+  "createdAt": "2026-12-26T17:21:25.647Z"
+}

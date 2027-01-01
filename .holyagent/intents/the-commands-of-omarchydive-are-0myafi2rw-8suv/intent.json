@@ -1,0 +1,38 @@
+{
+  "id": "intent-0myafi2rw-8suv",
+  "slug": "the-commands-of-omarchydive-are",
+  "objective": "The commands of omarchydive are themselves faster and more useful, alone and with several agents at once, for any program",
+  "requirements": [
+    "A field that shows another text after Enter than the one given is told, because a refused selection stayed silent in two of five runs",
+    "A place relative to a control takes negative numbers in every form that an agent writes",
+    "A person who watches sees one small caption line with the last three acts, separated by ›, none highlighted, each shortened by itself at a whole word, and an expression as plain text; hidden text stays hidden",
+    "A text of many lines loses no key in a program that is behind with it, also on a slow computer",
+    "The local model that hears for the film loads only while asked, runs on the processor and disturbs nothing; ouvir.sh in the film folder does this",
+    "The film task has two versions: first the length of the previous film (start word 'começa'), then 5 to 10 minutes ('começa a longa')",
+    "CI tests the same files only once, and starts no Omarchy when only texts changed"
+  ],
+  "revision": 1,
+  "state": "Open",
+  "status": "0.3.7 is a prerelease on dev (22b6cd8), installed on the person's machine; stable waits for their yes. The Calc comparison is done (in intent-0my94uvak-haiw). Left, when the person wants it: the browser task by a clean agent in the person's own browser (a flight search task, nothing bought), then the question to that agent on what it would change. The demo render stays separate.",
+  "ship": "whenever",
+  "goal": {
+    "criteria": [
+      {
+        "id": "c1",
+        "text": "time that the commands take in the scripted Calc task, 13.3 s now, with the same right result",
+        "source": "user",
+        "kind": "metric",
+        "target": "-30%"
+      },
+      {
+        "id": "c2",
+        "text": "Two agents at once are not slower because of each other when no key or pointer is needed: a press by name takes no turn of the keyboard",
+        "source": "user",
+        "kind": "check"
+      }
+    ],
+    "issued": 2,
+    "assumptions": []
+  },
+  "createdAt": "2026-12-30T17:48:28.940Z"
+}

@@ -1,0 +1,70 @@
+{
+  "id": "assignment-0my843rvd-79pn",
+  "intentId": "intent-0my8438c7-yrxv",
+  "intentRevision": 1,
+  "roleTask": "Reviewer.code",
+  "role": {
+    "name": "reviewer of the whole repository",
+    "kind": "reader",
+    "focus": "what is not needed"
+  },
+  "slug": "read-all-code-tests-scripts-workflows",
+  "objective": "Read all code, tests, scripts, workflows, settings and documents of t1omarchy on branch release/0.3.0/feat/agent-instructions as someone who did not write them, and list what can be removed, joined or written more simply without changing what the program does. It is the first pass of the saved hillclimb cleanup (.claude/skills/hillclimb-cleanup/SKILL.md): its criteria, levers and fixed parts hold. Another change replaces @@TEXT@@ in pkg/requirements/instructions.blood, so leave that.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Read only. No heavy command. blood check and blood lint are fine, nothing else that builds."
+  ],
+  "criteria": [
+    {
+      "text": "Each finding names file and line, what goes away or changes, why nothing depends on it (with the search that shows it) and about how many lines it saves, ordered by gain",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Covers idiomatic Blood (blood guide style, naming, and the blood skill), things done twice, functions with one caller that say nothing, settings nothing reads, workarounds for versions that are not supported any more, and parts of docs/proposal.md that tell history and support no decision",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "Says for each finding what could break and which test would catch it, and leaves out what only moves lines around",
+      "blocking": true,
+      "dimension": "regressions"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A16faf696-6294-462d-934f-7d370ab066c9%3Adelegate-task%3Acce46de5-d9f9-4df9-b2fb-d5d6df76bc75",
+    "model": "opus",
+    "effort": "low",
+    "tier": "default",
+    "kind": "reader",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-29T02:53:53.497Z",
+    "finishedAt": "2026-12-29T03:08:46.388Z"
+  },
+  "result": "I found about 150 removable lines out of 3,961: 93 of code, about 55 of `docs/proposal.md` and a few in the tests. All line numbers are for `bdfe861`, the head of `release/0.3.0/feat/agent-instructions` when I read it. \n\nI applied the code findings to a scratch copy of `bdfe861`, where `blood check` and `blood lint` pass. The new Lua parses with `luac -p` (Lua 5.5). I ran no `blood test`, build or virtual machine. \n\n\"VM\" below means `tests/omarchy/screen.sh` in CI.\n\n## Code, by gain\n\n| # | Where | Change | Why nothing depends on it | Lines | What could break, and what catches it |\n|---|---|---|---|---|---|\n| 1 | `apps/t1omarchy/screen.blood:91-157, 181-190` | `act` prints its answer instead of returning text. The arms that end in `\"\"` (Key, Release, Move, Close, Show, Hide, Toggle, Stop) become one call each. | `act` has one caller, `use_screen`, which only prints the text. | 22 | A wrong or missing answer. VM covers `open`, `claim`, `windows`, `type`, `use` and `browser`. |\n| 2 | `pkg/screen/keys.blood:30-40, 53, 74-76, 83-106` | `characters` uses `text.chars()`. The search loop becomes `index_of`. `writes` and the inlined `is_modifier` use `contains`. `Part` loses its unused `Eq, Show`. | `is_modifier` and `writes` have one caller each. The tests compare only fields of `Part`. | 21 | Wrong keys for accents or shortcuts. `screen_tests.blood` tests 1, 2 and 4. |\n| 3 | `pkg/screen/rules.blood:13, 614, 641, 650, 665`; `bar.blood:42, 62`; `requirements.blood:247` | Functions that only return a fixed text become `priv const`, as `SHOW_TEXT` already is. | None takes an argument. Each has one caller. | about 16 | Only a typing slip, which `blood check` catches. |\n| 4 | `rules.blood:5, 29, 607, 609, 618, 632` | The number of workspaces lives only in the Lua (`local count = 10`), which passes it to `ready.sh` as `$1`. The constant and both `.replace` calls go. | `git grep WORKSPACES` finds only these places. Needed for the first two items of 3. | about 4 | Missing outputs. VM claims workspaces 1 to 10. |\n| 5 | `rules.blood:579-589` | Two `define_submap` calls instead of a loop over two names with an `if` for each. | The branches share nothing. | 5 | Watching or helping. VM, \"the person watches an agent\". |\n| 6 | `screen.blood:84-91`, `browser.blood:80-83` | `desktop` and `launch` become one `launch(command, rule)`. | Both callers pass `\"dispatch\"` with `hl.dsp.exec_cmd`, and both discard the returned text. | about 7 | The screen or browser does not start. VM. |\n| 7 | `screen.blood:37-44, 425-440` | `run` takes one list of words, as `run` in `requirements` does. `look_once` builds one command, so `env … env omarchy` and the two branches go. | All callers are in `pkg/screen`. | about 6 | The turn lock for `press`. VM runs `press` only in the person's browser, which skips the lock, so **no test catches that**. |\n| 8 | `screen.blood:328-336` | `Verb.from_name` searches the verbs by `Verb.name`, so the four words stand once. | One caller, `apps/t1omarchy/screen.blood:121`. | about 5 | `use` refuses a verb. VM covers `press`, `controls` and `screenshot`, but not `read`. |\n| 9 | `rules.blood:224, 283, 349` | Remove the local `special`, which nothing reads, the lookup of `WAYLAND-1` only to get its own name, and the outer `if` in `screen.hide`. | The loop in `hide` already tests each monitor. | 4 | Show and hide. VM. |\n| 10 | `screen.blood:218, 232-234, 245, 267` | `write_letters` puts the desktop's `WAYLAND_DISPLAY` in the environment. `text_of` takes the target that `type_text` already has. | The last value given to `env` counts. The address and process of a window do not change. | about 3, and one `hyprctl` call less per look | Typing in the browser. VM types \"São José II\". |\n| 11 | `apps/t1omarchy/setup.blood:72` | Remove `if dry_run \\|\\| !offered.is_empty()`. | It only guards a loop over `offered`, which does nothing when that is empty. | 2 | Nothing: the result is the same. |\n| 12 | `screen.blood:13, 324` | Remove `Eq, Show` from `Window` and `Show` from `Verb`. | `blood check` passes without them. | 1 | `blood check`. |\n\n## Tests\n\n- **`screen.sh:16, 56-57, 91-92, 137-138`:** `screen()` is written four times and the `HYPRLAND_INSTANCE_SIGNATURE` line three times. Put them in one file on the machine and source it. This saves about 3 lines, and the same tests catch a mistake.\n- **`interactive.sh:47`:** the guard `! command -v omarchy-agent-skills-link` is no longer needed, because the tag `v4.6.3` already has that command. It saves no line, but the step can no longer be skipped silently.\n\n## `docs/proposal.md`, about 55 lines\n\nNo test covers these. The risk is losing a reason, so I name what to keep.\n\n| Lines | Change | Keep |\n|---|---|---|\n| 163-174 | Remove the first trial. It measured one Hyprland per agent, a design that was dropped. | One clause in line 155: an empty screen takes about 100 MB, and one with a browser and a terminal about 480 MB. |\n| 176-188 | Remove the second trial. Line 138 already gives its result. | The open problem: typed text came out different in one of four runs, with no known cause. |\n| 190-200 | Remove the table. | One sentence: without turns, two agents lost text on the shared keyboard. |\n| 215-230 | Remove the table. | The two lessons in 232-233, with one sentence on the load that was tried. |\n| 235 | Remove \"The claims were files…\". | The reference to the test. |\n| 315-326 | Remove \"What Theo said\". It supports no decision that \"Why Omarchy\" does not. | Nothing. |\n\nThese parts are out of date and need correcting:\n\n- **Line 202** says that fields and accents are still to be tried, but 206 and 213 say they work.\n- **Line 254** says speed is measured nowhere and promises a `blood bench`. `tests/speed.sh` does this now.\n- **Lines 134 and 136** describe several actions in one call and limits on sites and apps as if they existed. I found neither in the code.\n- **Line 256** lists \"a machine without a person\" as not tried, but line 153 says the virtual machine confirms it.\n\n## Looked at and left alone\n\n- **Fallbacks for stable Omarchy** (`requirements.blood:101, 235-238, 401-405`; `screen.blood:363-366`): still needed. The latest release, 4.6.3, has only the `omarchy-setup-security-*` names and no `omarchy-agent-computer`.\n- **`default_browser`**: `omarchy-launch-browser` reads the same entry but does not give the window class, so it cannot replace it.\n- **`tests/speed.sh`**: the saved speed hillclimb runs it.\n- **`KeepsTemporaryFilesOnDisk` and `RunsAfterLogout`**: turning them into `.Succeeds` scripts would save about 18 lines, but a failing command would then say \"missing\" instead of \"unknown\". That changes behaviour.\n- **`action: str`** in `show_pages`, `bar_button`, `screen_skill` and `sudo_note`: AGENTS.md asks for an enum here. It would add a few lines, so it is a clarity choice.\n- **Workflows, `mise.toml`, `hk.pkl`, `.github/settings.json`**: I found nothing to remove.\n\nresult: 12 code findings (93 lines, type-checked in a scratch copy), 2 test findings and about 55 lines of the proposal; no behaviour change intended\nchanged: none in the repository. I created `luac.out` there by mistake and deleted it. \nchecks: `blood lint --dead --entry t1omarchy.main` on the work tree: 0 dead definitions; `blood check` on the work tree: ok; `blood check` and `blood lint` on the scratch copy with all code findings: ok, 0 findings; `luac -p` on the changed rules: ok; Omarchy `v4.6.3` file list read through `gh api`. Not run: `blood test`, build, virtual machine (left to CI)\nblockers: none\nquestions: none\nnotes: (1) Apply findings on the right branch. (2) `setup.blood:57`, the `--add` help in `main.blood:34` and the sudo note in `instructions.blood:58` tell people to run `t1omarchy check` without a mode, which exits with 2. Fixing it changes printed text, so it is a separate fix. (3) In `screen.sh`, the `use $window screenshot` inside `works` is never asserted. (4) The description in `package.json` still says \"for headless coding agents\". (5) I did not use the built-in `/code-review`, because this is a whole-tree cleanup and not a commit range\nevidence:\n1: the tables give file and line, the change, why nothing depends on it and the lines saved, ordered by gain; the totals come from line counts of `bdfe861` against the scratch copy (3,961 lines before, 93 fewer in code), and the split between findings 3, 4, 6, 7, 8 and 10 is approximate\n2: idiomatic Blood in 2, 3, 8 and 12; things done twice in 6, 7, 8 and the tests; one-caller functions in 2 and 6; unread values in 9; version workarounds checked against `v4.6.3`; history in `docs/proposal.md` in its own table\n3: each code finding names what could break and the test that catches it, and says so where none does (the lock in 7, `read` in 8); proposal cuts name what to keep; changes that alter behaviour are listed as left alone\n",
+  "acceptance": {
+    "revision": 1,
+    "rationale": "Its result was read, applied and merged to dev with passing checks.",
+    "criteria": [
+      {
+        "criterion": "Each finding names file and line, what goes away or changes, why nothing depends on it (with the search that shows it) and about how many lines it saves, ordered by gain",
+        "support": "the tables give file and line, the change, why nothing depends on it and the lines saved, ordered by gain; the totals come from line counts of `bdfe861` against the scratch copy (3,961 lines before, 93 fewer in code), and the split between findings 3, 4, 6, 7, 8 and 10 is approximate"
+      },
+      {
+        "criterion": "Covers idiomatic Blood (blood guide style, naming, and the blood skill), things done twice, functions with one caller that say nothing, settings nothing reads, workarounds for versions that are not supported any more, and parts of docs/proposal.md that tell history and support no decision",
+        "support": "idiomatic Blood in 2, 3, 8 and 12; things done twice in 6, 7, 8 and the tests; one-caller functions in 2 and 6; unread values in 9; version workarounds checked against `v4.6.3`; history in `docs/proposal.md` in its own table"
+      },
+      {
+        "criterion": "Says for each finding what could break and which test would catch it, and leaves out what only moves lines around",
+        "support": "each code finding names what could break and the test that catches it, and says so where none does (the lock in 7, `read` in 8); proposal cuts name what to keep; changes that alter behaviour are listed as left alone"
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-29T02:53:53.497Z"
+}

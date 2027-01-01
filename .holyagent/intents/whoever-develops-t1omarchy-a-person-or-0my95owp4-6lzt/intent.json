@@ -1,0 +1,13 @@
+{
+  "id": "intent-0my95owp4-6lzt",
+  "slug": "whoever-develops-t1omarchy-a-person-or",
+  "objective": "Whoever develops t1omarchy, a person or an agent, tries a change on a hidden desktop with one command",
+  "requirements": [
+    "A mise task starts a hidden Hyprland inside the screen of the agents with settings, a browser profile and a session of its own, installs a build there that shares no unit and no sound output with the installed program, and ends all of it. Today the only way is the virtual machine of the workflows, which takes four minutes for each try.",
+    "A failed test names the step and what was expected, without the thousands of lines of its trace."
+  ],
+  "revision": 1,
+  "state": "Open",
+  "ship": "whenever",
+  "createdAt": "2026-12-29T20:26:05.320Z"
+}

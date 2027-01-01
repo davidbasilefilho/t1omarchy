@@ -1,0 +1,72 @@
+{
+  "id": "assignment-0my8e2lau-mexj",
+  "intentId": "intent-0my4orwfa-2qo7",
+  "intentRevision": 15,
+  "roleTask": "Worker.operations",
+  "role": {
+    "name": "writer of agent instructions",
+    "kind": "writer"
+  },
+  "slug": "bring-the-skill-up-to-date",
+  "objective": "Bring the skill in SKILL.md up to date with the new facts in new-facts.md, so that an agent that has never seen the screen works fast and on the first try. Clean room: use only these two files as sources. The skill is general: nothing in it may name one person, computer or app that is not an example.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Edit only SKILL.md. Run no t1omarchy command."
+  ],
+  "criteria": [
+    {
+      "text": "blocking:behavior:Every new fact that changes what an agent does is in the skill, exact, and no command or option is invented",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "blocking:scope:Only SKILL.md changed, its frontmatter is kept, sentences without a relation to the facts are untouched, and the text is not longer than before by more than two sentences",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "advisory:style:An agent reads once how to press several buttons fast and safely",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [
+    "pkg/requirements/instructions.blood"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A901686c0-6d98-43b6-9716-9aec9e49b017%3Adelegate-task%3Ab292e7c6-3cbc-4797-a836-e67a2134716f",
+    "host": "agy",
+    "model": "gemini-4-neon",
+    "effort": "high",
+    "tier": "light",
+    "kind": "writer",
+    "dispatchedTier": "light",
+    "startedAt": "2026-12-29T07:32:54.486Z",
+    "finishedAt": "2026-12-29T07:36:04.784Z"
+  },
+  "result": "result: Updated SKILL.md with all four new facts from new-facts.md in clean-room mode (+2 sentences total, frontmatter and unrelated sentences untouched).\nchanged: SKILL.md\nchecks: `git status --short` (exit 0: only pre-existing unstaged `docs/proposal.md`, no repo edits made); `ls -la ` (exit 0: only `SKILL.md` modified, timestamp updated)\nblockers: none\nquestions: none\nnotes: Ran no `t1omarchy` commands and read only `SKILL.md`, `new-facts.md`, and the agent rules file per the clean-room constraint; `pkg/requirements/instructions.blood` was left untouched per the brief's constraint to edit only `SKILL.md`.\nevidence:\n1: SKILL.md:21,34,37,38 — Line 34 documents `press` timing (~0.6 s waiting to settle and reporting changes), `--no-changes` (~0.07 s, reporting only that it pressed), chaining multiple presses in one shell command with `&&` (stopping on first failure unlike `;`) using `--no-changes` on all but the last, and that the last reports changes compared only with just before that last press; line 21 updates `;` to `&&`; line 37 documents `type` failing after half a second when windows show text differently (calculator, spreadsheet cell) even though text may have arrived and keeping the screenshot-before-retyping advice; line 38 documents `key` waiting until the app handles shortcuts (~0.02 s) so most app-opened dialogs are named while another program's dialog (such as the file chooser for saving) may arrive a moment later and appear in `windows`. Only `--no-changes` and existing commands/shell operators from `new-facts.md` and `SKILL.md` are used.\n2: SKILL.md:1-60 — Only `SKILL.md` was edited (`edit_file` applied 3 replacements, +4/-4 lines across lines 21, 34, 37, 38); frontmatter (lines 1-4) and all unrelated sentences are untouched; total sentence count increased by exactly 2 sentences (line 34: 4 to 6 sentences; lines 21, 37, 38: unchanged at 2 sentences each).\n3: SKILL.md:34 — The complete multi-press fast-and-safe pattern (`&&` stopping at the first failure unlike `;`, `--no-changes` on all but the last, and last-press diff scope) appears once in a single sentence on line 34, while line 21 only updates the general command separator from `;` to `&&`.\n",
+  "acceptance": {
+    "revision": 15,
+    "rationale": "all",
+    "criteria": [
+      {
+        "criterion": "blocking:behavior:Every new fact that changes what an agent does is in the skill, exact, and no command or option is invented",
+        "support": "SKILL.md:21,34,37,38 — Line 34 documents `press` timing (~0.6 s waiting to settle and reporting changes), `--no-changes` (~0.07 s, reporting only that it pressed), chaining multiple presses in one shell command with `&&` (stopping on first failure unlike `;`) using `--no-changes` on all but the last, and that the last reports changes compared only with just before that last press; line 21 updates `;` to `&&`; line 37 documents `type` failing after half a second when windows show text differently (calculator, spreadsheet cell) even though text may have arrived and keeping the screenshot-before-retyping advice; line 38 documents `key` waiting until the app handles shortcuts (~0.02 s) so most app-opened dialogs are named while another program's dialog (such as the file chooser for saving) may arrive a moment later and appear in `windows`. Only `--no-changes` and existing commands/shell operators from `new-facts.md` and `SKILL.md` are used."
+      },
+      {
+        "criterion": "blocking:scope:Only SKILL.md changed, its frontmatter is kept, sentences without a relation to the facts are untouched, and the text is not longer than before by more than two sentences",
+        "support": "SKILL.md:1-60 — Only `SKILL.md` was edited (`edit_file` applied 3 replacements, +4/-4 lines across lines 21, 34, 37, 38); frontmatter (lines 1-4) and all unrelated sentences are untouched; total sentence count increased by exactly 2 sentences (line 34: 4 to 6 sentences; lines 21, 37, 38: unchanged at 2 sentences each)."
+      },
+      {
+        "criterion": "advisory:style:An agent reads once how to press several buttons fast and safely",
+        "support": "SKILL.md:34 — The complete multi-press fast-and-safe pattern (`&&` stopping at the first failure unlike `;`, `--no-changes` on all but the last, and last-press diff scope) appears once in a single sentence on line 34, while line 21 only updates the general command separator from `;` to `&&`."
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-29T07:32:54.486Z"
+}
