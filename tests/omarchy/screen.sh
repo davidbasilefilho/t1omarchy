@@ -367,6 +367,19 @@ screen show
 # It has the whole space, because the window of the screen is empty and stays away.
 [[ $(hyprctl -j clients | jq '[.[] | select(.workspace.name == "special:t1omarchy")] | length') == 1 ]]
 screen hide
+# Every keyboard that takes over goes to all the programs of the person, so an address does not change it with each letter.
+WAYLAND_DEBUG=1 foot --app-id counts tail -f /dev/null 2>~/agent/keyboards &
+counter=$!
+sleep 1
+keyboards() { grep -c 'keyboard.*keymap(' ~/agent/keyboards; }
+before=$(keyboards)
+window=$(screen browser --window "$window" "file://$HOME/agent/page.html?q=this%20is%20Long_enough&to=(count)+every~letter#é" | ~/agent/the)
+echo "keyboards: $before, then $(keyboards), input methods: $(pgrep -c fcitx5)"
+(($(keyboards) - before < 30))
+kill "$counter"
+sleep 1
+screen type "$window" "São José II"
+becomes "Form for São José II"
 # The person comes to help, with the browser in front, and the agent waits meanwhile.
 screen ask "Write the city" >/dev/null
 screen show
