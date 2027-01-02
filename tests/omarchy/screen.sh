@@ -368,16 +368,15 @@ screen show
 [[ $(hyprctl -j clients | jq '[.[] | select(.workspace.name == "special:t1omarchy")] | length') == 1 ]]
 screen hide
 # Every keyboard that takes over goes to all the programs of the person, so an address does not change it with each letter.
-WAYLAND_DEBUG=1 foot --app-id counts tail -f /dev/null 2>~/agent/keyboards &
-counter=$!
-keyboards() { grep -c 'keyboard.*keymap(' ~/agent/keyboards || true; }
+hyprctl dispatch 'hl.dsp.exec_cmd("WAYLAND_DEBUG=1 foot --app-id counts tail -f /dev/null 2>$HOME/agent/keyboards", { workspace = "9 silent", no_initial_focus = true })'
+keyboards() { grep -c 'keyboard.*keymap(' ~/agent/keyboards 2>/dev/null || true; }
 for _ in {1..50}; do (($(keyboards))) && break; sleep 0.2; done
 (($(keyboards))) || { head -c 3000 ~/agent/keyboards; false; }
 before=$(keyboards)
 window=$(screen browser --window "$window" "file://$HOME/agent/page.html?q=this%20is%20Long_enough&to=(count)+every~letter#é" | ~/agent/the)
 echo "keyboards: $before, then $(keyboards), input methods: $(pgrep -c fcitx5)"
 (($(keyboards) - before < 30))
-kill "$counter"
+hyprctl dispatch 'hl.dsp.window.close({ window = "class:counts" })'
 sleep 1
 screen type "$window" "São José II"
 becomes "Form for São José II"
