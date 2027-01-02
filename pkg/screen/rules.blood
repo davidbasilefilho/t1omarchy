@@ -1391,9 +1391,9 @@ local SEND = [[
   end
   local KEYS = { SHIFT = "Shift_L", CTRL = "Control_L", ALT = "Alt_L", SUPER = "Super_L" }
   for modifiers, key in strokes:gmatch("([^:;]*):([^;]+);") do
-    for modifier in modifiers:gmatch("%u+") do send("", KEYS[modifier], "down") end
+    for modifier in modifiers:gmatch("%w+") do if KEYS[modifier] then send("", KEYS[modifier], "down") end end
     local done = send(modifiers, key, "down") and send(modifiers, key, "up")
-    for modifier in modifiers:gmatch("%u+") do send("", KEYS[modifier], "up") end
+    for modifier in modifiers:gmatch("%w+") do if KEYS[modifier] then send("", KEYS[modifier], "up") end end
     if not done then return "no " .. key end
   end
   return "sent"
