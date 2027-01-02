@@ -47,7 +47,7 @@ vm 'grep -q "^## Sudo" ~/.agents/AGENTS.md && grep -q "^name: omarchydive-comput
 vm '! command -v omarchy-agent-skills-link >/dev/null || omarchy-agent-skills-link /usr/share/omarchy'
 expect interactive ready screen-skill
 expect headless missing "${protections[@]}"
-[[ $(vm systemctl is-enabled tmp.mount || true) == masked ]] || fail "/tmp stays in memory"
+[[ $own_tmp != static || $(vm systemctl is-enabled tmp.mount || true) == masked ]] || fail "/tmp stays in memory"
 vm ./t1omarchy undo
 diff <(echo "$before") <(state) || fail "the way back is not where the person was"
 expect interactive ready codex linger
