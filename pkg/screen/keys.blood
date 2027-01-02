@@ -66,6 +66,23 @@ priv fn parts(text: str) -> Vec<Part> {
     found
 }
 
+/// A text in turns: the keys of the letters that are in `known`, and then the letters after them that are not.
+priv fn by_keyboard(text: str, known: Vec<(str, str)>) -> Vec<(str, str)> {
+    let turns: Vec<(str, str)> = []
+    let keys = ""
+    let rest = ""
+    for character in characters(text) {
+        let key: Option<str> = .None
+        for (letter, its) in known { if letter == character { key = .Some(its.clone()) } }
+        if (key.is_some() && !rest.is_empty()) || keys.len() >= 5000 {
+            turns.push((std.mem.take(mut keys), std.mem.take(mut rest)))
+        }
+        if key is .Some(its) { keys.push(its) } else { rest.push(character) }
+    }
+    if !keys.is_empty() || !rest.is_empty() { turns.push((keys, rest)) }
+    turns
+}
+
 /// How long a piece gets before it ends with its line, so that no program works on one for longer than anybody waits.
 priv const PIECE: u64 = 300
 

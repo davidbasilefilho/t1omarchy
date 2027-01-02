@@ -22,6 +22,13 @@ test "any text becomes the keys of a keyboard that has its letters where a real 
     assert parts("é".repeat(1200)).len() > 1
 }
 
+test "only the letters that the person's keyboard lacks wait for a keyboard of their own" {
+    let known: Vec<(str, str)> = [("a", ":code:38;"), ("?", "SHIFT:code:97;")]
+    assert by_keyboard("a?éa", known) == [(":code:38;SHIFT:code:97;", "é"), (":code:38;", "")]
+    assert by_keyboard("éa", known) == [("", "é"), (":code:38;", "")]
+    assert by_keyboard("", known).is_empty()
+}
+
 test "a program reads each Tab of a row by itself" {
     assert pieces("a\tb\n") == ["a\tb\n"]
     assert pieces("a\t\t\tb\n\n") == ["a\t", "\t", "\t", "b\n", "\n"]

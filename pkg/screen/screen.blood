@@ -695,10 +695,46 @@ pub fn Screen.wait_until_read(screen: Screen, window: str) needs { Desktop } fai
 /// Whether a window still has keys to read.
 priv fn Screen.is_reading(screen: Screen, window: str) -> bool needs { Desktop } fails { Error } { ask(screen, "is_reading", [.Some(window.clone())])? == "true" }
 
-/// Writes any text. `wtype` makes a keyboard with the letters of the text and would type to the focus, so it
+/// Writes any text. On the desktop of the person most letters are pressed on their own keyboard. An input method answers
+/// every key from a keyboard of its own, so one that is made for the text would take turns with it at every letter, and
+/// each time all programs of the person, and the desktop itself, read a whole keyboard again.
+priv fn Screen.write_letters(screen: Screen, target: Target, text: str) needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
+    if !target.is_on_desktop { return screen.write_on_made_keyboard(target, text)? }
+    for (keys, rest) in by_keyboard(text, screen.find_on_own_keyboard(text)?) {
+        if !keys.is_empty() { screen.press_keys(target.window, keys)? }
+        if !rest.is_empty() { screen.write_on_made_keyboard(target, rest)? }
+    }
+}
+
+/// The letters of a text that the keyboard of the person writes with one key, each with that key. A dead key does not count.
+priv fn Screen.find_on_own_keyboard(screen: Screen, text: str) -> Vec<(str, str)> needs { Desktop, std.sys.Process } fails { Error } {
+    let script = r#"read -r place layout variant options model name < <(hyprctl devices -j | jq -r '[.keyboards[] | select(.name | test("wtype") | not)] | (map(select(.main)) + .)[0] |
+  [.active_layout_index + 1, .layout, .variant, .options, .model, .active_keymap] | map(tostring | if . == "" then "-" else . end) | @tsv')
+for letter in "$@"; do
+  printf '%s\n' "$(xkbcli how-to-type --disable-compose --layout "$layout" --variant "${variant#-}" --options "${options#-}" --model "${model/#-/pc105}" "$letter" 2>/dev/null |
+    awk -v place="$place" -v name="$name" '
+      $1 ~ /^[0-9]+$/ && $1 < 256 && $3 == place && index($0, name) && !/\[.*(Lock|Control|Mod1|Mod3|Mod4)/ {
+        shift = /\[.*Shift/; third = /\[.*Mod5/; cost = shift + 2 * third
+        if (best == "" || cost < least) { best = (shift ? "SHIFT" : "") (shift && third ? " " : "") (third ? "MOD5" : "") ":code:" $1 ";"; least = cost }
+      }
+      END { print best }')"
+done"#
+    let letters: Vec<str> = []
+    for letter in characters(text) { if !letters.contains(letter) && letter != "\n" && letter != "\t" { letters.push(letter.clone()) } }
+    let command: Vec<str> = ["bash", "-c", script, "letters"]
+    command.append_cloned(letters)
+    let lines = run(command, desktop_environment(screen)?)?.stdout.lines()
+    let found: Vec<(str, str)> = [("\n", stroke("", "Return")), ("\t", stroke("", "Tab"))]
+    for index in 0..letters.len() {
+        if index < lines.len() && !lines[index].is_empty() { found.push((letters[index].clone(), lines[index].clone())) }
+    }
+    found
+}
+
+/// Writes with a keyboard that `wtype` makes of the letters. It would type to the focus, so it
 /// only waits, and the rules press the keys of its keyboard in the window. One keyboard counts at a time, so
 /// agents take turns.
-priv fn Screen.write_letters(screen: Screen, target: Target, text: str) needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
+priv fn Screen.write_on_made_keyboard(screen: Screen, target: Target, text: str) needs { Desktop, std.sys.Env, std.sys.Process } fails { Error } {
     // Whoever else uses the keyboard in this moment, as the person or an input method, makes theirs the one
     // that counts, so a new one comes up when it does not count at once.
     let script = r#"exec 9>"$1"; flock 9
