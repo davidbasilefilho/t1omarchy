@@ -370,8 +370,9 @@ screen hide
 # Every keyboard that takes over goes to all the programs of the person, so an address does not change it with each letter.
 WAYLAND_DEBUG=1 foot --app-id counts tail -f /dev/null 2>~/agent/keyboards &
 counter=$!
-sleep 1
-keyboards() { grep -c 'keyboard.*keymap(' ~/agent/keyboards; }
+keyboards() { grep -c 'keyboard.*keymap(' ~/agent/keyboards || true; }
+for _ in {1..50}; do (($(keyboards))) && break; sleep 0.2; done
+(($(keyboards))) || { head -c 3000 ~/agent/keyboards; false; }
 before=$(keyboards)
 window=$(screen browser --window "$window" "file://$HOME/agent/page.html?q=this%20is%20Long_enough&to=(count)+every~letter#é" | ~/agent/the)
 echo "keyboards: $before, then $(keyboards), input methods: $(pgrep -c fcitx5)"

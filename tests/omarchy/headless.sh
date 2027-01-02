@@ -37,4 +37,4 @@ expect headless missing "${added[@]}"
 expect headless ready omarchy disk-unlock ssh
 expect_agent_sudo no
 # It counts after a restart, and one restart in this test is enough.
-[[ $(vm systemctl is-enabled tmp.mount) == static ]] || fail "/tmp stays on the disk"
+[[ $(vm systemctl is-enabled tmp.mount || true) == "$own_tmp" ]] || fail "/tmp stays on the disk"

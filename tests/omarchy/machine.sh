@@ -7,12 +7,17 @@ fail() { echo "FAILED: $*" >&2; exit 1; }
 set -E
 trap 'echo "FAILED with $?: $BASH_COMMAND (${BASH_SOURCE[0]}:$LINENO)" >&2' ERR
 
+# How the machine came: newer versions of Omarchy keep /tmp on the disk by themselves, and then there is nothing to set up.
+own_tmp=$(vm systemctl is-enabled tmp.mount) || true
+
 # expect <mode> <status> <id...>
 expect() {
-  local mode=$1 wanted=$2 report id found
+  local mode=$1 status=$2 report id found wanted
   shift 2
   report=$(vm "./t1omarchy check $mode --json") || true
   for id in "$@"; do
+    wanted=$status
+    [[ $id != temporary-files || $own_tmp == static ]] || wanted=ready
     found=$(jq -r --arg id "$id" '.requirements[] | select(.id == $id) | .status' <<<"$report")
     [[ $found == "$wanted" ]] || fail "$mode: $id is '$found' and not '$wanted'"
   done
